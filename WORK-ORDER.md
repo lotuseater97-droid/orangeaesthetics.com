@@ -327,3 +327,6 @@ GitHub Actions run 45935535061 at 4b3fe20: 671 tests, 670 passed, zero failures,
 Scope: generate npm lockfile from existing app manifest, verify clean installation and update CI to use npm ci where applicable. No production activation. Status: started; next generate lockfile.
 
 Dependency checkpoint: Node v22.16.0 available; app/package-lock.json absent (404). npm install --package-lock-only --ignore-scripts failed with EAI_AGAIN resolving registry.npmjs.org. No lockfile generated; do not switch CI to npm ci yet. Next independent task: inspect public robots/sitemap consistency without changing production activation gates.
+
+### Public sitemap audit scope — 2026-11-30
+Started: inspect sitemap, robots, canonical and indexing directives; correct confirmed inconsistencies and test without enabling production payments or patient data collection. Next: inspect listed public pages and audit tooling.
