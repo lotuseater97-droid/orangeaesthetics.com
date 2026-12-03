@@ -1,6 +1,6 @@
 {
   "task_id": "OA-Rxx",
-  "reviewed_commit": "<actual 40-character inspected commit>",
+  "reviewed_commit": "<actual ancestor pre-task SHA containing the bound ready order and predecessor checkpoint>",
   "files": [
     {
       "path": "<exact scoped path>",
