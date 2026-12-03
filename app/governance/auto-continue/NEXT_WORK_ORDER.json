@@ -1,18 +1,19 @@
 {
   "schema_version": 1,
   "status": "ready",
-  "previous_checkpoint_blob": "d5f4895fad97793c411760e358a4a4c82cfa9947",
+  "previous_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
   "task": {
     "project": "Orange Aesthetics",
     "repo": "lotuseater97-droid/orangeaesthetics.com",
     "ref": "orange-completion",
-    "governance": "de2b697c60942fd573f33578284365f14da06e57",
+    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2",
     "task_id": "OA-A01",
     "work_order": "WO-OA-A01",
     "dependencies": [],
     "acceptance": [
       "Add one correct HTTPS self-canonical to each confirmed missing page; preserve inquiry-only CTA, approved content and disabled payment; run static audit.",
-      "Save scope and truthful Build Record; run focused checks, verify changed source/test bytes and exact-commit Static audit workflow 428259083; commit receipt and pending checkpoint; no deployment, clinical or payment activation."
+      "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+      "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
     ],
     "sequence": 1
   }

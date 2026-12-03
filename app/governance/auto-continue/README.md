@@ -1,6 +1,46 @@
-# Auto Continue — first execution wave
-Project name must be exactly Orange Aesthetics; repo lotuseater97-droid/orangeaesthetics.com; branch orange-completion; mode Website Development or Audit & Testing for the narrowly scoped SEO wave. Import/download PROJECT_CONFIG.json into Classic's verified project configuration selector; it is not the ordinary free-text preset. No secrets stored in config; public GitHub evidence can be read without a token, subject to API limits. If required, configure an approved read-only token locally through the app's supported credential flow, never in GitHub or chat.
- 
-Start with read-only initialization against AGENTS.md, MASTER-PLAN.md, WORK-ORDER.md, registry, checkpoint and first published order. OA-A01 is the only ready order. The host must check pinned governance, initial checkpoint blob, required artifacts and exact workflow. Work round protocol supplies the receipt and pending checkpoint shape; save them atomically with actual changes. Publish successor last after verification and CI on final commit; local host promotes independently. No successor after A05. If exact CI is pending, don't claim success; stop truthfully and reconcile rather than resubmit. The roadmap covers later waves, but this configuration covers only five tasks because Classic pins artifact destinations and a fixed workflow set. B03 and later verified profiles are necessary before broad private implementation. Never use a fake artifact or mark a pending checkpoint verified to continue. No real production activation.
- 
-Bootstrap state sequence 0 refers to this new queue only, not proof that historical website functionality is complete. No receipt exists until first verified implementation result; do not create a fake one. Checkpoint pin is d5f4895fad97793c411760e358a4a4c82cfa9947; governance pin de2b697c60942fd573f33578284365f14da06e57.
+# Complete Auto Continue execution pack
+
+All 157 nonhuman tasks are present in 30 exact-schema profiles. Wave 1 starts with OA-A01. Each later wave is already authored, but NOT published ready. Each profile is below Classic's 28 pinned artifacts and 200-task caps. Existing active Static audit CI 428259083 runs all tests on every push; it will run the new repository-wide scanner and profile/evidence validator. Do not weaken those checks. All 6 human-only tasks are excluded from profiles. No secrets in files.
+
+## Required procedure
+1. Use branch orange-completion, exact project name Orange Aesthetics, and current PROJECT_CONFIG.json (W01). This revision supersedes earlier sequence-zero pins. If an older session initialized or has an uncertain attempted submission, stop and reconcile locally; do not delete a lock or fabricate a verified checkpoint.
+2. Run approved work rounds using actual code/test or explicit audit evidence; preserve all CI, receipt and publication gates. Machine audit is not semantic review; complete each R task with exact line ranges. All future audit findings require tracked remediation or architect decision; never claim production readiness.
+3. At wave boundary, stop the finished profile normally; obtain the *actual host independently verified* local checkpoint. Confirm exact remote pending/verified record and completed receipts/CI, independent wave review and no unresolved mandatory stop. In a checked-out exact branch, run node scripts/prepare-auto-continue-wave.mjs <actual host verified checkpoint.json>. The utility is read-only, compares checkpoint identities and full completed prefix and emits next profile/order; it does not independently authenticate a supplied local checkpoint, run CI or publish. The host must provide real independently verified state. Save the emitted ready order to the canonical NEXT_WORK_ORDER.json only after predecessor verification, commit/read back and confirm exact-commit CI, then load corresponding already-authored wave JSON with same local checkpoint and resume. Do not load a later profile before its order has replaced a consumed order from the earlier wave (Classic validates task authorization before treating consumed orders as idle). Never prepublish ready orders or restart from a new fabricated bootstrap.
+4. This app version does not have verified automatic wave-profile rotation. The prepared files eliminate manual work-order authoring, not the need for supported profile transitions. A future controller capability must verify existing local state and all approved profile pins, close the old session, then load the next profile and publish only after prior verified acceptance. Do not bypass this by using generic evidence files, disabling validation or increasing limits without a tested controller change.
+5. When all nonhuman tasks finish, stop at owner gate; never dispatch J tasks.
+
+| Wave | Tasks | Artifact pins | Profile |
+|---|---:|---:|---|
+| W01 | 5 | 17 | [W01.json](waves/W01.json) |
+| W02 | 12 | 12 | [W02.json](waves/W02.json) |
+| W03 | 12 | 12 | [W03.json](waves/W03.json) |
+| W04 | 12 | 12 | [W04.json](waves/W04.json) |
+| W05 | 8 | 8 | [W05.json](waves/W05.json) |
+| W06 | 10 | 27 | [W06.json](waves/W06.json) |
+| W07 | 8 | 23 | [W07.json](waves/W07.json) |
+| W08 | 2 | 2 | [W08.json](waves/W08.json) |
+| W09 | 2 | 7 | [W09.json](waves/W09.json) |
+| W10 | 1 | 1 | [W10.json](waves/W10.json) |
+| W11 | 11 | 28 | [W11.json](waves/W11.json) |
+| W12 | 1 | 1 | [W12.json](waves/W12.json) |
+| W13 | 10 | 28 | [W13.json](waves/W13.json) |
+| W14 | 9 | 26 | [W14.json](waves/W14.json) |
+| W15 | 5 | 15 | [W15.json](waves/W15.json) |
+| W16 | 1 | 1 | [W16.json](waves/W16.json) |
+| W17 | 10 | 28 | [W17.json](waves/W17.json) |
+| W18 | 1 | 3 | [W18.json](waves/W18.json) |
+| W19 | 1 | 1 | [W19.json](waves/W19.json) |
+| W20 | 9 | 26 | [W20.json](waves/W20.json) |
+| W21 | 1 | 3 | [W21.json](waves/W21.json) |
+| W22 | 1 | 1 | [W22.json](waves/W22.json) |
+| W23 | 6 | 18 | [W23.json](waves/W23.json) |
+| W24 | 1 | 1 | [W24.json](waves/W24.json) |
+| W25 | 4 | 10 | [W25.json](waves/W25.json) |
+| W26 | 1 | 1 | [W26.json](waves/W26.json) |
+| W27 | 2 | 6 | [W27.json](waves/W27.json) |
+| W28 | 1 | 1 | [W28.json](waves/W28.json) |
+| W29 | 5 | 14 | [W29.json](waves/W29.json) |
+| W30 | 5 | 6 | [W30.json](waves/W30.json) |
+
+## Evidence template
+For OA-R tasks use AUDIT-EVIDENCE-TEMPLATE.json as a shape only; placeholders are never evidence. Include every scoped file and contiguous line spans. Non-R milestone audits use their specified evidence artifacts with exact tests/run IDs and unresolved findings. A machine check verifies coverage shape/bytes for the latest R receipt; final semantic truth still requires actual review. Repository-wide machine scan: node scripts/audit-repository.mjs --syntax. All profiles are tied to the same protected governance and bootstrap; later profiles cannot initialize a fresh computer with an unverified nonzero remote checkpoint.

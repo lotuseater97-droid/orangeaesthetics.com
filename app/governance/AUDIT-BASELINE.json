@@ -1,0 +1,2214 @@
+{
+  "schema_version": 1,
+  "baseline": "6d979cebb3dfe3b468b4f71e85eb391ba3393a42",
+  "description": "Complete nontruncated Git tree inventory at baseline; no file marked semantically reviewed yet. Every listed blob assigned to one explicit OA-R audit pack. Actual per-line observations must be recorded in separate evidence at exact candidate SHA.",
+  "file_count": 315,
+  "total_bytes": 1167937,
+  "files": [
+    {
+      "path": ".assetsignore",
+      "baseline_blob": "e2be04376ea2062f74190793dd78d1375af49e66",
+      "baseline_bytes": 360,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": ".github/workflows/business-foundation-tests.yml",
+      "baseline_blob": "c499195005d505aa9a7e00a0861cbdd3877db727",
+      "baseline_bytes": 762,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": ".github/workflows/checkout-integration-tests.yml",
+      "baseline_blob": "35127ad4e0c38062406c99e9b3a1b60bcceee37e",
+      "baseline_bytes": 2900,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": ".github/workflows/credit-selection-tests.yml",
+      "baseline_blob": "629d6600a835c13c5381c93ac80007f372c56700",
+      "baseline_bytes": 723,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": ".github/workflows/deploy-cloudflare.yml",
+      "baseline_blob": "ba5e2498738e3f15154580d401bea851de31e1c7",
+      "baseline_bytes": 2318,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": ".github/workflows/paid-checkout-policy-tests.yml",
+      "baseline_blob": "07a128d6e1deeb02369791bc6ac0e1d01f694cc9",
+      "baseline_bytes": 693,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": ".github/workflows/production-smoke.yml",
+      "baseline_blob": "7b5d1ba69f004ebc8317e1ac2b1a2093ed458466",
+      "baseline_bytes": 1095,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": ".github/workflows/static-audit.yml",
+      "baseline_blob": "a8ceba39fbe107a64167d875072b87f29fad4d63",
+      "baseline_bytes": 929,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": ".github/workflows/stripe-webhook-handler-tests.yml",
+      "baseline_blob": "db826b5f17f70c87b3e0563ff86985b9ebf64bd6",
+      "baseline_bytes": 882,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": "about.html",
+      "baseline_blob": "7e121a27ff70c55eb0e30de606d6793af87144ad",
+      "baseline_bytes": 2682,
+      "domain": "public",
+      "review_task": "OA-R15"
+    },
+    {
+      "path": "aesthetic-pricing.html",
+      "baseline_blob": "160b6b00694d1b78ec0184737462a504a0d9a0f0",
+      "baseline_bytes": 3674,
+      "domain": "public",
+      "review_task": "OA-R15"
+    },
+    {
+      "path": "aesthetics.html",
+      "baseline_blob": "ef366f7e60de8e879120afdeadcc2a3840765b2a",
+      "baseline_bytes": 5232,
+      "domain": "public",
+      "review_task": "OA-R15"
+    },
+    {
+      "path": "AGENTS.md",
+      "baseline_blob": "de2b697c60942fd573f33578284365f14da06e57",
+      "baseline_bytes": 7793,
+      "domain": "governance",
+      "review_task": "OA-R03"
+    },
+    {
+      "path": "app/.env.example",
+      "baseline_blob": "cd6649d532a4543f07d6a9c45245fb2713f308df",
+      "baseline_bytes": 154,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "app/anazao-product-catalog.json",
+      "baseline_blob": "542f05d11bc7ea08e58340865de4b354631756a4",
+      "baseline_bytes": 10886,
+      "domain": "specification",
+      "review_task": "OA-R14"
+    },
+    {
+      "path": "app/benefit-history.draft.sql",
+      "baseline_blob": "df099a744f95a80ca80c65ba7737dea4cbf0723a",
+      "baseline_bytes": 1126,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/booking-reservations.staging.sql",
+      "baseline_blob": "bf53e55037ded290bb9c3571a85eb16b61a6fe65",
+      "baseline_bytes": 3176,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/BUSINESS-PLATFORM-STRUCTURE.md",
+      "baseline_blob": "a16f87c5f60c619b7b9edb6254796f97cc4c03cb",
+      "baseline_bytes": 7237,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "app/business-schema.staging.sql",
+      "baseline_blob": "66a715bf0d41a6470efb2e89747e26cf7d0ac63e",
+      "baseline_bytes": 7198,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/BUSINESS-SERVICE-INTEGRATION.md",
+      "baseline_blob": "defcb0cce9dd3d4f1b2006d79d5c2bf42333b1f2",
+      "baseline_bytes": 1833,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "app/catalog.json",
+      "baseline_blob": "3bbf7c48eb012610077746bf81f0c990e57781c5",
+      "baseline_bytes": 1050,
+      "domain": "specification",
+      "review_task": "OA-R14"
+    },
+    {
+      "path": "app/COMMUNICATION-IMPLEMENTATION.md",
+      "baseline_blob": "79e157ec1b54d1fd15cc422e70ec2b8b5c751f1e",
+      "baseline_bytes": 1916,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "app/EXPIRED-BENEFIT-RECOVERY.md",
+      "baseline_blob": "b272ec73f6108559bb948ecbaffbcd091f9e17ff",
+      "baseline_bytes": 3464,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "app/governance/ARCHITECTURE-DECISIONS.md",
+      "baseline_blob": "c3fa69275d492c8746da79b9995533fb8d3ff5a4",
+      "baseline_bytes": 2296,
+      "domain": "governance",
+      "review_task": "OA-R06"
+    },
+    {
+      "path": "app/governance/auto-continue/CHECKPOINT.json",
+      "baseline_blob": "d5f4895fad97793c411760e358a4a4c82cfa9947",
+      "baseline_bytes": 239,
+      "domain": "governance",
+      "review_task": "OA-R08"
+    },
+    {
+      "path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+      "baseline_blob": "ae29ebd84db9304ca7d433bf842f29a84be729fd",
+      "baseline_bytes": 845,
+      "domain": "governance",
+      "review_task": "OA-R08"
+    },
+    {
+      "path": "app/governance/auto-continue/PROJECT_CONFIG.json",
+      "baseline_blob": "d7cac946d0733eae9e50c5169cbe7dc60c4a3edf",
+      "baseline_bytes": 4584,
+      "domain": "governance",
+      "review_task": "OA-R08"
+    },
+    {
+      "path": "app/governance/auto-continue/README.md",
+      "baseline_blob": "ac77f071c37b6ff878b915cbc3ea4762b63db8b8",
+      "baseline_bytes": 1875,
+      "domain": "governance",
+      "review_task": "OA-R08"
+    },
+    {
+      "path": "app/governance/BUILD-RECORD-TEMPLATE.md",
+      "baseline_blob": "c8ace8607b30fa434597b519c9f4f41a9e0b06d1",
+      "baseline_bytes": 1212,
+      "domain": "governance",
+      "review_task": "OA-R06"
+    },
+    {
+      "path": "app/governance/BUILD-REGISTRY.json",
+      "baseline_blob": "84151de0348d51a8130cc396368e44a481a66949",
+      "baseline_bytes": 57548,
+      "domain": "governance",
+      "review_task": "OA-R07"
+    },
+    {
+      "path": "app/governance/PROJECT-MANIFEST.json",
+      "baseline_blob": "67101fc86c427f7cc00d2dab212abfdac0691e2c",
+      "baseline_bytes": 1429,
+      "domain": "governance",
+      "review_task": "OA-R08"
+    },
+    {
+      "path": "app/IDEMPOTENCY-ADAPTER-GUIDE.md",
+      "baseline_blob": "86787577588cc6ea901786004adfb667a7dd6070",
+      "baseline_bytes": 1651,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "app/idempotency-migration.staging.sql",
+      "baseline_blob": "194e5f543890efee1f680daa5acc8c6ea01d4bbc",
+      "baseline_bytes": 576,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/INVENTORY-IMPLEMENTATION.md",
+      "baseline_blob": "25bf754c624709630d569cc56b97ba5c8c2bed85",
+      "baseline_bytes": 1202,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/INVOICE-PRICING-DESIGN.md",
+      "baseline_blob": "af3e0ca3484d9e95b985b5a1a55cfaeb44066706",
+      "baseline_bytes": 821,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/invoice-pricing-migration.staging.sql",
+      "baseline_blob": "537240ff54d80e1ee0c0fbf097fa1b08a2b02894",
+      "baseline_bytes": 1496,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/iv-combination-policy.json",
+      "baseline_blob": "85db2d3d529b17bdd0526c5d11285f5b75bb23a8",
+      "baseline_bytes": 4136,
+      "domain": "specification",
+      "review_task": "OA-R14"
+    },
+    {
+      "path": "app/iv-evidence-review.json",
+      "baseline_blob": "fb2a41a10e0d0c9fd975d85cb48dc36a06a5d08f",
+      "baseline_bytes": 6066,
+      "domain": "specification",
+      "review_task": "OA-R14"
+    },
+    {
+      "path": "app/lib/accounts-payable.mjs",
+      "baseline_blob": "b3ae948b7f01a5665fa2714c1cb77c8447eebd9b",
+      "baseline_bytes": 2260,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/benefit-history.mjs",
+      "baseline_blob": "6a41adf17458fe854b81792d20100db38f361cb1",
+      "baseline_bytes": 2464,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/booking-capacity.mjs",
+      "baseline_blob": "a91b07d0d1885810d2b45220a7012dd8f4cbd67c",
+      "baseline_bytes": 6585,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/business-api.mjs",
+      "baseline_blob": "b1f886415df70bf1ca42b81457ca74c86b7eb8d6",
+      "baseline_bytes": 4213,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/business-csv.mjs",
+      "baseline_blob": "bff791c04bcd360387f37d28a2ddaca8cbd45b14",
+      "baseline_bytes": 1137,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/business-local-time.mjs",
+      "baseline_blob": "e6dd3ad0328dfbaa5e97cea40e7333ff9c9b6a8e",
+      "baseline_bytes": 1113,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/business-navigation.mjs",
+      "baseline_blob": "c15c8a4a7e8cbb170022626b59b8bbb57572f22a",
+      "baseline_bytes": 1893,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/business-operations.mjs",
+      "baseline_blob": "6c4377befc1d9c3c2edabb09c25da437c43dd3fa",
+      "baseline_bytes": 2194,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/business-service.mjs",
+      "baseline_blob": "b55ab1ec40ad2cfcd70afae10b3baceb6351393e",
+      "baseline_bytes": 2743,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/checkin-policy.mjs",
+      "baseline_blob": "67abf3a45ccdb791a888fc11698e6d2d21508ada",
+      "baseline_bytes": 1159,
+      "domain": "backend",
+      "review_task": "OA-R21"
+    },
+    {
+      "path": "app/lib/checkout-http-handler.mjs",
+      "baseline_blob": "0afea29784c98f6aa414286c300ee0d8025839a2",
+      "baseline_bytes": 2358,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/checkout-policy.mjs",
+      "baseline_blob": "ebea3a8b8a6bc17dd593d22c40552adf44dd8c76",
+      "baseline_bytes": 1321,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/checkout-service.mjs",
+      "baseline_blob": "c00351de5c63a2340dbd6318527b10442b3aa6e8",
+      "baseline_bytes": 3071,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/export-manifest.mjs",
+      "baseline_blob": "6af5f43a4835a09dd32c5a476272c4aa7129fcab",
+      "baseline_bytes": 2029,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/formulation-expander.mjs",
+      "baseline_blob": "f3cfc564a13a0da12614602cd8d9c2ed579d6e8d",
+      "baseline_bytes": 1329,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/grant-selection.mjs",
+      "baseline_blob": "99ba3410541cbd5d89c91a52235faa474068ca86",
+      "baseline_bytes": 1773,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/idempotency-fingerprint.mjs",
+      "baseline_blob": "65a478e838dd6b97a4a0a0287dbc85589a1c705f",
+      "baseline_bytes": 2143,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/inventory-control.mjs",
+      "baseline_blob": "4aa0176fea418300b030b5fc7e713d1ab39cadbf",
+      "baseline_bytes": 3033,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/invoice-pricing.mjs",
+      "baseline_blob": "069a84944b6978a6fe1737dc2d7491fc462aac52",
+      "baseline_bytes": 2395,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/iv-safety.mjs",
+      "baseline_blob": "8907de170fda8164bb8e136135436da52bb0e1ae",
+      "baseline_bytes": 2316,
+      "domain": "backend",
+      "review_task": "OA-R22"
+    },
+    {
+      "path": "app/lib/ledger.mjs",
+      "baseline_blob": "c91ffefc6d14e59873d34ad339e7100e34df765d",
+      "baseline_bytes": 1779,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/member-benefits-handler.mjs",
+      "baseline_blob": "71e80576e359e829dad93d66104a9c46823768fe",
+      "baseline_bytes": 3145,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/member-order-history-handler.mjs",
+      "baseline_blob": "fb5b97330590620410d865bbc5f28cd8e7bb63e3",
+      "baseline_bytes": 2669,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/membership-operations.mjs",
+      "baseline_blob": "6e410d1ce25d9358d2522947fddaefc896255886",
+      "baseline_bytes": 3166,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/neon-catalog-loader.mjs",
+      "baseline_blob": "7dbaa7274ae6bba456d14ff889f49d0364576e27",
+      "baseline_bytes": 1271,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/neon-checkout-adapters.mjs",
+      "baseline_blob": "bd158ad9d04f71286308c8193d7493f85cabdf11",
+      "baseline_bytes": 1244,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/notification-outbox.mjs",
+      "baseline_blob": "b9dbecb2bd63e134a9dd42197d36940de273dea1",
+      "baseline_bytes": 3058,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/oidc-member-verifier.mjs",
+      "baseline_blob": "ec2f89c69d56525409a2e9ebcb739952909efcc0",
+      "baseline_bytes": 1654,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/oidc-owner-verifier.mjs",
+      "baseline_blob": "7c05e23df1159ee9e46a4f98670fb9b2fe62aed7",
+      "baseline_bytes": 1654,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/owner-catalog-approval.mjs",
+      "baseline_blob": "c60d46a329d7bea91738ca7e5b0e19136720bdbd",
+      "baseline_bytes": 1402,
+      "domain": "backend",
+      "review_task": "OA-R23"
+    },
+    {
+      "path": "app/lib/owner-catalog-http-handler.mjs",
+      "baseline_blob": "59323712af5cd6a9e8625d04e40c43c5f981e573",
+      "baseline_bytes": 2125,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-dashboard-backend.mjs",
+      "baseline_blob": "9ac05570ea2b22697ae5606c983acb8afef155c8",
+      "baseline_bytes": 1859,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-dashboard-report.mjs",
+      "baseline_blob": "a9886f92a2935aa4cbee8cce7804cdc62e6072b1",
+      "baseline_bytes": 922,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-expense-report.mjs",
+      "baseline_blob": "dfda98246df8d6e103632676305ca3515d1b2194",
+      "baseline_bytes": 1477,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-metrics.mjs",
+      "baseline_blob": "6d991d0cedebebf825e48d6f330f79385f81cd5e",
+      "baseline_bytes": 1155,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-period-report.mjs",
+      "baseline_blob": "2f590b4aa5c3b1d24fbc8edf250b2cb5d104b11d",
+      "baseline_bytes": 1186,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-read-http.mjs",
+      "baseline_blob": "27b1793112b2e80370ab7b0aa4e1bf0ec3dee358",
+      "baseline_bytes": 2884,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-read-service.mjs",
+      "baseline_blob": "428a92546528aa6e5f2a196a9ea79393b076ce76",
+      "baseline_bytes": 2564,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-read-sql.mjs",
+      "baseline_blob": "00dead8bdb71fa285dbce260df885fbf7fd25bb5",
+      "baseline_bytes": 2961,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/owner-read-stack.mjs",
+      "baseline_blob": "b1ff2c0178bb7cf6d59d74f7c99bae1b0c7a4409",
+      "baseline_bytes": 887,
+      "domain": "backend",
+      "review_task": "OA-R24"
+    },
+    {
+      "path": "app/lib/paid-checkout-policy.mjs",
+      "baseline_blob": "e9ba7727cab151d95988d10da015a2ee19e26a88",
+      "baseline_bytes": 1381,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/portal-access.mjs",
+      "baseline_blob": "aa408bea12a02e4340d196b8d6071e7abc3f0004",
+      "baseline_bytes": 906,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/portal-permissions.mjs",
+      "baseline_blob": "20134dfc45e836d178987a32920b616b48742a87",
+      "baseline_bytes": 1575,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/postgres-business-creates.mjs",
+      "baseline_blob": "d36d0a37f176a44d83cc927c10f5ab10b86dfa46",
+      "baseline_bytes": 1588,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/postgres-business-transitions.mjs",
+      "baseline_blob": "63756ba85b7370f489aa65a1233b54864976831c",
+      "baseline_bytes": 2554,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/postgres-business-write-stack.mjs",
+      "baseline_blob": "0a54b4938cf6560a9f64917ef25625145daae325",
+      "baseline_bytes": 2213,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/postgres-idempotency.mjs",
+      "baseline_blob": "cc1ff96370ad6b603963ac52c53b2c51fe81d745",
+      "baseline_bytes": 2921,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/postgres-invoice-creates.mjs",
+      "baseline_blob": "6838a1db4731b4d0d9f471ee79d9eb2bf0ae0ee6",
+      "baseline_bytes": 2594,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/postgres-payment-reconciliation.mjs",
+      "baseline_blob": "f0b3e99c5d940d1a531c9ee92a240e7210c4ec1b",
+      "baseline_bytes": 3686,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/postgres-transaction-runner.mjs",
+      "baseline_blob": "2e589f72592b0b429421bfbcd6866370af864ddb",
+      "baseline_bytes": 3037,
+      "domain": "backend",
+      "review_task": "OA-R25"
+    },
+    {
+      "path": "app/lib/postgres-transaction.mjs",
+      "baseline_blob": "a8bfc319791aee9ae6e259c6f97c921d054c0d50",
+      "baseline_bytes": 1930,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/purchasing-controls.mjs",
+      "baseline_blob": "c55daba166ac482c976cb04ef17d542e6d211f78",
+      "baseline_bytes": 2886,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/qr-token.mjs",
+      "baseline_blob": "1338702ebe61f8b0417b47b78494985a4c4c2403",
+      "baseline_bytes": 1216,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/reconciliation.mjs",
+      "baseline_blob": "82f017b7b437b80a1db8911ac0a900d2453be37e",
+      "baseline_bytes": 2262,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/reporting-periods.mjs",
+      "baseline_blob": "2d3ecba9a3de749f4bd00a3039b0fb85df662455",
+      "baseline_bytes": 850,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/reservation-authorization.mjs",
+      "baseline_blob": "8c54e34ff489d3c337dad6937dd086cd18eab87b",
+      "baseline_bytes": 1262,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/reservation-store.mjs",
+      "baseline_blob": "d329e4b91136ea16d1f35779dd9011845c580088",
+      "baseline_bytes": 4291,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/reservation-transitions.mjs",
+      "baseline_blob": "54e4bc411487c7faa4bbad1335c0009364ec1f4d",
+      "baseline_bytes": 1817,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/same-bag-engine.mjs",
+      "baseline_blob": "b37c4282a32829fb9eaf846da060cfc3cea058c0",
+      "baseline_bytes": 5112,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/staff-availability.mjs",
+      "baseline_blob": "5644b0913ea34bc2c76ed7fedaddf1a656157193",
+      "baseline_bytes": 1691,
+      "domain": "backend",
+      "review_task": "OA-R26"
+    },
+    {
+      "path": "app/lib/staff-calendar.mjs",
+      "baseline_blob": "604fcff558ce6f4b6bb608092f918c7c90ef9bb5",
+      "baseline_bytes": 2030,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-clock-corrections.mjs",
+      "baseline_blob": "943c23b53688635a2880d4a704851224b6bf2901",
+      "baseline_bytes": 5748,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-clock.mjs",
+      "baseline_blob": "eab029b347d55b34d3205c7faf2aeffed256ee9a",
+      "baseline_bytes": 1354,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-hours-export.mjs",
+      "baseline_blob": "02e7c31f0eea0c2f65a4b4207adc767d38d867da",
+      "baseline_bytes": 1956,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-hours-report.mjs",
+      "baseline_blob": "248d224a1c2a4ccb4c13f73df5fdd5e5c0474137",
+      "baseline_bytes": 1442,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-labor-cost.mjs",
+      "baseline_blob": "ee89d25facca411bd036dd61a259d4c249f24285",
+      "baseline_bytes": 2001,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-labor-export.mjs",
+      "baseline_blob": "7fdd5bcc230206d41db90cab819a0a10c61021ca",
+      "baseline_bytes": 1098,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-leave.mjs",
+      "baseline_blob": "499d03bbcf7995ae16d097b90932fb58bf238c35",
+      "baseline_bytes": 1484,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-membership-sql.mjs",
+      "baseline_blob": "326c05699840972ddfbf71e383c55d8265b06df8",
+      "baseline_bytes": 1480,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-operations.mjs",
+      "baseline_blob": "dbcc541f214a3dc10a4913501b7f81192c23ae08",
+      "baseline_bytes": 2413,
+      "domain": "backend",
+      "review_task": "OA-R27"
+    },
+    {
+      "path": "app/lib/staff-pay-rates.mjs",
+      "baseline_blob": "a05c2482b4cf7abebdc8a66815a304837d7171fb",
+      "baseline_bytes": 944,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/staff-reservation-http.mjs",
+      "baseline_blob": "3b101bcf76337982791aa32d69c225d3303502a3",
+      "baseline_bytes": 3836,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/staff-reservation-service.mjs",
+      "baseline_blob": "7fdd9d649bc61545036d72c01997ae2c1b609f7e",
+      "baseline_bytes": 4013,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/staff-reservation-transitions.mjs",
+      "baseline_blob": "189454a306dc0d7fc93f5ee392741d6a2fe4f8e8",
+      "baseline_bytes": 1634,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/staff-timesheets.mjs",
+      "baseline_blob": "d656312b2d8301d754e64527b2dfe70fcf108abe",
+      "baseline_bytes": 2877,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/stripe-events.mjs",
+      "baseline_blob": "4b4520170cb25bb3004be2b40a12dbf6304c8e69",
+      "baseline_bytes": 992,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/stripe-test-session.mjs",
+      "baseline_blob": "ad43006af229c17fe607f10ea838802a1037fca1",
+      "baseline_bytes": 2876,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/stripe-webhook-handler.mjs",
+      "baseline_blob": "3d7e1d616e603debe12ee22312a80606310e0d5a",
+      "baseline_bytes": 2135,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/transactional-business-service.mjs",
+      "baseline_blob": "6c759c5c1eb6a1cb721c6d325d1be61c005a5c1c",
+      "baseline_bytes": 4363,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/vendor-purchase-report.mjs",
+      "baseline_blob": "b9c4ce73b5ddf1e245a9fd8648d268f416f18106",
+      "baseline_bytes": 1780,
+      "domain": "backend",
+      "review_task": "OA-R28"
+    },
+    {
+      "path": "app/lib/webhook-signature.mjs",
+      "baseline_blob": "76e61ad43a8dd74e2d2d2c6031cf4ee3afb22af7",
+      "baseline_bytes": 1964,
+      "domain": "backend",
+      "review_task": "OA-R29"
+    },
+    {
+      "path": "app/lib/workflow-rules.mjs",
+      "baseline_blob": "1daac21be16841aa42355c399a8b400767834c28",
+      "baseline_bytes": 1376,
+      "domain": "backend",
+      "review_task": "OA-R29"
+    },
+    {
+      "path": "app/MEMBERSHIP-OPERATIONS-IMPLEMENTATION.md",
+      "baseline_blob": "01217f8a8991dc3af04a9c13c4bae3b23301ac54",
+      "baseline_bytes": 1598,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/migrations/002_neon_redemption_safety.sql",
+      "baseline_blob": "04c249122c47c96a95822877fccb5cef8d041ac2",
+      "baseline_bytes": 1072,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/migrations/003_neon_idempotent_redemption.sql",
+      "baseline_blob": "b603aefc7711c732188608b248fa0fe181c41f86",
+      "baseline_bytes": 3075,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/migrations/004_neon_grant_source_validation.sql",
+      "baseline_blob": "e832a5f5dafde5ea66ff8dde33365e75a5b42eb2",
+      "baseline_bytes": 1758,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/migrations/005_neon_purchase_credit_limits.sql",
+      "baseline_blob": "cc1f62d9c8bd1bdfa603d64b52ee138613239a50",
+      "baseline_bytes": 1948,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/migrations/006_neon_paid_checkout.sql",
+      "baseline_blob": "bf1fc99813f8a98c01043658073056e309164229",
+      "baseline_bytes": 3317,
+      "domain": "database",
+      "review_task": "OA-R19"
+    },
+    {
+      "path": "app/migrations/007_neon_checkout_reservation.sql",
+      "baseline_blob": "0b9261090aa453087fba79eee0bd5cb99022a31b",
+      "baseline_bytes": 2315,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/migrations/008_restrict_checkout_to_addons.sql",
+      "baseline_blob": "4520a008fb7d2c1c58119946f28f9b37ecba1174",
+      "baseline_bytes": 1648,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/migrations/009_explicit_catalog_checkout_approval.sql",
+      "baseline_blob": "9ffea8a33404fbacfba74853c021e94863f6701b",
+      "baseline_bytes": 1862,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/migrations/010_owner_catalog_approval.sql",
+      "baseline_blob": "c3b3267aa8d8246a99293e158b70d46872a3b519",
+      "baseline_bytes": 1742,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/migrations/011_checkout_total_ceiling.sql",
+      "baseline_blob": "e1f4f19edbbff1badadcc75b337c46036fea5c34",
+      "baseline_bytes": 1726,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/migrations/012_paid_checkout_distinct_event_idempotency.sql",
+      "baseline_blob": "24d164e858128498a96455cb8f0bfe5b33897ec3",
+      "baseline_bytes": 3444,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/NEON_INTEGRATION_RUNBOOK.md",
+      "baseline_blob": "4b3de8826a7e2d61632642cfacb7107f1de7ca00",
+      "baseline_bytes": 2481,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/OWNER-DASHBOARD-INTEGRATION.md",
+      "baseline_blob": "ff936c770cbaf3748e7bdb78eb1c81ff9d2d9673",
+      "baseline_bytes": 1698,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/OWNER-OPERATIONS-RUNBOOK.md",
+      "baseline_blob": "848c807e30551a4c494a67056b4dc376fe6a618d",
+      "baseline_bytes": 1579,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/OWNER-READ-API-CONTRACT.md",
+      "baseline_blob": "d0f982201b65527ed0f7ce554c6fa5736ca7165e",
+      "baseline_bytes": 2130,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/OWNER-READ-HTTP-CONTRACT.md",
+      "baseline_blob": "7315cd5201c6b26c47bafd4ef6c3222cc5dfe8b3",
+      "baseline_bytes": 1676,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/OWNER-READ-SQL-INTEGRATION.md",
+      "baseline_blob": "2aabd2cc586a7ef154169e041f868f222088b23c",
+      "baseline_bytes": 1408,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/OWNER-READ-STACK.md",
+      "baseline_blob": "56afb5e48bd315c8adb625b88771a9bbee773f08",
+      "baseline_bytes": 1043,
+      "domain": "specification",
+      "review_task": "OA-R12"
+    },
+    {
+      "path": "app/package.json",
+      "baseline_blob": "b2424e9a45afb8217768da51edee15e865de91b0",
+      "baseline_bytes": 254,
+      "domain": "specification",
+      "review_task": "OA-R14"
+    },
+    {
+      "path": "app/PAYMENT-RECONCILIATION-INTEGRATION.md",
+      "baseline_blob": "01fc634b98d2f7751edc09a15de285edc32b202f",
+      "baseline_bytes": 1064,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/PORTAL-API-CONTRACT.md",
+      "baseline_blob": "604196f3605a161057c53f8e7cc15b359fa206a2",
+      "baseline_bytes": 3752,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/POSTGRES-BUSINESS-TRANSITIONS.md",
+      "baseline_blob": "215b9ac54a72545d4a4596810e52c3c07808c711",
+      "baseline_bytes": 976,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/POSTGRES-BUSINESS-WRITE-STACK.md",
+      "baseline_blob": "abf230e306a2b9e6a1fb78bc703da715f4dfeb31",
+      "baseline_bytes": 1656,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/POSTGRES-IDEMPOTENCY.md",
+      "baseline_blob": "a5b438bccf42b00ed09b96d9fc3e59ed09b90c2e",
+      "baseline_bytes": 1055,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/POSTGRES-TRANSACTION-BOUNDARY.md",
+      "baseline_blob": "503de4e20a89be7f6dcbea34693cb0d6a9ddbc0e",
+      "baseline_bytes": 1028,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/prototypes/owner-business.html",
+      "baseline_blob": "384bdb17f9f5c5db312cf1a89335778c9dc25ea9",
+      "baseline_bytes": 8185,
+      "domain": "prototype",
+      "review_task": "OA-R30"
+    },
+    {
+      "path": "app/prototypes/owner-interactive.html",
+      "baseline_blob": "67adbe101afa9ff07ab90e7a4ae34215af959f19",
+      "baseline_bytes": 51664,
+      "domain": "prototype",
+      "review_task": "OA-R31"
+    },
+    {
+      "path": "app/prototypes/README.md",
+      "baseline_blob": "1018373d2a75d45993457873821e3a7ab3606c49",
+      "baseline_bytes": 1567,
+      "domain": "prototype",
+      "review_task": "OA-R30"
+    },
+    {
+      "path": "app/PURCHASING-IMPLEMENTATION.md",
+      "baseline_blob": "1f66848cea809d8ab6559394633f6328bfc1c5d2",
+      "baseline_bytes": 1588,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/qr-checkin-schema.draft.sql",
+      "baseline_blob": "ed30c152bb99bc5c32ba2312d89810086b56de36",
+      "baseline_bytes": 2005,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/README.md",
+      "baseline_blob": "61fd9ebfea90134f7a1500b00f25e4932770037b",
+      "baseline_bytes": 7275,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/redemption-integrity.draft.sql",
+      "baseline_blob": "e027af1c3637defc785b8411ab5dfb342517ecb5",
+      "baseline_bytes": 2710,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/references/dripology-historical-reference.json",
+      "baseline_blob": "8731971a5411d09f19ba3d1fcf4f160403d87661",
+      "baseline_bytes": 2891,
+      "domain": "specification",
+      "review_task": "OA-R14"
+    },
+    {
+      "path": "app/SCHEDULING-IMPLEMENTATION.md",
+      "baseline_blob": "14ffaef65b6b8c5b469722131bcaab505fdda527",
+      "baseline_bytes": 1542,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/schema.sql",
+      "baseline_blob": "d3e60252a27fd938fe4fb3b82cea197b2f3929d7",
+      "baseline_bytes": 3741,
+      "domain": "database",
+      "review_task": "OA-R20"
+    },
+    {
+      "path": "app/SECURE-BACKEND-IMPLEMENTATION.md",
+      "baseline_blob": "daefe91c6c825571822e230073f5bb27c5b2b931",
+      "baseline_bytes": 3185,
+      "domain": "specification",
+      "review_task": "OA-R13"
+    },
+    {
+      "path": "app/server/index.mjs",
+      "baseline_blob": "d22523606eeafc65adbce399875bef7b00ec2ff5",
+      "baseline_bytes": 5789,
+      "domain": "backend",
+      "review_task": "OA-R29"
+    },
+    {
+      "path": "app/server/package.json",
+      "baseline_blob": "33458e05178ce55b5c93e944e32ca3be259909b5",
+      "baseline_bytes": 291,
+      "domain": "backend",
+      "review_task": "OA-R29"
+    },
+    {
+      "path": "app/server/README.md",
+      "baseline_blob": "db8686ef7edee85af7ce3a3007f06191f9877261",
+      "baseline_bytes": 1606,
+      "domain": "backend",
+      "review_task": "OA-R29"
+    },
+    {
+      "path": "app/STAFF-OPERATIONS-IMPLEMENTATION.md",
+      "baseline_blob": "fb75da7699702b458e194b2de13be07fa675a639",
+      "baseline_bytes": 1296,
+      "domain": "specification",
+      "review_task": "OA-R14"
+    },
+    {
+      "path": "app/tests/accounts-payable.test.mjs",
+      "baseline_blob": "d64c6b18b42e6dbcefc49b9e627f9997c56a4e6a",
+      "baseline_bytes": 1691,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/appointment-form-contract.test.mjs",
+      "baseline_blob": "76e3b95deba8ce442d2074e9612d6a05fa1b5bfe",
+      "baseline_bytes": 1726,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/appointment-page-regressions.test.mjs",
+      "baseline_blob": "80e9f6f30282779bc7b0692329d8fbdc7444b66e",
+      "baseline_bytes": 1771,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/appointment-phone-validation.test.mjs",
+      "baseline_blob": "e3d51f18b167a9c14ee65d0d9e0344ee42dd17ce",
+      "baseline_bytes": 1218,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/appointment-request.test.mjs",
+      "baseline_blob": "5e57e10f350cd6fe02af1e516f050c935f06b42b",
+      "baseline_bytes": 6467,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/appointment-security-regressions.test.mjs",
+      "baseline_blob": "650a9139875fdfdf2ee819a334b1a71eccbec7f1",
+      "baseline_bytes": 2488,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/benefit-history.test.mjs",
+      "baseline_blob": "141ff759ff386a31d86aa23886f237b5a1f1f517",
+      "baseline_bytes": 2091,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/booking-capacity.test.mjs",
+      "baseline_blob": "8d8c97ec6ff13e098f791f076b380fa3be97a6d3",
+      "baseline_bytes": 10859,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/booking-reservation-schema.test.mjs",
+      "baseline_blob": "9d0b197699b7c7409b32eb8ccf0971f6776a9257",
+      "baseline_bytes": 1863,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/business-api.test.mjs",
+      "baseline_blob": "fdf3e82e2ed571c0b213577ecefc39747b42e828",
+      "baseline_bytes": 2463,
+      "domain": "test",
+      "review_task": "OA-R33"
+    },
+    {
+      "path": "app/tests/business-csv.test.mjs",
+      "baseline_blob": "b4e5ade68c2b23650c90c3696b02179aa577ddaf",
+      "baseline_bytes": 970,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/business-local-time.test.mjs",
+      "baseline_blob": "e4da883ca952ac8afc9517d1138b637a0f92911b",
+      "baseline_bytes": 893,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/business-operations.test.mjs",
+      "baseline_blob": "95b1f686d09c6e0dfc9407af538755520ac436de",
+      "baseline_bytes": 1873,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/business-service.test.mjs",
+      "baseline_blob": "85b1e65906b984277d67f8ac6ff905ec4f83cc91",
+      "baseline_bytes": 2980,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/business.test.mjs",
+      "baseline_blob": "bcc076f87cb288c5e9d38a10c6400677695e83fb",
+      "baseline_bytes": 2184,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/checkout-amount-limits.test.mjs",
+      "baseline_blob": "62d4da598e867ada963ad28d8c8b6d68412f819e",
+      "baseline_bytes": 1414,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/checkout-http-handler.test.mjs",
+      "baseline_blob": "cc32699f26d60130572221ba72f38ce576564718",
+      "baseline_bytes": 2421,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/checkout-integration.test.mjs",
+      "baseline_blob": "aa950adb0cd8112f3f9a92a522b6a4b6f8b374cf",
+      "baseline_bytes": 2512,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/checkout-service.test.mjs",
+      "baseline_blob": "9e7a743874b1cea31f205b8046fa5287e62a6cb6",
+      "baseline_bytes": 5571,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/deployment-contract.test.mjs",
+      "baseline_blob": "198be0b29cf965c6aa5cbc1ee31e0710bcc96041",
+      "baseline_bytes": 1343,
+      "domain": "test",
+      "review_task": "OA-R34"
+    },
+    {
+      "path": "app/tests/export-manifest.test.mjs",
+      "baseline_blob": "c069b0e852bcce62341f448ae3c7a7d9ec7dcc9e",
+      "baseline_bytes": 1117,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/grant-selection.test.mjs",
+      "baseline_blob": "ca033393550c08211066dff894681f8fd1b45144",
+      "baseline_bytes": 2693,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/idempotency-fingerprint.test.mjs",
+      "baseline_blob": "6a5c18fe82b68a8fed474ffaf3c5e6f444d4f107",
+      "baseline_bytes": 2329,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/integration-policy.test.mjs",
+      "baseline_blob": "c7a55f9b247aa4af69c551fba07eb5af5476093f",
+      "baseline_bytes": 2081,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/inventory-control.test.mjs",
+      "baseline_blob": "b20e1a9f91864061087b0b866ef8c12bcfe00c70",
+      "baseline_bytes": 2334,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/invoice-pricing.test.mjs",
+      "baseline_blob": "5cdb3f4b1db2e500ff69eee3384b5aa322dec264",
+      "baseline_bytes": 2299,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/iv-safety.test.mjs",
+      "baseline_blob": "94cc45f22ebbc399c0ce05fb99d7c5200c084e05",
+      "baseline_bytes": 1625,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/member-benefits-handler.test.mjs",
+      "baseline_blob": "900510678f87eb16e2f03804eb4cb72570ad5b7a",
+      "baseline_bytes": 3315,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/member-order-history-handler.test.mjs",
+      "baseline_blob": "f5cb2425faca734cff62eeb87b58ddbb894a70ad",
+      "baseline_bytes": 4607,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/membership-operations.test.mjs",
+      "baseline_blob": "4ab270d70d6cb141625239f218064158faba38b3",
+      "baseline_bytes": 2162,
+      "domain": "test",
+      "review_task": "OA-R35"
+    },
+    {
+      "path": "app/tests/neon-catalog-loader.test.mjs",
+      "baseline_blob": "62f997045987d36eadf50bb1bcbfbcc89f9288b7",
+      "baseline_bytes": 1847,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/neon-checkout-adapters.test.mjs",
+      "baseline_blob": "b1042c14a0925f4ab99abb68755d4a090f56e1f6",
+      "baseline_bytes": 2422,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/neon-signed-webhook-integration.test.mjs",
+      "baseline_blob": "13911aa9902efa5db379711ece53fecc834ef816",
+      "baseline_bytes": 12213,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/notification-outbox.test.mjs",
+      "baseline_blob": "0f84195f07680875d27dc67661c8b92d8eecce0a",
+      "baseline_bytes": 2666,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/oidc-owner-verifier.test.mjs",
+      "baseline_blob": "eaab9b78780a1405075c698102032e41f6303c03",
+      "baseline_bytes": 906,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/owner-catalog-approval.test.mjs",
+      "baseline_blob": "b4ea8a91b56ce6da090a58150afd12c7db068801",
+      "baseline_bytes": 1425,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/owner-catalog-http-handler.test.mjs",
+      "baseline_blob": "133422c6b3d7ef1ef0d409381b104913542395c2",
+      "baseline_bytes": 3351,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/owner-dashboard-backend.test.mjs",
+      "baseline_blob": "cbe2df4087b90b55fb2e73d72e5c3aff8c1a47d7",
+      "baseline_bytes": 4439,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/owner-dashboard-report.test.mjs",
+      "baseline_blob": "1047dcfdef9660950a02ac8180d19960f16b21c2",
+      "baseline_bytes": 1210,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/owner-expense-report.test.mjs",
+      "baseline_blob": "f6f37a33bdfd8dc423606007b3a7a1b686408248",
+      "baseline_bytes": 1285,
+      "domain": "test",
+      "review_task": "OA-R36"
+    },
+    {
+      "path": "app/tests/owner-metrics-overflow.test.mjs",
+      "baseline_blob": "7909a1becbd4b1ecd1865ed02cd70ad8a24c696f",
+      "baseline_bytes": 1148,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/owner-period-report.test.mjs",
+      "baseline_blob": "6504c29c98f1361d44ca3edd53359f63035e8b75",
+      "baseline_bytes": 1321,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/owner-prototype.test.mjs",
+      "baseline_blob": "38fedabce4d6cc2c51c4fb9102bbce8e1d3d0297",
+      "baseline_bytes": 4148,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/owner-read-http.test.mjs",
+      "baseline_blob": "6329dbdf8f38572944e7d315deb7ca0726ea764c",
+      "baseline_bytes": 3882,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/owner-read-service.test.mjs",
+      "baseline_blob": "94665a18b6a6bc6cce3fe681cf503cb9cac22a65",
+      "baseline_bytes": 3541,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/owner-read-sql.test.mjs",
+      "baseline_blob": "cec55268bf2d91488c9bb658148718e9b10d2f7c",
+      "baseline_bytes": 2153,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/owner-read-stack.test.mjs",
+      "baseline_blob": "1a0219e6987606e816be7d2362f1db91ac886fcd",
+      "baseline_bytes": 3454,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/owner-signed-jwt-integration.test.mjs",
+      "baseline_blob": "4aa9a184ce06a9f17f5012ff5dc97aad11f46f7b",
+      "baseline_bytes": 2865,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/paid-checkout-policy.test.mjs",
+      "baseline_blob": "d2bcba38eded39941c1f8a4e331638629fcfe1bf",
+      "baseline_bytes": 1098,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/portal-access.test.mjs",
+      "baseline_blob": "a2ea57cde874fad8a97468b24a36ce8ce832c016",
+      "baseline_bytes": 1412,
+      "domain": "test",
+      "review_task": "OA-R37"
+    },
+    {
+      "path": "app/tests/portal-permissions.test.mjs",
+      "baseline_blob": "12b6a1348962668e36470f6bbfab913e2fe5c81b",
+      "baseline_bytes": 2327,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/postgres-business-creates.test.mjs",
+      "baseline_blob": "34607330338a988aa7079bd11a4b405bea961f52",
+      "baseline_bytes": 2000,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/postgres-business-transitions.test.mjs",
+      "baseline_blob": "d37c9b423d116397d997b48d4fe53bf53d9552c9",
+      "baseline_bytes": 2842,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/postgres-business-write-stack.test.mjs",
+      "baseline_blob": "4a78045be334ae2498390fafb71dd66d6a53c7e3",
+      "baseline_bytes": 6262,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/postgres-idempotency.test.mjs",
+      "baseline_blob": "67cf701c94dc28557c6b2a2726225594e0bb5b4a",
+      "baseline_bytes": 3023,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/postgres-invoice-creates.test.mjs",
+      "baseline_blob": "5c217b1df44d9e9e847b7b62b412ff270298dc53",
+      "baseline_bytes": 2482,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/postgres-payment-reconciliation.test.mjs",
+      "baseline_blob": "803e83de8adbac958fa3fb11635ab70602c50768",
+      "baseline_bytes": 3002,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/postgres-transaction-runner.test.mjs",
+      "baseline_blob": "161d924dce9bb4c6b157419772fc6f500df6ad9e",
+      "baseline_bytes": 7216,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/postgres-transaction.test.mjs",
+      "baseline_blob": "9a3feff3453823cad1788e7e5565b57acb47ffd8",
+      "baseline_bytes": 5486,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/production-gates.test.mjs",
+      "baseline_blob": "db59d39847e2cfe208343cede227a227683b17b4",
+      "baseline_bytes": 3862,
+      "domain": "test",
+      "review_task": "OA-R38"
+    },
+    {
+      "path": "app/tests/production-smoke-config.test.mjs",
+      "baseline_blob": "e9b6b2d2ab0a8c030bb92e89858b649f0467482d",
+      "baseline_bytes": 852,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/purchasing-controls.test.mjs",
+      "baseline_blob": "e954db80089d6315ca040d9249bed0f68b3d6f7b",
+      "baseline_bytes": 2841,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/qr-token.test.mjs",
+      "baseline_blob": "d8299279efdffe68ba7fc0f5c46bea4e5446d0f4",
+      "baseline_bytes": 1573,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/reconciliation.test.mjs",
+      "baseline_blob": "bde378620f8dc0f14645262812e9ae370411e423",
+      "baseline_bytes": 1418,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/reporting-periods.test.mjs",
+      "baseline_blob": "a93b948cdc1e03435e2754fd060b0efd768e9ec4",
+      "baseline_bytes": 707,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/reservation-authorization.test.mjs",
+      "baseline_blob": "b97a2cbac9b91b3f265676c5fc24ce851d29dc46",
+      "baseline_bytes": 3272,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/reservation-store.test.mjs",
+      "baseline_blob": "6be8e50fa76990be9d177429af002356b33a100a",
+      "baseline_bytes": 4732,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/reservation-transitions.test.mjs",
+      "baseline_blob": "c4c7257f6b8fb94f810b16f8aad3c61ecbcde664",
+      "baseline_bytes": 1944,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/same-bag-engine.test.mjs",
+      "baseline_blob": "76d57c79aa1e932c130071e320561ad9a84b76a9",
+      "baseline_bytes": 5397,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/server-startup-rejections.test.mjs",
+      "baseline_blob": "e6c5c72de6ff2151e1fa48502761d4639a342b3c",
+      "baseline_bytes": 2136,
+      "domain": "test",
+      "review_task": "OA-R39"
+    },
+    {
+      "path": "app/tests/signed-checkout-lifecycle.test.mjs",
+      "baseline_blob": "6ee2fe7c6c32192ea3c4dea1a7b27347ca8c02ac",
+      "baseline_bytes": 2269,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/sql/checkout-maximum-reservation-smoke.sql",
+      "baseline_blob": "aaf13da975a4b06131a5a6ada91216dc9a53609e",
+      "baseline_bytes": 1372,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/sql/checkout-reservation-smoke.sql",
+      "baseline_blob": "a8a7ef7a955ddb3cb26e19d947b15846d233be9f",
+      "baseline_bytes": 1634,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/sql/checkout-total-ceiling-smoke.sql",
+      "baseline_blob": "5babd6821b58f605bab8d6942aefd4b0e05d57cf",
+      "baseline_bytes": 1115,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/sql/owner-catalog-approval-smoke.sql",
+      "baseline_blob": "5b515273e25e244c4578b5e4bb42a8898f72bf94",
+      "baseline_bytes": 1940,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/sql/paid-checkout-cross-order-replay-smoke.sql",
+      "baseline_blob": "843f49f54624f0fa87f6b87068b2f764f88e084e",
+      "baseline_bytes": 2122,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/sql/paid-checkout-distinct-event-smoke.sql",
+      "baseline_blob": "2b3333043cd5933d40649b51f570e8b5bee598f8",
+      "baseline_bytes": 2366,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/sql/paid-checkout-reconciliation-smoke.sql",
+      "baseline_blob": "a08b8c0d3e16ff0600c410b5fbbe62ea7f95a34e",
+      "baseline_bytes": 2140,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/sql/sensitive-routine-permissions-audit.sql",
+      "baseline_blob": "d66729e42e45f0f63d20b80e110db20d7e89096a",
+      "baseline_bytes": 1079,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/staff-availability.test.mjs",
+      "baseline_blob": "df7860d476d315267ec9c16a4f96b1a01419c7db",
+      "baseline_bytes": 1007,
+      "domain": "test",
+      "review_task": "OA-R40"
+    },
+    {
+      "path": "app/tests/staff-calendar.test.mjs",
+      "baseline_blob": "5e00562456277ca932883c16900951f3d2f7638f",
+      "baseline_bytes": 1674,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-clock-corrections.test.mjs",
+      "baseline_blob": "b3e9bd97caa49b5ad563923c05a34ef6bec60d9e",
+      "baseline_bytes": 4178,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-clock.test.mjs",
+      "baseline_blob": "e0129062dd91188c46c1632d6104557ebcc664b0",
+      "baseline_bytes": 922,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-hours-export.test.mjs",
+      "baseline_blob": "bc7b8964b86a675e33da0242eb75fee3ec6ac2dc",
+      "baseline_bytes": 1447,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-hours-report.test.mjs",
+      "baseline_blob": "e1c038a5164bcc992f7dfc6896aa3cf1d4262c25",
+      "baseline_bytes": 1510,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-labor-cost.test.mjs",
+      "baseline_blob": "1af9611fb890f5d1c4ca97013f7183bf77c25c21",
+      "baseline_bytes": 1488,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-labor-export.test.mjs",
+      "baseline_blob": "c2aca8ed488e419b6b55597e86f85312aa7e7ada",
+      "baseline_bytes": 497,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-leave.test.mjs",
+      "baseline_blob": "da4d89d70a5cfb6cb5554d65f459a17f62511aa8",
+      "baseline_bytes": 1507,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-membership-sql.test.mjs",
+      "baseline_blob": "3cd0cbd86a5494377c44fa31f7bc83b2c8f873c5",
+      "baseline_bytes": 2520,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-operations.test.mjs",
+      "baseline_blob": "5d4eee8a9ca538c04516ce4a9d92a31712435bb1",
+      "baseline_bytes": 2137,
+      "domain": "test",
+      "review_task": "OA-R41"
+    },
+    {
+      "path": "app/tests/staff-pay-rates.test.mjs",
+      "baseline_blob": "4b52c2229882bdaf993d4a52ad3e935526ce9ae4",
+      "baseline_bytes": 646,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/staff-reservation-http.test.mjs",
+      "baseline_blob": "8257b1814dcdcbcef01c1e117992a167bf510484",
+      "baseline_bytes": 4710,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/staff-reservation-service.test.mjs",
+      "baseline_blob": "9207456be2fe6d638f8eb54ae35d20fd0128eb03",
+      "baseline_bytes": 7967,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/staff-reservation-transitions.test.mjs",
+      "baseline_blob": "01c5dda0d3763b4df3224d5b0a10573dcec3a9e6",
+      "baseline_bytes": 1875,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/staff-timesheets.test.mjs",
+      "baseline_blob": "80df01a5be4fa84fa36315cda099a961a09ac59a",
+      "baseline_bytes": 2494,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/static-audit-unsafe-urls.test.mjs",
+      "baseline_blob": "eea2e84d937096ce5d553f55a04731e26be50021",
+      "baseline_bytes": 3399,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/stripe-test-session.test.mjs",
+      "baseline_blob": "289a9bdbabd19e7cbc190131c17dd6019f5ddb93",
+      "baseline_bytes": 5193,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/stripe-webhook-handler.test.mjs",
+      "baseline_blob": "02292615833d94c313b9b0ab3954e9f2098ee83f",
+      "baseline_bytes": 4471,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/transactional-business-service.test.mjs",
+      "baseline_blob": "7b981dd5967b1187b962c534664624945c9ecd86",
+      "baseline_bytes": 6533,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/vendor-purchase-report.test.mjs",
+      "baseline_blob": "0c1f63af223d4b6a139c7f552b7f2a61f0a13eae",
+      "baseline_bytes": 1484,
+      "domain": "test",
+      "review_task": "OA-R42"
+    },
+    {
+      "path": "app/tests/webhook-signature-window.test.mjs",
+      "baseline_blob": "2df7c6401b28b437c4629651d552d679a662ca4f",
+      "baseline_bytes": 2321,
+      "domain": "test",
+      "review_task": "OA-R43"
+    },
+    {
+      "path": "app/tests/worker-asset-headers.test.mjs",
+      "baseline_blob": "f8dfbbeca172c14b7c22363797ce26e136d821fb",
+      "baseline_bytes": 1399,
+      "domain": "test",
+      "review_task": "OA-R43"
+    },
+    {
+      "path": "app/tests/worker-double-encoding.test.mjs",
+      "baseline_blob": "55ac513edc36c4797a86bb2c840aa3ee132f0a53",
+      "baseline_bytes": 1015,
+      "domain": "test",
+      "review_task": "OA-R43"
+    },
+    {
+      "path": "app/tests/worker-method-headers.test.mjs",
+      "baseline_blob": "429c79172fce995d84dee65ab57e4eee0b31c04e",
+      "baseline_bytes": 878,
+      "domain": "test",
+      "review_task": "OA-R43"
+    },
+    {
+      "path": "app/tests/worker-routing.test.mjs",
+      "baseline_blob": "c4a4cc48e7116a34caa5e93baa7fe89fbb02a35f",
+      "baseline_bytes": 1160,
+      "domain": "test",
+      "review_task": "OA-R43"
+    },
+    {
+      "path": "app/tests/workflow-rules.test.mjs",
+      "baseline_blob": "2819a2bd1d2a102c4db0510dd24534c62af1cc7b",
+      "baseline_bytes": 980,
+      "domain": "test",
+      "review_task": "OA-R43"
+    },
+    {
+      "path": "app/TRANSACTIONAL-BACKEND-CONTRACT.md",
+      "baseline_blob": "059e0e018312e4a6b9ff5a688dfa78177cc76a8c",
+      "baseline_bytes": 2298,
+      "domain": "specification",
+      "review_task": "OA-R14"
+    },
+    {
+      "path": "appointment-request.html",
+      "baseline_blob": "ddb6b3a071c19e7e750eae3d1dfb502a61f4b67a",
+      "baseline_bytes": 5237,
+      "domain": "public",
+      "review_task": "OA-R15"
+    },
+    {
+      "path": "botox.html",
+      "baseline_blob": "d155792fab3e9f1a54a45b96444e219289eb7e12",
+      "baseline_bytes": 4318,
+      "domain": "public",
+      "review_task": "OA-R15"
+    },
+    {
+      "path": "BUSINESS-OPERATIONS-BACKUP-PLAN.md",
+      "baseline_blob": "4eeb064dc3c1783684a2eff1d97754696f9a8209",
+      "baseline_bytes": 6569,
+      "domain": "specification",
+      "review_task": "OA-R09"
+    },
+    {
+      "path": "checkout.html",
+      "baseline_blob": "b78e74b2aa4c2e259ddd945290767d8ddfab3202",
+      "baseline_bytes": 3857,
+      "domain": "public",
+      "review_task": "OA-R15"
+    },
+    {
+      "path": "COMPETITIVE-AUDIT-2026.md",
+      "baseline_blob": "09d530cef7900ab25f12c7de736ef241d1839190",
+      "baseline_bytes": 4923,
+      "domain": "specification",
+      "review_task": "OA-R09"
+    },
+    {
+      "path": "COMPREHENSIVE-AUDIT-2026-11-22.md",
+      "baseline_blob": "dce6d5a09484be15a97eb18599fcdcaf2c382d04",
+      "baseline_bytes": 5222,
+      "domain": "specification",
+      "review_task": "OA-R09"
+    },
+    {
+      "path": "contact.html",
+      "baseline_blob": "31cb3c8e6d7e36d4b0658e343a6e5595d500ee3c",
+      "baseline_bytes": 4340,
+      "domain": "public",
+      "review_task": "OA-R15"
+    },
+    {
+      "path": "fillers.html",
+      "baseline_blob": "326b0d89db79e4fad1a4c47b23311ef6c222fc78",
+      "baseline_bytes": 2632,
+      "domain": "public",
+      "review_task": "OA-R15"
+    },
+    {
+      "path": "functions/api/appointment-request.js",
+      "baseline_blob": "7d11d2cc553e26bab90c60d035f5ff6b92cdca4e",
+      "baseline_bytes": 4872,
+      "domain": "public-api",
+      "review_task": "OA-R44"
+    },
+    {
+      "path": "index.html",
+      "baseline_blob": "8fe7e9a17fae3a76fb52fd93a7eeea477009a8c1",
+      "baseline_bytes": 15854,
+      "domain": "public",
+      "review_task": "OA-R16"
+    },
+    {
+      "path": "INTERNAL-CONSISTENCY-AUDIT-2026-11-22.md",
+      "baseline_blob": "3c9f3d6e1b7935188b41937c47d9964749b46a78",
+      "baseline_bytes": 5341,
+      "domain": "specification",
+      "review_task": "OA-R09"
+    },
+    {
+      "path": "iv-combinations.html",
+      "baseline_blob": "303c45c71931e376f04782ac63f064f4feb8a9b0",
+      "baseline_bytes": 7348,
+      "domain": "public",
+      "review_task": "OA-R16"
+    },
+    {
+      "path": "IV-MEMBERSHIP-APP-SPEC.md",
+      "baseline_blob": "1832972d57ddf60bc3b22839aae9b0468b3f127f",
+      "baseline_bytes": 25398,
+      "domain": "specification",
+      "review_task": "OA-R10"
+    },
+    {
+      "path": "iv-therapy.html",
+      "baseline_blob": "b1bfbf6c496f706fb5664ef198d756a8afeebdc5",
+      "baseline_bytes": 5315,
+      "domain": "public",
+      "review_task": "OA-R16"
+    },
+    {
+      "path": "laser-hair-removal.html",
+      "baseline_blob": "9b39274d172705cbe44db100d550915538aeafc8",
+      "baseline_bytes": 4425,
+      "domain": "public",
+      "review_task": "OA-R16"
+    },
+    {
+      "path": "LAUNCH-CHECKLIST.md",
+      "baseline_blob": "f275b212b767d8ac7bee04e683a1db4473a51f22",
+      "baseline_bytes": 2897,
+      "domain": "specification",
+      "review_task": "OA-R10"
+    },
+    {
+      "path": "LEGAL-COUNSEL-REVIEW.md",
+      "baseline_blob": "3782111347077ab9904b7bab687ad0abe235b24b",
+      "baseline_bytes": 5991,
+      "domain": "specification",
+      "review_task": "OA-R10"
+    },
+    {
+      "path": "MASTER-PLAN.md",
+      "baseline_blob": "9dc53f298a25abc701c8ebd3c02d2bad95f33af1",
+      "baseline_bytes": 74682,
+      "domain": "governance",
+      "review_task": "OA-R04"
+    },
+    {
+      "path": "member-preview.html",
+      "baseline_blob": "f7771ea0e6c594bf92e80ce47cba010f6bde6eaf",
+      "baseline_bytes": 5181,
+      "domain": "prototype",
+      "review_task": "OA-R32"
+    },
+    {
+      "path": "MEMBERSHIP-TERMS-ATTORNEY-DRAFT.md",
+      "baseline_blob": "9bc06a1214c4650453208b2fcdfc47b11d859136",
+      "baseline_bytes": 3157,
+      "domain": "specification",
+      "review_task": "OA-R10"
+    },
+    {
+      "path": "memberships.html",
+      "baseline_blob": "258418030f434b121f8ce5e9148e2be797674bb7",
+      "baseline_bytes": 4946,
+      "domain": "public",
+      "review_task": "OA-R16"
+    },
+    {
+      "path": "microneedling.html",
+      "baseline_blob": "4284fe59c94c5e0d6e3e6e9a6349b1fc0dc8830f",
+      "baseline_bytes": 4108,
+      "domain": "public",
+      "review_task": "OA-R16"
+    },
+    {
+      "path": "OWNER-DASHBOARD-SPEC.md",
+      "baseline_blob": "cd589c4422bfb7b358350610b1b13967d96dff9d",
+      "baseline_bytes": 5809,
+      "domain": "specification",
+      "review_task": "OA-R10"
+    },
+    {
+      "path": "owner-preview.html",
+      "baseline_blob": "04d1445cf78a1a33056acca997bc9c2dc57aa035",
+      "baseline_bytes": 6631,
+      "domain": "prototype",
+      "review_task": "OA-R32"
+    },
+    {
+      "path": "PRACTICE-FUSION-CLINICAL-PLAN.md",
+      "baseline_blob": "820e1043a2cb8638979bb7342914a2e277b29745",
+      "baseline_bytes": 6135,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "pricing.html",
+      "baseline_blob": "d42b9c250393b78ac70a0dc1fdc97d270fe37fd4",
+      "baseline_bytes": 6379,
+      "domain": "public",
+      "review_task": "OA-R17"
+    },
+    {
+      "path": "PRODUCTION-DEPLOYMENT-CHECKLIST.md",
+      "baseline_blob": "028ae64dff801e37d61b5dbe4077133df4c9c65d",
+      "baseline_bytes": 8020,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "provider.html",
+      "baseline_blob": "32de3825471b27009889801afa9912cdf27c353c",
+      "baseline_bytes": 2726,
+      "domain": "public",
+      "review_task": "OA-R17"
+    },
+    {
+      "path": "prp.html",
+      "baseline_blob": "bd78686db17b90648c55806f8752d15b15368335",
+      "baseline_bytes": 2600,
+      "domain": "public",
+      "review_task": "OA-R17"
+    },
+    {
+      "path": "README.md",
+      "baseline_blob": "28abc6f1da6b8ffdea0b89f771497ff2825df1c3",
+      "baseline_bytes": 1237,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "robots.txt",
+      "baseline_blob": "0cb03b6b8c8dab61c67df5b0f3c9d94d4f6ad063",
+      "baseline_bytes": 73,
+      "domain": "public",
+      "review_task": "OA-R17"
+    },
+    {
+      "path": "scripts/audit-static-site.mjs",
+      "baseline_blob": "0d0fd41036e8472f5619f7481dfabb697990af26",
+      "baseline_bytes": 3186,
+      "domain": "build-security",
+      "review_task": "OA-R01"
+    },
+    {
+      "path": "scripts/check-assetsignore.mjs",
+      "baseline_blob": "2e0ae761682027a1d673fea7fe38977f21d87927",
+      "baseline_bytes": 958,
+      "domain": "build-security",
+      "review_task": "OA-R02"
+    },
+    {
+      "path": "scripts/smoke-production.mjs",
+      "baseline_blob": "ef5809970eebd83fcb254b2962588810d636e8db",
+      "baseline_bytes": 8188,
+      "domain": "build-security",
+      "review_task": "OA-R02"
+    },
+    {
+      "path": "scripts/test-worker.mjs",
+      "baseline_blob": "440e812999879309a488546aa79437b034b07f41",
+      "baseline_bytes": 571,
+      "domain": "build-security",
+      "review_task": "OA-R02"
+    },
+    {
+      "path": "shop.html",
+      "baseline_blob": "3eb091fb129a1513ceda3773a3222f41481a8147",
+      "baseline_bytes": 8687,
+      "domain": "public",
+      "review_task": "OA-R17"
+    },
+    {
+      "path": "shop.js",
+      "baseline_blob": "e64631065d3acb1f918693cbb693bc1aff098928",
+      "baseline_bytes": 2141,
+      "domain": "public",
+      "review_task": "OA-R17"
+    },
+    {
+      "path": "sitemap.xml",
+      "baseline_blob": "183b06a6c503389018b7652d20c520e38e87efa0",
+      "baseline_bytes": 1458,
+      "domain": "public",
+      "review_task": "OA-R17"
+    },
+    {
+      "path": "skin-tightening.html",
+      "baseline_blob": "f53170356ffde19341f9f7e7862482d326dbe361",
+      "baseline_bytes": 2670,
+      "domain": "public",
+      "review_task": "OA-R17"
+    },
+    {
+      "path": "staff-preview.html",
+      "baseline_blob": "3fbc0c8e6c701ced0bcd201f24f194937ccbbeb9",
+      "baseline_bytes": 5880,
+      "domain": "prototype",
+      "review_task": "OA-R32"
+    },
+    {
+      "path": "styles.css",
+      "baseline_blob": "e2e04c349c99725e687d4b0f1d19d171540a7de6",
+      "baseline_bytes": 33733,
+      "domain": "public",
+      "review_task": "OA-R18"
+    },
+    {
+      "path": "SYSTEM-AUDIT.md",
+      "baseline_blob": "0c35dab861b9eef2519f83ba3ecf9a252f6a8c63",
+      "baseline_bytes": 2788,
+      "domain": "specification",
+      "review_task": "OA-R11"
+    },
+    {
+      "path": "weight-loss.html",
+      "baseline_blob": "13140307427d14d7506fd607bb96dbcd338d3ee4",
+      "baseline_bytes": 3049,
+      "domain": "public",
+      "review_task": "OA-R18"
+    },
+    {
+      "path": "wellness.html",
+      "baseline_blob": "ceab5d3d531e321fe6e815ac0324c55e2e6b6d67",
+      "baseline_bytes": 4460,
+      "domain": "public",
+      "review_task": "OA-R18"
+    },
+    {
+      "path": "WORK-ORDER.md",
+      "baseline_blob": "6a45f593ec1b9124f64c47ece89e06274483a815",
+      "baseline_bytes": 79394,
+      "domain": "governance",
+      "review_task": "OA-R05"
+    },
+    {
+      "path": "worker.mjs",
+      "baseline_blob": "601c445ffa59e04745ff96fe95cc2748eef426de",
+      "baseline_bytes": 2181,
+      "domain": "public",
+      "review_task": "OA-R18"
+    },
+    {
+      "path": "wrangler.toml",
+      "baseline_blob": "b9ac9ee5e237a80780882d3430162aec1e5e61e6",
+      "baseline_bytes": 245,
+      "domain": "build-security",
+      "review_task": "OA-R02"
+    }
+  ]
+}

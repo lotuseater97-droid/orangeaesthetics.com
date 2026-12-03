@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "project": "Orange Aesthetics",
+    "repo": "lotuseater97-droid/orangeaesthetics.com",
+    "ref": "orange-completion",
+    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+  },
+  "governance_path": "AGENTS.md",
+  "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
+  "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
+  "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "artifacts": {
+    "artifact_01": "app/lib/owner-read-sql.mjs",
+    "artifact_02": "app/private/owner/deposits.mjs",
+    "artifact_03": "app/tests/oa-c11.test.mjs",
+    "artifact_04": "app/lib/owner-expense-report.mjs",
+    "artifact_05": "app/private/owner/expenses.mjs",
+    "artifact_06": "app/tests/oa-c12.test.mjs",
+    "artifact_07": "app/lib/staff-operations.mjs",
+    "artifact_08": "app/private/staff/mileage.mjs",
+    "artifact_09": "app/tests/oa-c13.test.mjs",
+    "artifact_10": "app/lib/inventory-control.mjs",
+    "artifact_11": "app/private/owner/inventory.mjs",
+    "artifact_12": "app/tests/oa-c14.test.mjs",
+    "artifact_13": "app/lib/purchasing-controls.mjs",
+    "artifact_14": "app/private/owner/purchases.mjs",
+    "artifact_15": "app/tests/oa-c15.test.mjs",
+    "artifact_16": "app/lib/accounts-payable.mjs",
+    "artifact_17": "app/private/owner/payables.mjs",
+    "artifact_18": "app/tests/oa-c16.test.mjs",
+    "artifact_19": "app/lib/owner-dashboard-backend.mjs",
+    "artifact_20": "app/private/owner/dashboard.mjs",
+    "artifact_21": "app/tests/oa-c17.test.mjs",
+    "artifact_22": "app/lib/owner-period-report.mjs",
+    "artifact_23": "app/private/owner/reports.mjs",
+    "artifact_24": "app/tests/oa-c18.test.mjs",
+    "artifact_25": "app/lib/service-profitability.mjs",
+    "artifact_26": "app/tests/oa-c19.test.mjs"
+  },
+  "required_workflows": [
+    428259083
+  ],
+  "tasks": [
+    {
+      "task_id": "OA-C11",
+      "work_order": "WO-OA-C11",
+      "dependencies": [
+        "OA-C09"
+      ],
+      "acceptance": [
+        "Reconcile cash/check deposits, partial matching, outstanding receivables and orphan differences without fictitious bank sync.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_01",
+        "artifact_02",
+        "artifact_03"
+      ]
+    },
+    {
+      "task_id": "OA-C12",
+      "work_order": "WO-OA-C12",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "acceptance": [
+        "Persist expense category, vendor, receipt metadata, recurring expense and approval; cents, no double count.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_04",
+        "artifact_05",
+        "artifact_06"
+      ]
+    },
+    {
+      "task_id": "OA-C13",
+      "work_order": "WO-OA-C13",
+      "dependencies": [
+        "OA-C12"
+      ],
+      "acceptance": [
+        "Persist fake business trip purpose/distance, approval and policy reference; no continuous GPS; restricted export.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_07",
+        "artifact_08",
+        "artifact_09"
+      ]
+    },
+    {
+      "task_id": "OA-C14",
+      "work_order": "WO-OA-C14",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "acceptance": [
+        "Persist stock receiving/consumption/corrections, reorder and lot/expiry where applicable; prevent negative stock and cross-tenant leakage.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_10",
+        "artifact_11",
+        "artifact_12"
+      ]
+    },
+    {
+      "task_id": "OA-C15",
+      "work_order": "WO-OA-C15",
+      "dependencies": [
+        "OA-C14"
+      ],
+      "acceptance": [
+        "Wire partial receipts, corrections, quantity/amount checks and stock/liability consistency.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_13",
+        "artifact_14",
+        "artifact_15"
+      ]
+    },
+    {
+      "task_id": "OA-C16",
+      "work_order": "WO-OA-C16",
+      "dependencies": [
+        "OA-C15",
+        "OA-C12"
+      ],
+      "acceptance": [
+        "Persist vendor liabilities, partial settlements and corrections; reject duplication and reconcile expenses.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_16",
+        "artifact_17",
+        "artifact_18"
+      ]
+    },
+    {
+      "task_id": "OA-C17",
+      "work_order": "WO-OA-C17",
+      "dependencies": [
+        "OA-C11",
+        "OA-C12",
+        "OA-C16"
+      ],
+      "acceptance": [
+        "Replace fake preview metrics with authenticated synthetic server totals; reconcile revenue, fees, expenses, cash vs profit and receivables.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_19",
+        "artifact_20",
+        "artifact_21"
+      ]
+    },
+    {
+      "task_id": "OA-C18",
+      "work_order": "WO-OA-C18",
+      "dependencies": [
+        "OA-C17"
+      ],
+      "acceptance": [
+        "Wire Pacific day/week/month/quarter/year/custom periods; check totals, incomplete data and CSV formula injection.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_22",
+        "artifact_23",
+        "artifact_24"
+      ]
+    },
+    {
+      "task_id": "OA-C19",
+      "work_order": "WO-OA-C19",
+      "dependencies": [
+        "OA-C17",
+        "OA-C14"
+      ],
+      "acceptance": [
+        "Link revenue, discounts, refunds, product usage and actual recorded COGS; unknown costs visible; no double count.",
+        "Use documented cash/accrual distinction, no inferred acquisition costs, no patient data in exports.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_25",
+        "artifact_26"
+      ]
+    }
+  ]
+}

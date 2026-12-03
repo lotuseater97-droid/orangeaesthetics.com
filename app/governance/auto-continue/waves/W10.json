@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "project": "Orange Aesthetics",
+    "repo": "lotuseater97-droid/orangeaesthetics.com",
+    "ref": "orange-completion",
+    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+  },
+  "governance_path": "AGENTS.md",
+  "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
+  "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
+  "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "artifacts": {
+    "artifact_01": "app/governance/audit-evidence/OA-B03.json"
+  },
+  "required_workflows": [
+    428259083
+  ],
+  "tasks": [
+    {
+      "task_id": "OA-B03",
+      "work_order": "WO-OA-B03",
+      "dependencies": [],
+      "acceptance": [
+        "Existing Static audit workflow 428259083 runs scripts/test-worker.mjs, which runs every app/tests/*.test.mjs, plus static/asset checks and Wrangler dry run on every push. Verify actual exact-commit run, full suite and negative controls; ensure audit validator is included; add separate CI changes only if a real coverage defect is found. Record actual run evidence, not a claim from workflow text.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+      ],
+      "artifacts": [
+        "artifact_01"
+      ]
+    }
+  ]
+}

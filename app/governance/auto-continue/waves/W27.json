@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "project": "Orange Aesthetics",
+    "repo": "lotuseater97-droid/orangeaesthetics.com",
+    "ref": "orange-completion",
+    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+  },
+  "governance_path": "AGENTS.md",
+  "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
+  "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
+  "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "artifacts": {
+    "artifact_01": "app/catalog.json",
+    "artifact_02": "app/private/owner/retail.mjs",
+    "artifact_03": "app/tests/oa-h01.test.mjs",
+    "artifact_04": "app/lib/retail-order-service.mjs",
+    "artifact_05": "app/private/owner/fulfillment.mjs",
+    "artifact_06": "app/tests/oa-h02.test.mjs"
+  },
+  "required_workflows": [
+    428259083
+  ],
+  "tasks": [
+    {
+      "task_id": "OA-H01",
+      "work_order": "WO-OA-H01",
+      "dependencies": [
+        "OA-A15",
+        "OA-C14"
+      ],
+      "acceptance": [
+        "Keep NEOCUTIS reference catalog no-sale; reconcile SKU/stock and imagery rights; no fictitious stock or approved pricing.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_01",
+        "artifact_02",
+        "artifact_03"
+      ]
+    },
+    {
+      "task_id": "OA-H02",
+      "work_order": "WO-OA-H02",
+      "dependencies": [
+        "OA-H01",
+        "OA-C08"
+      ],
+      "acceptance": [
+        "Synthetic cart/order, stock reservation, pickup/shipping/tax placeholders, cancel/return/inventory correction; no actual sales.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_04",
+        "artifact_05",
+        "artifact_06"
+      ]
+    }
+  ]
+}

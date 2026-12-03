@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "project": "Orange Aesthetics",
+    "repo": "lotuseater97-droid/orangeaesthetics.com",
+    "ref": "orange-completion",
+    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+  },
+  "governance_path": "AGENTS.md",
+  "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
+  "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
+  "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "artifacts": {
+    "artifact_01": "app/governance/audit-evidence/OA-I07.json",
+    "artifact_02": "app/governance/DATA-BOUNDARIES.md",
+    "artifact_03": "app/governance/THREAT-MODEL.md",
+    "artifact_04": "app/governance/audit-evidence/OA-I05.json",
+    "artifact_05": "app/governance/audit-evidence/OA-I09.json",
+    "artifact_06": "app/governance/audit-evidence/OA-I06.json"
+  },
+  "required_workflows": [
+    428259083
+  ],
+  "tasks": [
+    {
+      "task_id": "OA-I07",
+      "work_order": "WO-OA-I07",
+      "dependencies": [
+        "OA-B02"
+      ],
+      "acceptance": [
+        "Produce actual dependency tree, locked versions, licensing and vulnerability findings from approved registry-capable checks; document remediation without weakening tests. No invented clean scan or paid tool. If registry unavailable record exact blocker.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+      ],
+      "artifacts": [
+        "artifact_01"
+      ]
+    },
+    {
+      "task_id": "OA-I08",
+      "work_order": "WO-OA-I08",
+      "dependencies": [
+        "OA-B12",
+        "OA-B16"
+      ],
+      "acceptance": [
+        "Map actual public/private/Neon/Stripe/EHR/backup data flows, classification, role scopes, logs, retention, encryption, threat and mitigation evidence; validate against code and tests, separate human BAA/legal approvals. No sensitive data.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+      ],
+      "artifacts": [
+        "artifact_02",
+        "artifact_03"
+      ]
+    },
+    {
+      "task_id": "OA-I05",
+      "work_order": "WO-OA-I05",
+      "dependencies": [
+        "OA-A16",
+        "OA-B15",
+        "OA-C22",
+        "OA-D12",
+        "OA-E11",
+        "OA-F07",
+        "OA-G05",
+        "OA-H03",
+        "OA-I04",
+        "OA-C25",
+        "OA-I07",
+        "OA-I08"
+      ],
+      "acceptance": [
+        "Verify role/tenant, injection, CSRF, replay, payment, clinical gates, asset isolation, browser and recovery; separate remediation tasks for defects; full exact-SHA CI.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+      ],
+      "artifacts": [
+        "artifact_04"
+      ]
+    },
+    {
+      "task_id": "OA-I09",
+      "work_order": "WO-OA-I09",
+      "dependencies": [
+        "OA-I05",
+        "OA-I07",
+        "OA-I08"
+      ],
+      "acceptance": [
+        "Rehearse clean install, synthetic migration rollback, restore, application startup, browser workflows and disabled payment/clinical gates. Record exact commands, hashes, evidence and rollback; no Cloudflare publishing or live DB.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+      ],
+      "artifacts": [
+        "artifact_05"
+      ]
+    },
+    {
+      "task_id": "OA-I06",
+      "work_order": "WO-OA-I06",
+      "dependencies": [
+        "OA-I05",
+        "OA-I09"
+      ],
+      "acceptance": [
+        "Assemble exact SHA, test matrix, synthetic end-to-end walkthrough, rollback and residual risk; independent architect review, no production publish.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+      ],
+      "artifacts": [
+        "artifact_06"
+      ]
+    }
+  ]
+}

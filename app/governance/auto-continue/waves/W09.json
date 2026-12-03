@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "project": "Orange Aesthetics",
+    "repo": "lotuseater97-droid/orangeaesthetics.com",
+    "ref": "orange-completion",
+    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+  },
+  "governance_path": "AGENTS.md",
+  "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
+  "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
+  "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "artifacts": {
+    "artifact_01": "app/package-lock.json",
+    "artifact_02": "app/server/package-lock.json",
+    "artifact_03": "app/tests/oa-b01.test.mjs",
+    "artifact_04": ".github/workflows/static-audit.yml",
+    "artifact_05": ".github/workflows/business-foundation-tests.yml",
+    "artifact_06": ".github/workflows/checkout-integration-tests.yml",
+    "artifact_07": "app/tests/oa-b02.test.mjs"
+  },
+  "required_workflows": [
+    428259083
+  ],
+  "tasks": [
+    {
+      "task_id": "OA-B01",
+      "work_order": "WO-OA-B01",
+      "dependencies": [],
+      "acceptance": [
+        "Retry lockfile generation with Node 22 in approved registry-capable environment; record prior EAI_AGAIN; verify npm ci before changing workflow; never fabricate integrity hashes.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_01",
+        "artifact_02",
+        "artifact_03"
+      ]
+    },
+    {
+      "task_id": "OA-B02",
+      "work_order": "WO-OA-B02",
+      "dependencies": [
+        "OA-B01"
+      ],
+      "acceptance": [
+        "Switch only verified manifests to npm ci; retain full suite, negative tests and opt-in DB safeguards; verify clean CI.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_04",
+        "artifact_05",
+        "artifact_06",
+        "artifact_07"
+      ]
+    }
+  ]
+}

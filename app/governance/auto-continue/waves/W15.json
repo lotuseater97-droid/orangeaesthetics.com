@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "project": "Orange Aesthetics",
+    "repo": "lotuseater97-droid/orangeaesthetics.com",
+    "ref": "orange-completion",
+    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+  },
+  "governance_path": "AGENTS.md",
+  "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
+  "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
+  "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "artifacts": {
+    "artifact_01": "app/lib/owner-metrics.mjs",
+    "artifact_02": "app/private/owner/metrics.mjs",
+    "artifact_03": "app/tests/oa-c20.test.mjs",
+    "artifact_04": "app/lib/business-navigation.mjs",
+    "artifact_05": "app/private/owner/administration.mjs",
+    "artifact_06": "app/tests/oa-c21.test.mjs",
+    "artifact_07": "app/lib/contact-directory.mjs",
+    "artifact_08": "app/private/owner/contacts.mjs",
+    "artifact_09": "app/tests/oa-c23.test.mjs",
+    "artifact_10": "app/lib/protected-attachments.mjs",
+    "artifact_11": "app/db/attachment-metadata.sql",
+    "artifact_12": "app/tests/oa-b16.test.mjs",
+    "artifact_13": "app/private/owner/documents.mjs",
+    "artifact_14": "app/lib/business-document-service.mjs",
+    "artifact_15": "app/tests/oa-c24.test.mjs"
+  },
+  "required_workflows": [
+    428259083
+  ],
+  "tasks": [
+    {
+      "task_id": "OA-C20",
+      "work_order": "WO-OA-C20",
+      "dependencies": [
+        "OA-C19"
+      ],
+      "acceptance": [
+        "Test category revenue, repeat visits, inquiries/conversion, marketing ROI only with actual attribution; membership KPIs from verified data later.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_01",
+        "artifact_02",
+        "artifact_03"
+      ]
+    },
+    {
+      "task_id": "OA-C21",
+      "work_order": "WO-OA-C21",
+      "dependencies": [
+        "OA-B13",
+        "OA-C02",
+        "OA-C03"
+      ],
+      "acceptance": [
+        "Wire grouped Today/Business/Operations/Communication/Admin, settings, approved nonclinical documents/messages and audit search.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_04",
+        "artifact_05",
+        "artifact_06"
+      ]
+    },
+    {
+      "task_id": "OA-C23",
+      "work_order": "WO-OA-C23",
+      "dependencies": [
+        "OA-C02",
+        "OA-B12"
+      ],
+      "acceptance": [
+        "Persist synthetic contact directory, deduplication, consent/contact preferences, role-scoped lookup, audited correction and deletion request review. No clinical notes, DOB or unnecessary identifying fields in ordinary CRM; test tenant isolation.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_07",
+        "artifact_08",
+        "artifact_09"
+      ]
+    },
+    {
+      "task_id": "OA-B16",
+      "work_order": "WO-OA-B16",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "acceptance": [
+        "Implement synthetic private storage abstraction for invoices/receipts/business documents with type/size limits, tenant authorization, checksum, safe filename, quarantine/malware-scan interface, retention and no public object URL. No real uploads or provider activation.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_10",
+        "artifact_11",
+        "artifact_12"
+      ]
+    },
+    {
+      "task_id": "OA-C24",
+      "work_order": "WO-OA-C24",
+      "dependencies": [
+        "OA-B16",
+        "OA-C12"
+      ],
+      "acceptance": [
+        "Attach synthetic receipt/invoice documents through protected storage, audit access, expiry and missing-receipt reporting; role-denied and tampering tests; no real files.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_13",
+        "artifact_14",
+        "artifact_15"
+      ]
+    }
+  ]
+}

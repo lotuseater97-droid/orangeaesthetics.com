@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "project": "Orange Aesthetics",
+    "repo": "lotuseater97-droid/orangeaesthetics.com",
+    "ref": "orange-completion",
+    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+  },
+  "governance_path": "AGENTS.md",
+  "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
+  "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
+  "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "artifacts": {
+    "artifact_01": "app/lib/ledger.mjs",
+    "artifact_02": "app/lib/grant-selection.mjs",
+    "artifact_03": "app/lib/benefit-history.mjs",
+    "artifact_04": "app/tests/oa-s01.test.mjs",
+    "artifact_05": "app/lib/member-benefits-handler.mjs",
+    "artifact_06": "app/db/credit-expiry-policy.sql",
+    "artifact_07": "app/tests/oa-s02.test.mjs",
+    "artifact_08": "app/lib/iv-safety.mjs",
+    "artifact_09": "app/tests/oa-s03.test.mjs",
+    "artifact_10": "app/lib/oidc-owner-verifier.mjs",
+    "artifact_11": "app/lib/owner-catalog-approval.mjs",
+    "artifact_12": "app/tests/oa-s04.test.mjs",
+    "artifact_13": "app/lib/transactional-business-service.mjs",
+    "artifact_14": "app/lib/owner-dashboard-backend.mjs",
+    "artifact_15": "app/tests/oa-s05.test.mjs",
+    "artifact_16": "worker.mjs",
+    "artifact_17": ".assetsignore",
+    "artifact_18": "app/tests/oa-s06.test.mjs",
+    "artifact_19": "app/server/index.mjs",
+    "artifact_20": "app/.env.example",
+    "artifact_21": "app/tests/oa-s07.test.mjs",
+    "artifact_22": "functions/api/appointment-request.js",
+    "artifact_23": "app/tests/oa-s08.test.mjs",
+    "artifact_24": "styles.css",
+    "artifact_25": "index.html",
+    "artifact_26": "app/tests/oa-a06.test.mjs",
+    "artifact_27": "app/tests/oa-a07.test.mjs"
+  },
+  "required_workflows": [
+    428259083
+  ],
+  "tasks": [
+    {
+      "task_id": "OA-S01",
+      "work_order": "WO-OA-S01",
+      "dependencies": [],
+      "acceptance": [
+        "Reproduce unconditional cutoff in ledger.mjs line 5 and grant-selection.mjs lines 19–20 while benefit-history uses expirationApproved. Define a single explicit default-deny forfeiture policy; when approval is absent preserve usable paid value and distinguish historical dates from enforceable expiry; do not invent legal terms. Test before/at/after proposed date and FIFO, active paid scope, refund/reversal and protected prepaid value. Production paths remain disabled.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_01",
+        "artifact_02",
+        "artifact_03",
+        "artifact_04"
+      ]
+    },
+    {
+      "task_id": "OA-S02",
+      "work_order": "WO-OA-S02",
+      "dependencies": [
+        "OA-S01"
+      ],
+      "acceptance": [
+        "Reproduce unconditional remaining=0 in member-benefits-handler lines 40–41 and unconditional expired rejection in historical migration 003 line 20. Add reversible new migration, do not rewrite applied history; safe default and server-derived policy must agree for display, selection and atomic redemption, no actual expiry activation. Test synthetic database and HTTP boundary, including past proposed date, nonexpiring paid value, concurrent redemption and missing approval.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_05",
+        "artifact_06",
+        "artifact_07"
+      ]
+    },
+    {
+      "task_id": "OA-S03",
+      "work_order": "WO-OA-S03",
+      "dependencies": [],
+      "acceptance": [
+        "Reproduce legacy evaluateIvSelection accepting y_site in lines 18–21 without same-bag proof; require exact same_bag_same_line, formulation-specific evidence, patient review and version/expiry on all order routes or make older helper explicitly non-authorizing. Never turn sequential glutathione push into same-bag approval. Synthetic deny tests for y-site, sequential, unknown, expired and conflicting policies; no actual combinations approved.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_08",
+        "artifact_09"
+      ]
+    },
+    {
+      "task_id": "OA-S04",
+      "work_order": "WO-OA-S04",
+      "dependencies": [],
+      "acceptance": [
+        "Reproduce owner verifier returning role without trusted MFA claim (lines 14–17), owner approval requiring role only (line 7), and request-controlled requiresClinicalReview (HTTP lines 15–17). Require trusted MFA/active scope and server-derived clinical restriction; reject missing/stale/forged MFA and attempted owner override. Test signed synthetic tokens and DB role mapping. Do not enable endpoint.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_10",
+        "artifact_11",
+        "artifact_12"
+      ]
+    },
+    {
+      "task_id": "OA-S05",
+      "work_order": "WO-OA-S05",
+      "dependencies": [
+        "OA-S04"
+      ],
+      "acceptance": [
+        "Review business actor resolution lines 11–17 and owner read actor lines 13–18 for missing explicit MFA, contrasting staff reservation HTTP line 29. Enforce trusted active organization and MFA consistently for workforce reads and mutations; negative tests for wrong tenant, disabled staff, forged role and no MFA; no client role trust.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_13",
+        "artifact_14",
+        "artifact_15"
+      ]
+    },
+    {
+      "task_id": "OA-S06",
+      "work_order": "WO-OA-S06",
+      "dependencies": [],
+      "acceptance": [
+        "Root preview HTML currently is synthetic/noindex but public asset routing permits it; noindex is not access control. Move or deny preview routes from production bundle while preserving local demo copies; test direct/encoded/HEAD access to previews, app/governance, source, env and backup files; preserve public marketing routes. Never deploy.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_16",
+        "artifact_17",
+        "artifact_18"
+      ]
+    },
+    {
+      "task_id": "OA-S07",
+      "work_order": "WO-OA-S07",
+      "dependencies": [],
+      "acceptance": [
+        "Current index.mjs lines 17–38 require Stripe secret and one hosted Neon hostname before unrelated work. Introduce isolated local/synthetic mode without real merchant credentials or remote DB, preserve explicit approved hosted-development restrictions, loopback-only startup and default-disabled live routes; test invalid production hostname, live key, missing approval and synthetic startup/shutdown. No real database connection.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_19",
+        "artifact_20",
+        "artifact_21"
+      ]
+    },
+    {
+      "task_id": "OA-S08",
+      "work_order": "WO-OA-S08",
+      "dependencies": [],
+      "acceptance": [
+        "Contact request includes name/email/phone/service; treat as sensitive business contact and possible health inference. Verify default no collection/delivery without approved config, strict allowlist/origin/timeout/rate-limit adapter and no logging or clinical fields; fake destination and failure tests only. Do not change approved phone fallback or send a real message.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_22",
+        "artifact_23"
+      ]
+    },
+    {
+      "task_id": "OA-A06",
+      "work_order": "WO-OA-A06",
+      "dependencies": [
+        "OA-A05"
+      ],
+      "acceptance": [
+        "Verify Home, Aesthetics, IV Therapy, Providers, Memberships, More and Pacific links across pages; keyboard/touch/focus, 375/768/1280px and 200% zoom; repair confirmed defects only.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_24",
+        "artifact_25",
+        "artifact_26"
+      ]
+    },
+    {
+      "task_id": "OA-A07",
+      "work_order": "WO-OA-A07",
+      "dependencies": [
+        "OA-A06"
+      ],
+      "acceptance": [
+        "Browser-check equal aesthetics and IV priority, tagline, editorial images, CTAs, layout and console; repair defects with screenshot evidence.",
+        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
+        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      ],
+      "artifacts": [
+        "artifact_25",
+        "artifact_24",
+        "artifact_27"
+      ]
+    }
+  ]
+}

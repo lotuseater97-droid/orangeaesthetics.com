@@ -8,7 +8,7 @@
   "baseline": "278449515891321a193ecd5d1a309aefb927f84e",
   "governance": {
     "path": "AGENTS.md",
-    "blob": "de2b697c60942fd573f33578284365f14da06e57",
+    "blob": "497b831821bea4e759d694fd3c8ed91ac15f8ef2",
     "adapted_from": {
       "repository": "lotuseater97-droid/Forge",
       "commit": "cd28f4550316d63641bddc3772a53f0fd7876097",
@@ -20,20 +20,34 @@
   "work_order": "WORK-ORDER.md",
   "registry": {
     "path": "app/governance/BUILD-REGISTRY.json",
-    "blob": "84151de0348d51a8130cc396368e44a481a66949",
-    "task_count": 103
+    "blob": "367673bc20cc2f5770114e5fe18add8a5dcde17d",
+    "task_count": 163
   },
   "architecture_decisions": "app/governance/ARCHITECTURE-DECISIONS.md",
   "build_records": "app/governance/build-records/",
   "profile": "app/governance/auto-continue/PROJECT_CONFIG.json",
   "migration": {
     "date": "2026-12-03",
-    "rollback": "278449515891321a193ecd5d1a309aefb927f84e",
-    "status": "governance adaptation; native Forge compliance not established"
+    "rollback": "6d979cebb3dfe3b468b4f71e85eb391ba3393a42",
+    "status": "expanded audit and execution governance; no native Forge compliance claim"
   },
   "activation": {
     "first_task": "OA-A01",
     "development_only": true,
     "production": false
+  },
+  "audit": {
+    "path": "app/governance/AUDIT-BASELINE.json",
+    "blob": "84a454dabf464a5fd7ac0959f938994dfe553611",
+    "baseline": "6d979cebb3dfe3b468b4f71e85eb391ba3393a42",
+    "files": 315,
+    "semantic_review": "pending"
+  },
+  "execution": {
+    "waves": 30,
+    "nonhuman": 157,
+    "human": 6,
+    "initial": "W01",
+    "host_rotation": "not verified"
   }
 }

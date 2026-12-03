@@ -1,3 +1,172 @@
+# Orange Aesthetics — consolidated execution and audit queue v2 (2026-12-03)
+
+**Canonical:** AGENTS.md and app/governance/BUILD-REGISTRY.json at pinned blob 367673bc20cc2f5770114e5fe18add8a5dcde17d. This revision expands the full earlier roadmap with 44 exact-file semantic audit packs, 8 priority safety/remediation tasks and 8 missing deliverables. 157 nonhuman tasks, 6 owner/professional gates, 30 prepared exact-artifact waves. No previously assigned ID reused. Current active order OA-A01, checkpoint zero. Existing historical implementation and previous queue retained below. No live deployment or human authorization assumed.
+
+## Active queue (registry owns exact scope and acceptance)
+| Task | Wave | Work item | Dependencies | Evidence type |
+|---|---|---|---|---|
+| OA-A01 | W01 | Canonical tags: commercial information | — | engineering |
+| OA-A02 | W01 | Canonical tags: treatment pages | OA-A01 | engineering |
+| OA-A03 | W01 | Canonical tags: remaining public pages | OA-A02 | engineering |
+| OA-A04 | W01 | Legacy wellness and sitemap reconciliation | OA-A03 | engineering |
+| OA-A05 | W01 | Sitemap regression enforcement | OA-A04 | engineering |
+| OA-R01 | W02 | Line-by-line review: build-security pack 1 | — | audit |
+| OA-R02 | W02 | Line-by-line review: build-security pack 2 | — | audit |
+| OA-R03 | W02 | Line-by-line review: governance pack 3 | — | audit |
+| OA-R04 | W02 | Line-by-line review: governance pack 4 | — | audit |
+| OA-R05 | W02 | Line-by-line review: governance pack 5 | — | audit |
+| OA-R06 | W02 | Line-by-line review: governance pack 6 | — | audit |
+| OA-R07 | W02 | Line-by-line review: governance pack 7 | — | audit |
+| OA-R08 | W02 | Line-by-line review: governance pack 8 | — | audit |
+| OA-R09 | W02 | Line-by-line review: specification pack 9 | — | audit |
+| OA-R10 | W02 | Line-by-line review: specification pack 10 | — | audit |
+| OA-R11 | W02 | Line-by-line review: specification pack 11 | — | audit |
+| OA-R12 | W02 | Line-by-line review: specification pack 12 | — | audit |
+| OA-R13 | W03 | Line-by-line review: specification pack 13 | — | audit |
+| OA-R14 | W03 | Line-by-line review: specification pack 14 | — | audit |
+| OA-R15 | W03 | Line-by-line review: public pack 15 | — | audit |
+| OA-R16 | W03 | Line-by-line review: public pack 16 | — | audit |
+| OA-R17 | W03 | Line-by-line review: public pack 17 | — | audit |
+| OA-R18 | W03 | Line-by-line review: public pack 18 | — | audit |
+| OA-R19 | W03 | Line-by-line review: database pack 19 | — | audit |
+| OA-R20 | W03 | Line-by-line review: database pack 20 | — | audit |
+| OA-R21 | W03 | Line-by-line review: backend pack 21 | — | audit |
+| OA-R22 | W03 | Line-by-line review: backend pack 22 | — | audit |
+| OA-R23 | W03 | Line-by-line review: backend pack 23 | — | audit |
+| OA-R24 | W03 | Line-by-line review: backend pack 24 | — | audit |
+| OA-R25 | W04 | Line-by-line review: backend pack 25 | — | audit |
+| OA-R26 | W04 | Line-by-line review: backend pack 26 | — | audit |
+| OA-R27 | W04 | Line-by-line review: backend pack 27 | — | audit |
+| OA-R28 | W04 | Line-by-line review: backend pack 28 | — | audit |
+| OA-R29 | W04 | Line-by-line review: backend pack 29 | — | audit |
+| OA-R30 | W04 | Line-by-line review: prototype pack 30 | — | audit |
+| OA-R31 | W04 | Line-by-line review: prototype pack 31 | — | audit |
+| OA-R32 | W04 | Line-by-line review: prototype pack 32 | — | audit |
+| OA-R33 | W04 | Line-by-line review: test pack 33 | — | audit |
+| OA-R34 | W04 | Line-by-line review: test pack 34 | — | audit |
+| OA-R35 | W04 | Line-by-line review: test pack 35 | — | audit |
+| OA-R36 | W04 | Line-by-line review: test pack 36 | — | audit |
+| OA-R37 | W05 | Line-by-line review: test pack 37 | — | audit |
+| OA-R38 | W05 | Line-by-line review: test pack 38 | — | audit |
+| OA-R39 | W05 | Line-by-line review: test pack 39 | — | audit |
+| OA-R40 | W05 | Line-by-line review: test pack 40 | — | audit |
+| OA-R41 | W05 | Line-by-line review: test pack 41 | — | audit |
+| OA-R42 | W05 | Line-by-line review: test pack 42 | — | audit |
+| OA-R43 | W05 | Line-by-line review: test pack 43 | — | audit |
+| OA-R44 | W05 | Line-by-line review: public-api pack 44 | — | audit |
+| OA-S01 | W06 | Unify membership legal expiry policy: pure calculations | — | engineering |
+| OA-S02 | W06 | Unify membership legal expiry policy: HTTP and database | OA-S01 | engineering |
+| OA-S03 | W06 | Eliminate weaker IV authorization path | — | engineering |
+| OA-S04 | W06 | Owner catalog MFA and clinical boundary | — | engineering |
+| OA-S05 | W06 | Consistent workforce MFA and tenant isolation | OA-S04 | engineering |
+| OA-S06 | W06 | Public preview and sensitive asset boundary | — | engineering |
+| OA-S07 | W06 | Standalone synthetic development runtime | — | engineering |
+| OA-S08 | W06 | Contact-only privacy and abuse default | — | engineering |
+| OA-A06 | W06 | Navigation and responsive header | OA-A05 | engineering |
+| OA-A07 | W06 | Homepage and main landings | OA-A06 | engineering |
+| OA-A08 | W07 | Aesthetic treatment group 1 | OA-A07 | engineering |
+| OA-A09 | W07 | Aesthetic treatment group 2 | OA-A07 | engineering |
+| OA-A10 | W07 | IV menu and browse flow | OA-A07 | engineering |
+| OA-A11 | W07 | Membership marketing | OA-A10 | engineering |
+| OA-A12 | W07 | Providers, contact and entity separation | OA-A07 | engineering |
+| OA-A13 | W07 | Imagery, accessibility and SEO | OA-A07 | engineering |
+| OA-A14 | W07 | Appointment public form | OA-A12, OA-S08 | engineering |
+| OA-A15 | W07 | Shop planning bag | OA-A10 | engineering |
+| OA-A17 | W08 | Public privacy, accessibility and legal copy package | OA-A12 | audit |
+| OA-A16 | W08 | Public website candidate audit | OA-A08, OA-A09, OA-A11, OA-A12, OA-A13, OA-A14, OA-A15, OA-S06, OA-A17 | audit |
+| OA-B01 | W09 | Reproducible dependency install | — | engineering |
+| OA-B02 | W09 | Reproducible CI installs | OA-B01 | engineering |
+| OA-B03 | W10 | Verify exact-commit all-surface acceptance CI | — | audit |
+| OA-B04 | W11 | Private server and staging architecture | OA-S07 | engineering |
+| OA-B05 | W11 | Repeatable synthetic Postgres harness | OA-B04 | engineering |
+| OA-B06 | W11 | Migration and tenant-isolation verification | OA-B05 | engineering |
+| OA-B07 | W11 | Transaction/idempotency integration | OA-B06 | engineering |
+| OA-B08 | W11 | Member and owner identity verifier | OA-B04, OA-S04 | engineering |
+| OA-B09 | W11 | Staff, manager and clinician roles/MFA | OA-B08, OA-S05 | engineering |
+| OA-B10 | W11 | Transport and session protections | OA-B09 | engineering |
+| OA-B11 | W11 | Audit trail and secure logging | OA-B10 | engineering |
+| OA-B12 | W11 | Protected backend composition | OA-B07, OA-B11, OA-S05, OA-S06, OA-S07 | engineering |
+| OA-B13 | W11 | Private portal shell | OA-B12 | engineering |
+| OA-B14 | W11 | Browser auth integration | OA-B13 | engineering |
+| OA-B15 | W12 | Secure foundation system gate | OA-B14 | audit |
+| OA-C01 | W13 | Service and pricing register | OA-B12 | engineering |
+| OA-C02 | W13 | Inquiry register | OA-B12 | engineering |
+| OA-C03 | W13 | Tasks and exceptions | OA-B12 | engineering |
+| OA-C04 | W13 | Scheduling capacity | OA-B07, OA-B12 | engineering |
+| OA-C05 | W13 | Reservation lifecycle API | OA-C04 | engineering |
+| OA-C06 | W13 | Appointment board | OA-C05, OA-B13 | engineering |
+| OA-C07 | W13 | Notification outbox | OA-C02, OA-C05 | engineering |
+| OA-C08 | W13 | Invoicing | OA-C01, OA-B12 | engineering |
+| OA-C09 | W13 | Manual cash/check and receipts | OA-C08 | engineering |
+| OA-C10 | W13 | Refunds and corrections | OA-C09 | engineering |
+| OA-C11 | W14 | Deposits and A/R | OA-C09 | engineering |
+| OA-C12 | W14 | Operating expenses and receipts | OA-B12 | engineering |
+| OA-C13 | W14 | Mileage and reimbursements | OA-C12 | engineering |
+| OA-C14 | W14 | Inventory | OA-B12 | engineering |
+| OA-C15 | W14 | Vendors and purchasing | OA-C14 | engineering |
+| OA-C16 | W14 | Accounts payable | OA-C15, OA-C12 | engineering |
+| OA-C17 | W14 | Owner financial overview | OA-C11, OA-C12, OA-C16 | engineering |
+| OA-C18 | W14 | Period reports and exports | OA-C17 | engineering |
+| OA-C19 | W14 | Service profitability/COGS | OA-C17, OA-C14 | engineering |
+| OA-C20 | W15 | Business KPIs and marketing | OA-C19 | engineering |
+| OA-C21 | W15 | Administration and communications | OA-B13, OA-C02, OA-C03 | engineering |
+| OA-C23 | W15 | Nonclinical contacts, duplicates and record access | OA-C02, OA-B12 | engineering |
+| OA-B16 | W15 | Protected attachment and retention foundation | OA-B12 | engineering |
+| OA-C24 | W15 | Receipt and business document management | OA-B16, OA-C12 | engineering |
+| OA-C22 | W16 | Business workflow system gate | OA-C06, OA-C07, OA-C10, OA-C13, OA-C16, OA-C18, OA-C20, OA-C21, OA-C23, OA-C24 | audit |
+| OA-D01 | W17 | Staff roster and roles | OA-B12 | engineering |
+| OA-D02 | W17 | Shift calendar persistence | OA-D01 | engineering |
+| OA-D03 | W17 | Availability and leave | OA-D02 | engineering |
+| OA-D04 | W17 | Time clock and break events | OA-D01 | engineering |
+| OA-D05 | W17 | Time corrections | OA-D04 | engineering |
+| OA-D06 | W17 | Timesheets and amendments | OA-D05 | engineering |
+| OA-D07 | W17 | Pay rates and workday configuration | OA-D06 | engineering |
+| OA-D08 | W17 | California overtime and double-time draft | OA-D07 | engineering |
+| OA-D09 | W17 | Meal/rest and premium review draft | OA-D08 | engineering |
+| OA-D10 | W17 | Gross wage estimates and payroll-prep export | OA-D08, OA-D09 | engineering |
+| OA-D11 | W18 | Labor costs in financial dashboard | OA-D10, OA-C17 | engineering |
+| OA-D12 | W19 | Staff/payroll browser gate | OA-D03, OA-D11 | audit |
+| OA-E01 | W20 | Membership policies and catalog | OA-B12, OA-C01 | engineering |
+| OA-E02 | W20 | Payment-backed grants and FIFO | OA-E01, OA-S01 | engineering |
+| OA-E03 | W20 | Retained benefit history and legal recovery | OA-E02 | engineering |
+| OA-E04 | W20 | Member APIs | OA-E03, OA-S02 | engineering |
+| OA-E05 | W20 | Member portal | OA-E04, OA-B13 | engineering |
+| OA-E06 | W20 | QR issuance and rotation | OA-E04, OA-B09 | engineering |
+| OA-E07 | W20 | Staff QR scan and manual fallback | OA-E06 | engineering |
+| OA-E08 | W20 | Atomic redemption and reversal | OA-E07, OA-E03, OA-S02 | engineering |
+| OA-E09 | W20 | Membership owner dashboard | OA-E08, OA-E05 | engineering |
+| OA-E10 | W21 | Renewal/cancellation protections | OA-E09 | engineering |
+| OA-E11 | W22 | Membership system gate | OA-E10 | audit |
+| OA-F01 | W23 | Stripe checkout eligibility | OA-E01, OA-B07 | engineering |
+| OA-F02 | W23 | Hosted test sessions | OA-F01 | engineering |
+| OA-F03 | W23 | Signed webhook verification | OA-F02 | engineering |
+| OA-F04 | W23 | Payment transaction integration | OA-F03 | engineering |
+| OA-F05 | W23 | Recurring billing and customer portal sandbox | OA-F04, OA-E10 | engineering |
+| OA-F06 | W23 | Payout and fee reconciliation | OA-F04, OA-C11 | engineering |
+| OA-F07 | W24 | Payment system gate | OA-F05, OA-F06 | audit |
+| OA-G01 | W25 | IV formulation evidence register | OA-A10, OA-B12 | engineering |
+| OA-G02 | W25 | Same-bag/same-line safety | OA-G01, OA-S03 | engineering |
+| OA-G03 | W25 | Clinical clearance enforcement | OA-G02, OA-E08 | engineering |
+| OA-G04 | W25 | Practice Fusion boundary | OA-G03 | engineering |
+| OA-G05 | W26 | Clinical review package | OA-G04 | audit |
+| OA-H01 | W27 | Retail catalog/stock | OA-A15, OA-C14 | engineering |
+| OA-H02 | W27 | Retail orders and fulfillment sandbox | OA-H01, OA-C08 | engineering |
+| OA-H03 | W28 | Retail workflow gate | OA-H02 | audit |
+| OA-I01 | W29 | Business archive classification | OA-B12 | engineering |
+| OA-I02 | W29 | Synthetic backup and restore | OA-I01 | engineering |
+| OA-I03 | W29 | Backup Center | OA-I02 | engineering |
+| OA-I04 | W29 | Monitoring and incident response | OA-B15, OA-I03 | engineering |
+| OA-C25 | W29 | Owner settings, staff offboarding and exception ownership | OA-C21, OA-D01 | engineering |
+| OA-I07 | W30 | Dependency inventory and vulnerability/license review | OA-B02 | audit |
+| OA-I08 | W30 | Data-flow threat model and privacy controls | OA-B12, OA-B16 | audit |
+| OA-I05 | W30 | Cross-system integration/security gate | OA-A16, OA-B15, OA-C22, OA-D12, OA-E11, OA-F07, OA-G05, OA-H03, OA-I04, OA-C25, OA-I07, OA-I08 | audit |
+| OA-I09 | W30 | Release and rollback rehearsal in synthetic environment | OA-I05, OA-I07, OA-I08 | audit |
+| OA-I06 | W30 | Release candidate and owner operating manual | OA-I05, OA-I09 | audit |
+
+Human gates are J01–J06 only, in the registry and HUMAN-GATES.md; not in any profile. Review actual findings in AUDIT-FINDINGS.md and full baseline inventory in AUDIT-BASELINE.json. Use auto-continue/README.md for wave transitions. Old rows below are history only; current registry controls.
+
+---
+## Historical work order v1 (preserved)
 # Orange Aesthetics — full completion work order (2026-12-03)
  
 **Active development branch:** `orange-completion`; baseline `278449515891321a193ecd5d1a309aefb927f84e`. **Authority:** [AGENTS.md](AGENTS.md), [MASTER-PLAN.md](MASTER-PLAN.md) and pinned [machine-readable build registry](app/governance/BUILD-REGISTRY.json). The owner asked for the entire website and business platform to be completed with bounded Auto Continue work. This queue is not production authorization. The historical W01–W15 table and progress records below remain preserved; the OA identifiers are the new permanent active queue.

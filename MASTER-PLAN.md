@@ -1,5 +1,8 @@
 # Orange Aesthetics & Wellness — MASTER PLAN
 
+> **Audit and complete-execution revision (2026-12-03):** The canonical `orange-completion` plan now includes exact per-file audit assignments, priority safety fixes, missing workflows, all prepared execution profiles and separate human release gates. See [audit findings](app/governance/AUDIT-FINDINGS.md), [build registry](app/governance/BUILD-REGISTRY.json), [work order](WORK-ORDER.md) and [profile index](app/governance/auto-continue/README.md). Historical implementation states below are not current proof; code/test/CI/live evidence governs. No production activation or clinical/legal approval is implied.
+
+
 > **Completion governance update — 2026-12-03:** The active development queue is now on `orange-completion`, governed by [AGENTS.md](AGENTS.md), [WORK-ORDER.md](WORK-ORDER.md), and the pinned [build registry](app/governance/BUILD-REGISTRY.json). Existing owner decisions, source, and history remain unchanged. The new queue begins at OA-A01 (confirmed missing canonicals); first Auto Continue wave A01–A05; all other approved development work is sequenced in the registry. No production changes or live integrations are authorized. See [project manifest](app/governance/PROJECT-MANIFEST.json) and [Auto Continue instructions](app/governance/auto-continue/README.md).
 
 

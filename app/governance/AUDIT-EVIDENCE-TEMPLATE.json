@@ -1,0 +1,28 @@
+{
+  "task_id": "OA-Rxx",
+  "reviewed_commit": "<actual 40-character inspected commit>",
+  "files": [
+    {
+      "path": "<exact scoped path>",
+      "sha256": "<actual bytes sha256>",
+      "blob": "<actual Git blob>",
+      "line_count": 0,
+      "ranges": [
+        {
+          "start": 1,
+          "end": 1,
+          "observation": "<specific semantic review, not generic pass>"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "path": "<exact scoped path>",
+      "line": 1,
+      "severity": "major",
+      "observation": "<evidence, do not include secrets>",
+      "remediation": "<approved task ID or ARCHITECT DECISION REQUIRED>"
+    }
+  ]
+}
