@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "project": "Orange Aesthetics",
+  "purpose": "Cash-pay aesthetics and IV public site plus protected business/member/staff/owner platform",
+  "repository": "lotuseater97-droid/orangeaesthetics.com",
+  "canonical_development_ref": "orange-completion",
+  "protected_release_ref": "main",
+  "baseline": "278449515891321a193ecd5d1a309aefb927f84e",
+  "governance": {
+    "path": "AGENTS.md",
+    "blob": "de2b697c60942fd573f33578284365f14da06e57",
+    "adapted_from": {
+      "repository": "lotuseater97-droid/Forge",
+      "commit": "cd28f4550316d63641bddc3772a53f0fd7876097",
+      "standard": "docs/FORGE_PROJECT_STANDARD.md",
+      "protocol": "docs/work-orders/PHASED_EXECUTION_PROTOCOL.md"
+    }
+  },
+  "product_bible": "MASTER-PLAN.md",
+  "work_order": "WORK-ORDER.md",
+  "registry": {
+    "path": "app/governance/BUILD-REGISTRY.json",
+    "blob": "84151de0348d51a8130cc396368e44a481a66949",
+    "task_count": 103
+  },
+  "architecture_decisions": "app/governance/ARCHITECTURE-DECISIONS.md",
+  "build_records": "app/governance/build-records/",
+  "profile": "app/governance/auto-continue/PROJECT_CONFIG.json",
+  "migration": {
+    "date": "2026-12-03",
+    "rollback": "278449515891321a193ecd5d1a309aefb927f84e",
+    "status": "governance adaptation; native Forge compliance not established"
+  },
+  "activation": {
+    "first_task": "OA-A01",
+    "development_only": true,
+    "production": false
+  }
+}

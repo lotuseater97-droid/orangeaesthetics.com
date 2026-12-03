@@ -1,0 +1,2019 @@
+{
+  "schema_version": 1,
+  "project": "Orange Aesthetics",
+  "repo": "lotuseater97-droid/orangeaesthetics.com",
+  "ref": "orange-completion",
+  "baseline": "278449515891321a193ecd5d1a309aefb927f84e",
+  "forge_reference": "cd28f4550316d63641bddc3772a53f0fd7876097",
+  "phases": {
+    "A": "Public website and browser quality",
+    "B": "Secure foundation, CI and database",
+    "C": "Business operations and owner dashboard",
+    "D": "Staff scheduling, time and payroll preparation",
+    "E": "Member portal, credits and QR",
+    "F": "Stripe test-mode payments and reconciliation",
+    "G": "IV safety and clinical/EHR boundaries",
+    "H": "Retail and fulfillment",
+    "I": "Backups, security and release candidate",
+    "J": "Human approval and controlled launch"
+  },
+  "notes": "Permanent IDs; tasks are approved development scope only under AGENTS.md. Human gates are not eligible for autonomous dispatch. Planned state describes baseline, not live progress; checkpoint/build records hold progress. No ID reuse or silent scope modification.",
+  "tasks": [
+    {
+      "task_id": "OA-A01",
+      "work_order": "WO-OA-A01",
+      "phase": "A",
+      "title": "Canonical tags: commercial information",
+      "dependencies": [],
+      "scope": [
+        "checkout.html",
+        "pricing.html",
+        "aesthetic-pricing.html",
+        "memberships.html"
+      ],
+      "acceptance": [
+        "Add one correct HTTPS self-canonical to each confirmed missing page; preserve inquiry-only CTA, approved content and disabled payment; run static audit."
+      ],
+      "state": "ready",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A02",
+      "work_order": "WO-OA-A02",
+      "phase": "A",
+      "title": "Canonical tags: treatment pages",
+      "dependencies": [
+        "OA-A01"
+      ],
+      "scope": [
+        "botox.html",
+        "fillers.html",
+        "laser-hair-removal.html",
+        "microneedling.html",
+        "prp.html"
+      ],
+      "acceptance": [
+        "Add one correct self-canonical to each of the five missing pages, preserving treatment copy, links and images; run static audit."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A03",
+      "work_order": "WO-OA-A03",
+      "phase": "A",
+      "title": "Canonical tags: remaining public pages",
+      "dependencies": [
+        "OA-A02"
+      ],
+      "scope": [
+        "contact.html",
+        "provider.html",
+        "shop.html",
+        "weight-loss.html",
+        "iv-combinations.html"
+      ],
+      "acceptance": [
+        "Add one correct self-canonical to each missing page; preserve no weight-loss prices, clinical and checkout restrictions; run static audit."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A04",
+      "work_order": "WO-OA-A04",
+      "phase": "A",
+      "title": "Legacy wellness and sitemap reconciliation",
+      "dependencies": [
+        "OA-A03"
+      ],
+      "scope": [
+        "wellness.html",
+        "sitemap.xml",
+        "robots.txt"
+      ],
+      "acceptance": [
+        "Compare legacy and IV landing content; set appropriate canonical on legacy page; remove duplicate sitemap entry only if duplicate; keep safe links and robots sitemap; no preview or noindex routes listed."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A05",
+      "work_order": "WO-OA-A05",
+      "phase": "A",
+      "title": "Sitemap regression enforcement",
+      "dependencies": [
+        "OA-A04"
+      ],
+      "scope": [
+        "scripts/audit-static-site.mjs",
+        "app/tests/static-audit-unsafe-urls.test.mjs"
+      ],
+      "acceptance": [
+        "Add actual audit checks for sitemap duplicate/missing/noncanonical/private URLs and robots mismatch; test positive and negative fixtures; run static audit and targeted regression."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A06",
+      "work_order": "WO-OA-A06",
+      "phase": "A",
+      "title": "Navigation and responsive header",
+      "dependencies": [
+        "OA-A05"
+      ],
+      "scope": [
+        "index.html",
+        "styles.css",
+        "public pages"
+      ],
+      "acceptance": [
+        "Verify Home, Aesthetics, IV Therapy, Providers, Memberships, More and Pacific links across pages; keyboard/touch/focus, 375/768/1280px and 200% zoom; repair confirmed defects only."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A07",
+      "work_order": "WO-OA-A07",
+      "phase": "A",
+      "title": "Homepage and main landings",
+      "dependencies": [
+        "OA-A06"
+      ],
+      "scope": [
+        "index.html",
+        "aesthetics.html",
+        "iv-therapy.html",
+        "styles.css"
+      ],
+      "acceptance": [
+        "Browser-check equal aesthetics and IV priority, tagline, editorial images, CTAs, layout and console; repair defects with screenshot evidence."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A08",
+      "work_order": "WO-OA-A08",
+      "phase": "A",
+      "title": "Aesthetic treatment group 1",
+      "dependencies": [
+        "OA-A07"
+      ],
+      "scope": [
+        "botox.html",
+        "fillers.html",
+        "laser-hair-removal.html"
+      ],
+      "acceptance": [
+        "Check names, device claims, candidate pricing, safety caveats, alt text, CTA and mobile links; no invented claims; verify approved sources."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A09",
+      "work_order": "WO-OA-A09",
+      "phase": "A",
+      "title": "Aesthetic treatment group 2",
+      "dependencies": [
+        "OA-A07"
+      ],
+      "scope": [
+        "microneedling.html",
+        "prp.html",
+        "skin-tightening.html",
+        "aesthetic-pricing.html"
+      ],
+      "acceptance": [
+        "Reconcile traditional/RF microneedling, PRP, RF-only, skin lightening and device descriptions against owner scope; add missing informational sections only from approved facts; flag unknown prices."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A10",
+      "work_order": "WO-OA-A10",
+      "phase": "A",
+      "title": "IV menu and browse flow",
+      "dependencies": [
+        "OA-A07"
+      ],
+      "scope": [
+        "iv-therapy.html",
+        "pricing.html",
+        "checkout.html",
+        "app/catalog.json",
+        "app/anazao-product-catalog.json"
+      ],
+      "acceptance": [
+        "Reconcile PlenishIV/Mini Myers-style terms, exact supplier identity, NAD+ separate, separate glutathione push and no unsafe combination or payment activation."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A11",
+      "work_order": "WO-OA-A11",
+      "phase": "A",
+      "title": "Membership marketing",
+      "dependencies": [
+        "OA-A10"
+      ],
+      "scope": [
+        "memberships.html",
+        "app/catalog.json",
+        "IV-MEMBERSHIP-APP-SPEC.md"
+      ],
+      "acceptance": [
+        "Match $99/$199/$399 and 15/20/25% eligible Orange-only discounts; distinguish plan entitlements, legal-pending 90-day rule and inquiry-only enrollment; test mobile."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A12",
+      "work_order": "WO-OA-A12",
+      "phase": "A",
+      "title": "Providers, contact and entity separation",
+      "dependencies": [
+        "OA-A07"
+      ],
+      "scope": [
+        "provider.html",
+        "about.html",
+        "contact.html",
+        "weight-loss.html",
+        "wellness.html"
+      ],
+      "acceptance": [
+        "Check approved credentials, address/phone/hours, no public weight-loss medication prices, Pacific consultation and separate Flourish Longer link; flag unverified facts."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A13",
+      "work_order": "WO-OA-A13",
+      "phase": "A",
+      "title": "Imagery, accessibility and SEO",
+      "dependencies": [
+        "OA-A07"
+      ],
+      "scope": [
+        "public HTML",
+        "styles.css",
+        "assets"
+      ],
+      "acceptance": [
+        "Inspect licensing/distinct Orange images, loading, alt text, headings, labels, contrast, keyboard, titles/descriptions/OG/schema and mobile performance; split by page group before edits."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A14",
+      "work_order": "WO-OA-A14",
+      "phase": "A",
+      "title": "Appointment public form",
+      "dependencies": [
+        "OA-A12"
+      ],
+      "scope": [
+        "appointment-request.html",
+        "functions/api/appointment-request.js",
+        "app/tests/appointment*.test.mjs"
+      ],
+      "acceptance": [
+        "Test contact-only fields, validation, origin/method, size/timeout/honeypot and unavailable/phone fallback using local mock; no actual message or real patient record."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A15",
+      "work_order": "WO-OA-A15",
+      "phase": "A",
+      "title": "Shop planning bag",
+      "dependencies": [
+        "OA-A10"
+      ],
+      "scope": [
+        "shop.html",
+        "shop.js",
+        "checkout.html"
+      ],
+      "acceptance": [
+        "Test quantities, removal, empty state, accessible responsive layout, reference price/stock wording and no real checkout or clinical storage."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-A16",
+      "work_order": "WO-OA-A16",
+      "phase": "A",
+      "title": "Public website candidate audit",
+      "dependencies": [
+        "OA-A08",
+        "OA-A09",
+        "OA-A11",
+        "OA-A12",
+        "OA-A13",
+        "OA-A14",
+        "OA-A15"
+      ],
+      "scope": [
+        "scripts/audit-static-site.mjs",
+        "scripts/test-worker.mjs",
+        "scripts/smoke-production.mjs"
+      ],
+      "acceptance": [
+        "Complete static/Worker/dry-run/browser route matrix with evidence; no deployment; record independent defects for remediation and keep unverified gates open."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B01",
+      "work_order": "WO-OA-B01",
+      "phase": "B",
+      "title": "Reproducible dependency install",
+      "dependencies": [],
+      "scope": [
+        "app/package.json",
+        "app/server/package.json",
+        "package lockfiles"
+      ],
+      "acceptance": [
+        "Retry lockfile generation with Node 22 in approved registry-capable environment; record prior EAI_AGAIN; verify npm ci before changing workflow; never fabricate integrity hashes."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B02",
+      "work_order": "WO-OA-B02",
+      "phase": "B",
+      "title": "Reproducible CI installs",
+      "dependencies": [
+        "OA-B01"
+      ],
+      "scope": [
+        ".github/workflows",
+        "lockfiles"
+      ],
+      "acceptance": [
+        "Switch only verified manifests to npm ci; retain full suite, negative tests and opt-in DB safeguards; verify clean CI."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B03",
+      "work_order": "WO-OA-B03",
+      "phase": "B",
+      "title": "Exact-commit acceptance CI for all waves",
+      "dependencies": [],
+      "scope": [
+        ".github/workflows",
+        "app/tests",
+        "scripts"
+      ],
+      "acceptance": [
+        "Create additive nondeploy always-on CI for full Node suite, static audit, private asset checks and Worker tests on all development/publication commits; verify real workflow ID and exact commit runs; no weakened gates."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B04",
+      "work_order": "WO-OA-B04",
+      "phase": "B",
+      "title": "Private server and staging architecture",
+      "dependencies": [],
+      "scope": [
+        "app/server/README.md",
+        "app/.env.example",
+        "app/tests/deployment-contract.test.mjs"
+      ],
+      "acceptance": [
+        "Define dedicated local/synthetic staging, Worker marketing boundary, Node runtime, Neon isolation and default-off flags; reject unsafe startup."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B05",
+      "work_order": "WO-OA-B05",
+      "phase": "B",
+      "title": "Repeatable synthetic Postgres harness",
+      "dependencies": [
+        "OA-B04"
+      ],
+      "scope": [
+        "app/schema.sql",
+        "app/migrations",
+        "app/tests/sql"
+      ],
+      "acceptance": [
+        "Create clean local fake DB setup, migration order/reset and rollback checks; never connect to production or unapproved hosted DB."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B06",
+      "work_order": "WO-OA-B06",
+      "phase": "B",
+      "title": "Migration and tenant-isolation verification",
+      "dependencies": [
+        "OA-B05"
+      ],
+      "scope": [
+        "app/business-schema.staging.sql",
+        "app/booking-reservations.staging.sql",
+        "app/migrations",
+        "SQL tests"
+      ],
+      "acceptance": [
+        "Reconcile historical schema and development migrations, enforce scoped FKs, RLS/least privilege, reversible migration and cross-org denial in synthetic DB."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B07",
+      "work_order": "WO-OA-B07",
+      "phase": "B",
+      "title": "Transaction/idempotency integration",
+      "dependencies": [
+        "OA-B06"
+      ],
+      "scope": [
+        "app/lib/postgres-transaction*.mjs",
+        "app/lib/postgres-idempotency.mjs",
+        "tests"
+      ],
+      "acceptance": [
+        "Verify commit/rollback/release, concurrent transactions and duplicate/conflicting keys with real synthetic DB; retain existing safety guards."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B08",
+      "work_order": "WO-OA-B08",
+      "phase": "B",
+      "title": "Member and owner identity verifier",
+      "dependencies": [
+        "OA-B04"
+      ],
+      "scope": [
+        "app/lib/oidc-member-verifier.mjs",
+        "app/lib/oidc-owner-verifier.mjs",
+        "app/lib/portal-access.mjs"
+      ],
+      "acceptance": [
+        "Test signed fake tokens, issuer/audience/expiry/revocation, role/account lookup and missing configuration; no real credentials."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B09",
+      "work_order": "WO-OA-B09",
+      "phase": "B",
+      "title": "Staff, manager and clinician roles/MFA",
+      "dependencies": [
+        "OA-B08"
+      ],
+      "scope": [
+        "app/lib/portal-permissions.mjs",
+        "app/lib/portal-access.mjs",
+        "private API tests"
+      ],
+      "acceptance": [
+        "Enforce server-derived role/org and workforce/owner MFA; test escalation, cross-tenant and missing-MFA denial."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B10",
+      "work_order": "WO-OA-B10",
+      "phase": "B",
+      "title": "Transport and session protections",
+      "dependencies": [
+        "OA-B09"
+      ],
+      "scope": [
+        "app/server/index.mjs",
+        "private HTTP handlers",
+        "tests"
+      ],
+      "acceptance": [
+        "Verify protected session lifecycle, CSRF/origin/CORS, limits, no-store, redacted errors and logout; no public private-route data."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B11",
+      "work_order": "WO-OA-B11",
+      "phase": "B",
+      "title": "Audit trail and secure logging",
+      "dependencies": [
+        "OA-B10"
+      ],
+      "scope": [
+        "app/lib/business-service.mjs",
+        "transactional adapters",
+        "tests"
+      ],
+      "acceptance": [
+        "Append actor/scope/action/event ID audit without PHI/secrets; deny unauthorized reads and alteration; safe log tests."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B12",
+      "work_order": "WO-OA-B12",
+      "phase": "B",
+      "title": "Protected backend composition",
+      "dependencies": [
+        "OA-B07",
+        "OA-B11"
+      ],
+      "scope": [
+        "app/server/index.mjs",
+        "app/lib/postgres-business-write-stack.mjs",
+        "app/lib/owner-read-stack.mjs"
+      ],
+      "acceptance": [
+        "Wire existing business read/write stack under local authenticated routes and synthetic DB; preserve production-off flags and denial behavior."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B13",
+      "work_order": "WO-OA-B13",
+      "phase": "B",
+      "title": "Private portal shell",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "scope": [
+        "app/PORTAL-API-CONTRACT.md",
+        "private app assets",
+        "tests"
+      ],
+      "acceptance": [
+        "Build responsive login/member/staff/owner routes, navigation/loading/empty/error states and strict server authorization; do not promote public previews."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B14",
+      "work_order": "WO-OA-B14",
+      "phase": "B",
+      "title": "Browser auth integration",
+      "dependencies": [
+        "OA-B13"
+      ],
+      "scope": [
+        "private UI",
+        "app/tests",
+        "browser tooling"
+      ],
+      "acceptance": [
+        "Exercise fake member/MA/clinician/manager/owner, deep links, refresh/logout, isolation, cache and role denial; no real account."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-B15",
+      "work_order": "WO-OA-B15",
+      "phase": "B",
+      "title": "Secure foundation system gate",
+      "dependencies": [
+        "OA-B14"
+      ],
+      "scope": [
+        "app/README.md",
+        "staging runbook",
+        "tests"
+      ],
+      "acceptance": [
+        "Verify clean build, test matrix, synthetic migration rollback, negative authorization and private asset exposure; separate owner credential/BAA gates."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C01",
+      "work_order": "WO-OA-C01",
+      "phase": "C",
+      "title": "Service and pricing register",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "scope": [
+        "app/lib/owner-catalog-approval.mjs",
+        "app/catalog.json",
+        "owner UI/API"
+      ],
+      "acceptance": [
+        "Wire versioned draft services, retail prices, approval trail and disabled sale flags; unapproved items not purchasable."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C02",
+      "work_order": "WO-OA-C02",
+      "phase": "C",
+      "title": "Inquiry register",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "scope": [
+        "app/lib/business-service.mjs",
+        "app/lib/notification-outbox.mjs",
+        "owner/staff UI"
+      ],
+      "acceptance": [
+        "Persist nonclinical fake inquiry lifecycle, assignment, followup and access rules; no clinical details."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C03",
+      "work_order": "WO-OA-C03",
+      "phase": "C",
+      "title": "Tasks and exceptions",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "scope": [
+        "app/lib/workflow-rules.mjs",
+        "business operations",
+        "private UI"
+      ],
+      "acceptance": [
+        "Persist assignment/complete/reopen, overdue, exception queue and audit; verify role limits."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C04",
+      "work_order": "WO-OA-C04",
+      "phase": "C",
+      "title": "Scheduling capacity",
+      "dependencies": [
+        "OA-B07",
+        "OA-B12"
+      ],
+      "scope": [
+        "app/lib/booking-capacity.mjs",
+        "app/lib/reservation-store.mjs",
+        "app/lib/staff-reservation-service.mjs"
+      ],
+      "acceptance": [
+        "Integrate provider/room overlap exclusion, timezone, concurrent requests, cancellation/rebooking; never confirm from a suggestion."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C05",
+      "work_order": "WO-OA-C05",
+      "phase": "C",
+      "title": "Reservation lifecycle API",
+      "dependencies": [
+        "OA-C04"
+      ],
+      "scope": [
+        "app/lib/staff-reservation-http.mjs",
+        "app/lib/reservation-transitions.mjs",
+        "server"
+      ],
+      "acceptance": [
+        "Wire protected review/confirm/decline/complete/cancel/no-show with compare-and-swap and authorization tests."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C06",
+      "work_order": "WO-OA-C06",
+      "phase": "C",
+      "title": "Appointment board",
+      "dependencies": [
+        "OA-C05",
+        "OA-B13"
+      ],
+      "scope": [
+        "app/prototypes/owner-interactive.html",
+        "private UI",
+        "API"
+      ],
+      "acceptance": [
+        "Connect authorized fake data with day/week view, filters and truthful status/error states; verify refresh persistence."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C07",
+      "work_order": "WO-OA-C07",
+      "phase": "C",
+      "title": "Notification outbox",
+      "dependencies": [
+        "OA-C02",
+        "OA-C05"
+      ],
+      "scope": [
+        "app/lib/notification-outbox.mjs",
+        "functions/api/appointment-request.js",
+        "tests"
+      ],
+      "acceptance": [
+        "Implement synthetic queue/dedupe/retry/dead-letter and approved-destination abstraction; no real email/SMS; verify no false confirmation."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C08",
+      "work_order": "WO-OA-C08",
+      "phase": "C",
+      "title": "Invoicing",
+      "dependencies": [
+        "OA-C01",
+        "OA-B12"
+      ],
+      "scope": [
+        "app/lib/invoice-pricing.mjs",
+        "app/lib/postgres-invoice-creates.mjs",
+        "owner UI"
+      ],
+      "acceptance": [
+        "Wire draft/issued/paid/partial/void, approved discounts, integer cents, tax placeholders and immutable invoice snapshot."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C09",
+      "work_order": "WO-OA-C09",
+      "phase": "C",
+      "title": "Manual cash/check and receipts",
+      "dependencies": [
+        "OA-C08"
+      ],
+      "scope": [
+        "app/lib/reconciliation.mjs",
+        "app/lib/postgres-payment-reconciliation.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Persist synthetic payments, receipts, partial payments, duplicate prevention and roles; no card secrets."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C10",
+      "work_order": "WO-OA-C10",
+      "phase": "C",
+      "title": "Refunds and corrections",
+      "dependencies": [
+        "OA-C09"
+      ],
+      "scope": [
+        "app/lib/transactional-business-service.mjs",
+        "payment reconciliation",
+        "UI"
+      ],
+      "acceptance": [
+        "Require approval, reason, audit, partial/refund ceilings and separation of void/refund; mock funds only."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C11",
+      "work_order": "WO-OA-C11",
+      "phase": "C",
+      "title": "Deposits and A/R",
+      "dependencies": [
+        "OA-C09"
+      ],
+      "scope": [
+        "app/lib/owner-read-service.mjs",
+        "app/lib/owner-read-sql.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Reconcile cash/check deposits, partial matching, outstanding receivables and orphan differences without fictitious bank sync."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C12",
+      "work_order": "WO-OA-C12",
+      "phase": "C",
+      "title": "Operating expenses and receipts",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "scope": [
+        "app/lib/owner-expense-report.mjs",
+        "business write stack",
+        "UI"
+      ],
+      "acceptance": [
+        "Persist expense category, vendor, receipt metadata, recurring expense and approval; cents, no double count."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C13",
+      "work_order": "WO-OA-C13",
+      "phase": "C",
+      "title": "Mileage and reimbursements",
+      "dependencies": [
+        "OA-C12"
+      ],
+      "scope": [
+        "app/lib/staff-operations.mjs",
+        "business schema",
+        "UI"
+      ],
+      "acceptance": [
+        "Persist fake business trip purpose/distance, approval and policy reference; no continuous GPS; restricted export."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C14",
+      "work_order": "WO-OA-C14",
+      "phase": "C",
+      "title": "Inventory",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "scope": [
+        "app/lib/inventory-control.mjs",
+        "business write stack",
+        "UI"
+      ],
+      "acceptance": [
+        "Persist stock receiving/consumption/corrections, reorder and lot/expiry where applicable; prevent negative stock and cross-tenant leakage."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C15",
+      "work_order": "WO-OA-C15",
+      "phase": "C",
+      "title": "Vendors and purchasing",
+      "dependencies": [
+        "OA-C14"
+      ],
+      "scope": [
+        "app/lib/purchasing-controls.mjs",
+        "app/lib/vendor-purchase-report.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Wire partial receipts, corrections, quantity/amount checks and stock/liability consistency."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C16",
+      "work_order": "WO-OA-C16",
+      "phase": "C",
+      "title": "Accounts payable",
+      "dependencies": [
+        "OA-C15",
+        "OA-C12"
+      ],
+      "scope": [
+        "app/lib/accounts-payable.mjs",
+        "business API/UI"
+      ],
+      "acceptance": [
+        "Persist vendor liabilities, partial settlements and corrections; reject duplication and reconcile expenses."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C17",
+      "work_order": "WO-OA-C17",
+      "phase": "C",
+      "title": "Owner financial overview",
+      "dependencies": [
+        "OA-C11",
+        "OA-C12",
+        "OA-C16"
+      ],
+      "scope": [
+        "app/lib/owner-dashboard-backend.mjs",
+        "app/lib/owner-dashboard-report.mjs",
+        "app/lib/owner-read-stack.mjs"
+      ],
+      "acceptance": [
+        "Replace fake preview metrics with authenticated synthetic server totals; reconcile revenue, fees, expenses, cash vs profit and receivables."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C18",
+      "work_order": "WO-OA-C18",
+      "phase": "C",
+      "title": "Period reports and exports",
+      "dependencies": [
+        "OA-C17"
+      ],
+      "scope": [
+        "app/lib/owner-period-report.mjs",
+        "app/lib/reporting-periods.mjs",
+        "app/lib/business-csv.mjs"
+      ],
+      "acceptance": [
+        "Wire Pacific day/week/month/quarter/year/custom periods; check totals, incomplete data and CSV formula injection."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C19",
+      "work_order": "WO-OA-C19",
+      "phase": "C",
+      "title": "Service profitability/COGS",
+      "dependencies": [
+        "OA-C17",
+        "OA-C14"
+      ],
+      "scope": [
+        "owner reports",
+        "invoice pricing",
+        "inventory modules"
+      ],
+      "acceptance": [
+        "Link revenue, discounts, refunds, product usage and actual recorded COGS; unknown costs visible; no double count."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C20",
+      "work_order": "WO-OA-C20",
+      "phase": "C",
+      "title": "Business KPIs and marketing",
+      "dependencies": [
+        "OA-C19"
+      ],
+      "scope": [
+        "app/lib/owner-metrics.mjs",
+        "dashboard",
+        "reports"
+      ],
+      "acceptance": [
+        "Test category revenue, repeat visits, inquiries/conversion, marketing ROI only with actual attribution; membership KPIs from verified data later."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C21",
+      "work_order": "WO-OA-C21",
+      "phase": "C",
+      "title": "Administration and communications",
+      "dependencies": [
+        "OA-B13",
+        "OA-C02",
+        "OA-C03"
+      ],
+      "scope": [
+        "app/lib/business-navigation.mjs",
+        "protected UI",
+        "permissions"
+      ],
+      "acceptance": [
+        "Wire grouped Today/Business/Operations/Communication/Admin, settings, approved nonclinical documents/messages and audit search."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-C22",
+      "work_order": "WO-OA-C22",
+      "phase": "C",
+      "title": "Business workflow system gate",
+      "dependencies": [
+        "OA-C06",
+        "OA-C07",
+        "OA-C10",
+        "OA-C13",
+        "OA-C16",
+        "OA-C18",
+        "OA-C20",
+        "OA-C21"
+      ],
+      "scope": [
+        "private UI/API",
+        "browser tests"
+      ],
+      "acceptance": [
+        "Exercise synthetic inquiry to appointment to invoice/payment/expense/stock/report, reload and role denial on mobile/desktop; no imaginary live operation."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D01",
+      "work_order": "WO-OA-D01",
+      "phase": "D",
+      "title": "Staff roster and roles",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "scope": [
+        "app/lib/staff-operations.mjs",
+        "portal permissions",
+        "UI"
+      ],
+      "acceptance": [
+        "Persist synthetic employee status, scope, role history and offboarding; owner/manager authorization."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D02",
+      "work_order": "WO-OA-D02",
+      "phase": "D",
+      "title": "Shift calendar persistence",
+      "dependencies": [
+        "OA-D01"
+      ],
+      "scope": [
+        "app/lib/staff-calendar.mjs",
+        "app/lib/staff-availability.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Wire shift add/edit/cancel, overlap, Pacific zone, DST and overnight; persistent reload."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D03",
+      "work_order": "WO-OA-D03",
+      "phase": "D",
+      "title": "Availability and leave",
+      "dependencies": [
+        "OA-D02"
+      ],
+      "scope": [
+        "app/lib/staff-leave.mjs",
+        "app/lib/staff-calendar.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Wire weekly/monthly views, employee self-service availability/leave and approval; coverage and unauthorized edit tests."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D04",
+      "work_order": "WO-OA-D04",
+      "phase": "D",
+      "title": "Time clock and break events",
+      "dependencies": [
+        "OA-D01"
+      ],
+      "scope": [
+        "app/lib/staff-clock.mjs",
+        "app/lib/staff-clock-corrections.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Persist clock in/out and actual meal/rest events; immutable originals; prevent overlap and open/duplicate events."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D05",
+      "work_order": "WO-OA-D05",
+      "phase": "D",
+      "title": "Time corrections",
+      "dependencies": [
+        "OA-D04"
+      ],
+      "scope": [
+        "app/lib/staff-clock-corrections.mjs",
+        "app/lib/staff-timesheets.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Wire missed punch/missing or removed break/corrected timestamp with reason and approval; chronology and audit tests."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D06",
+      "work_order": "WO-OA-D06",
+      "phase": "D",
+      "title": "Timesheets and amendments",
+      "dependencies": [
+        "OA-D05"
+      ],
+      "scope": [
+        "app/lib/staff-timesheets.mjs",
+        "app/lib/staff-hours-report.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Persist submit/approve/reject/amend/effective version; deny stale approvals, uncovered hours and duplicates."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D07",
+      "work_order": "WO-OA-D07",
+      "phase": "D",
+      "title": "Pay rates and workday configuration",
+      "dependencies": [
+        "OA-D06"
+      ],
+      "scope": [
+        "app/lib/staff-pay-rates.mjs",
+        "app/lib/staff-labor-cost.mjs",
+        "UI"
+      ],
+      "acceptance": [
+        "Integrate effective-dated fake rates, classification, configured workday/week; unresolved rate/classification blocks estimates."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D08",
+      "work_order": "WO-OA-D08",
+      "phase": "D",
+      "title": "California overtime and double-time draft",
+      "dependencies": [
+        "OA-D07"
+      ],
+      "scope": [
+        "focused payroll policy module",
+        "staff labor tests"
+      ],
+      "acceptance": [
+        "Use current official California guidance to draft configurable rules for daily/weekly/seventh-day nonexempt cases, avoid double count and fail closed for exemptions/alternative schedules; review before use."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D09",
+      "work_order": "WO-OA-D09",
+      "phase": "D",
+      "title": "Meal/rest and premium review draft",
+      "dependencies": [
+        "OA-D08"
+      ],
+      "scope": [
+        "staff clock/labor modules",
+        "tests"
+      ],
+      "acceptance": [
+        "Flag break timing, exceptions, waivers and premium review; synthetic boundaries; never auto-deduct or assume waiver; professional approval gate."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D10",
+      "work_order": "WO-OA-D10",
+      "phase": "D",
+      "title": "Gross wage estimates and payroll-prep export",
+      "dependencies": [
+        "OA-D08",
+        "OA-D09"
+      ],
+      "scope": [
+        "app/lib/staff-labor-cost.mjs",
+        "app/lib/staff-hours-export.mjs",
+        "app/lib/staff-labor-export.mjs"
+      ],
+      "acceptance": [
+        "Separate base/OT/DT/unknown premium cents; reconcile approved hours and corrections; block incomplete output; not payroll filing."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D11",
+      "work_order": "WO-OA-D11",
+      "phase": "D",
+      "title": "Labor costs in financial dashboard",
+      "dependencies": [
+        "OA-D10",
+        "OA-C17"
+      ],
+      "scope": [
+        "owner reports",
+        "staff labor modules"
+      ],
+      "acceptance": [
+        "Integrate scheduled/actual estimates, unresolved totals and variance; payroll tax/benefit liabilities separate; no duplicate expense."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-D12",
+      "work_order": "WO-OA-D12",
+      "phase": "D",
+      "title": "Staff/payroll browser gate",
+      "dependencies": [
+        "OA-D03",
+        "OA-D11"
+      ],
+      "scope": [
+        "protected UI",
+        "browser tests",
+        "export fixtures"
+      ],
+      "acceptance": [
+        "Synthetic schedule to clock to correction to approval/export, mobile self-service and owner-only pay; no real pay data or payroll."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E01",
+      "work_order": "WO-OA-E01",
+      "phase": "E",
+      "title": "Membership policies and catalog",
+      "dependencies": [
+        "OA-B12",
+        "OA-C01"
+      ],
+      "scope": [
+        "app/catalog.json",
+        "app/lib/membership-operations.mjs",
+        "tests"
+      ],
+      "acceptance": [
+        "Reconcile plan entitlements and discounts, eligibility and NAD+ separate; no automatic expiry or live payment."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E02",
+      "work_order": "WO-OA-E02",
+      "phase": "E",
+      "title": "Payment-backed grants and FIFO",
+      "dependencies": [
+        "OA-E01"
+      ],
+      "scope": [
+        "app/lib/grant-selection.mjs",
+        "app/lib/ledger.mjs",
+        "app/lib/benefit-history.mjs",
+        "SQL tests"
+      ],
+      "acceptance": [
+        "Issue from verified paid periods only; scoped earliest-expiring eligible grant; duplicate/unpaid/refunded/inactive denial."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E03",
+      "work_order": "WO-OA-E03",
+      "phase": "E",
+      "title": "Retained benefit history and legal recovery",
+      "dependencies": [
+        "OA-E02"
+      ],
+      "scope": [
+        "app/lib/benefit-history.mjs",
+        "app/benefit-history.draft.sql",
+        "tests"
+      ],
+      "acceptance": [
+        "Persist immutable issue/redeem/reverse/restore and proposed expiry events; no forfeiture; separate protected paid value and retained history."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E04",
+      "work_order": "WO-OA-E04",
+      "phase": "E",
+      "title": "Member APIs",
+      "dependencies": [
+        "OA-E03"
+      ],
+      "scope": [
+        "app/lib/member-benefits-handler.mjs",
+        "app/lib/member-order-history-handler.mjs",
+        "server"
+      ],
+      "acceptance": [
+        "Local protected own-account benefit/receipt/history status, member scope and IDOR denial; no billing."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E05",
+      "work_order": "WO-OA-E05",
+      "phase": "E",
+      "title": "Member portal",
+      "dependencies": [
+        "OA-E04",
+        "OA-B13"
+      ],
+      "scope": [
+        "member-preview.html reference",
+        "private UI",
+        "API tests"
+      ],
+      "acceptance": [
+        "Show account, membership, balances/history, appointments, receipts and truthful billing placeholders; persistence and access denial."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E06",
+      "work_order": "WO-OA-E06",
+      "phase": "E",
+      "title": "QR issuance and rotation",
+      "dependencies": [
+        "OA-E04",
+        "OA-B09"
+      ],
+      "scope": [
+        "app/lib/qr-token.mjs",
+        "app/qr-checkin-schema.draft.sql",
+        "tests"
+      ],
+      "acceptance": [
+        "Server-only opaque random token, hashed storage, short lifetime, revoke/rotate; no identity/PHI; synthetic concurrency."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E07",
+      "work_order": "WO-OA-E07",
+      "phase": "E",
+      "title": "Staff QR scan and manual fallback",
+      "dependencies": [
+        "OA-E06"
+      ],
+      "scope": [
+        "staff-preview.html reference",
+        "app/lib/checkin-policy.mjs",
+        "staff API/UI"
+      ],
+      "acceptance": [
+        "Protected scanner/manual path, two-identifier verification only in approved environment; reject replay/expiry/rate abuse."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E08",
+      "work_order": "WO-OA-E08",
+      "phase": "E",
+      "title": "Atomic redemption and reversal",
+      "dependencies": [
+        "OA-E07",
+        "OA-E03"
+      ],
+      "scope": [
+        "app/redemption-integrity.draft.sql",
+        "app/lib/staff-membership-sql.mjs",
+        "app/lib/membership-operations.mjs"
+      ],
+      "acceptance": [
+        "Tenant/member-scoped atomic consumption; idempotency, paid and independently authorized clearance, audited reversal; synthetic concurrency."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E09",
+      "work_order": "WO-OA-E09",
+      "phase": "E",
+      "title": "Membership owner dashboard",
+      "dependencies": [
+        "OA-E08",
+        "OA-E05"
+      ],
+      "scope": [
+        "owner dashboard",
+        "membership operations",
+        "reports"
+      ],
+      "acceptance": [
+        "Wire renewal failures, status, credit liability, exceptions, audited recovery and MRR/churn; no live events."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E10",
+      "work_order": "WO-OA-E10",
+      "phase": "E",
+      "title": "Renewal/cancellation protections",
+      "dependencies": [
+        "OA-E09"
+      ],
+      "scope": [
+        "membership UI/API",
+        "legal draft",
+        "tests"
+      ],
+      "acceptance": [
+        "Sandbox consent version and acknowledgment, accessible cancel, notices/refund states; no legal claims or live enrollment/expiry."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-E11",
+      "work_order": "WO-OA-E11",
+      "phase": "E",
+      "title": "Membership system gate",
+      "dependencies": [
+        "OA-E10"
+      ],
+      "scope": [
+        "private UI/API/DB tests"
+      ],
+      "acceptance": [
+        "Synthetic paid period to grant to QR to check-in to clearance to redemption/reversal; isolation, replay, failure and retained history proof."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-F01",
+      "work_order": "WO-OA-F01",
+      "phase": "F",
+      "title": "Stripe checkout eligibility",
+      "dependencies": [
+        "OA-E01",
+        "OA-B07"
+      ],
+      "scope": [
+        "app/lib/checkout-policy.mjs",
+        "app/lib/paid-checkout-policy.mjs",
+        "app/lib/neon-catalog-loader.mjs"
+      ],
+      "acceptance": [
+        "Reconcile currently restricted add-on scope, ceilings and approved SKU/server price; reject unsupported live/clinical/membership transactions."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-F02",
+      "work_order": "WO-OA-F02",
+      "phase": "F",
+      "title": "Hosted test sessions",
+      "dependencies": [
+        "OA-F01"
+      ],
+      "scope": [
+        "app/lib/stripe-test-session.mjs",
+        "app/lib/checkout-service.mjs",
+        "app/lib/checkout-http-handler.mjs"
+      ],
+      "acceptance": [
+        "Mock/sandbox-only keys, amount/currency, return origin, idempotency and no PHI metadata; no merchant credentials."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-F03",
+      "work_order": "WO-OA-F03",
+      "phase": "F",
+      "title": "Signed webhook verification",
+      "dependencies": [
+        "OA-F02"
+      ],
+      "scope": [
+        "app/lib/webhook-signature.mjs",
+        "app/lib/stripe-webhook-handler.mjs",
+        "app/lib/stripe-events.mjs"
+      ],
+      "acceptance": [
+        "Verify raw signature, timestamp, duplicate/distinct event, out-of-order, cross-order/account denial; authoritative success only."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-F04",
+      "work_order": "WO-OA-F04",
+      "phase": "F",
+      "title": "Payment transaction integration",
+      "dependencies": [
+        "OA-F03"
+      ],
+      "scope": [
+        "app/lib/neon-checkout-adapters.mjs",
+        "app/migrations/006* through 012*",
+        "SQL tests"
+      ],
+      "acceptance": [
+        "Synthetic reservation ceilings, failed/expired checkout, refund/dispute and reconciliation; rollback and no duplicate credit."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-F05",
+      "work_order": "WO-OA-F05",
+      "phase": "F",
+      "title": "Recurring billing and customer portal sandbox",
+      "dependencies": [
+        "OA-F04",
+        "OA-E10"
+      ],
+      "scope": [
+        "membership/Stripe test adapters",
+        "tests"
+      ],
+      "acceptance": [
+        "Implement or verify fake renewal/fail/cancel/pause, consent, hosted portal and event reconciliation; live remains disabled."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-F06",
+      "work_order": "WO-OA-F06",
+      "phase": "F",
+      "title": "Payout and fee reconciliation",
+      "dependencies": [
+        "OA-F04",
+        "OA-C11"
+      ],
+      "scope": [
+        "owner reports",
+        "Stripe event ledger",
+        "UI"
+      ],
+      "acceptance": [
+        "Synthetic online/Terminal/manual cash/check, fees, refunds/disputes and unmatched deposits; no actual Terminal connection."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-F07",
+      "work_order": "WO-OA-F07",
+      "phase": "F",
+      "title": "Payment system gate",
+      "dependencies": [
+        "OA-F05",
+        "OA-F06"
+      ],
+      "scope": [
+        "app/tests/signed-checkout-lifecycle.test.mjs",
+        "checkout integration suite"
+      ],
+      "acceptance": [
+        "Full synthetic signed checkout and recovery; approved opt-in development DB rollback test separate human gate if not available; never claim real integration from mock."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-G01",
+      "work_order": "WO-OA-G01",
+      "phase": "G",
+      "title": "IV formulation evidence register",
+      "dependencies": [
+        "OA-A10",
+        "OA-B12"
+      ],
+      "scope": [
+        "app/iv-evidence-review.json",
+        "app/anazao-product-catalog.json",
+        "app/iv-combination-policy.json"
+      ],
+      "acceptance": [
+        "Reconcile exact formulation/SKU and evidence status; unknown/expired remain blocked; no new clinical approvals or recommendations."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-G02",
+      "work_order": "WO-OA-G02",
+      "phase": "G",
+      "title": "Same-bag/same-line safety",
+      "dependencies": [
+        "OA-G01"
+      ],
+      "scope": [
+        "app/lib/same-bag-engine.mjs",
+        "app/lib/formulation-expander.mjs",
+        "app/lib/iv-safety.mjs"
+      ],
+      "acceptance": [
+        "Verify deny by default, exact source/constraints, policy version, every pair, unknown evidence and separate glutathione push; synthetic tests only."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-G03",
+      "work_order": "WO-OA-G03",
+      "phase": "G",
+      "title": "Clinical clearance enforcement",
+      "dependencies": [
+        "OA-G02",
+        "OA-E08"
+      ],
+      "scope": [
+        "staff API",
+        "portal permissions",
+        "IV evaluator",
+        "tests"
+      ],
+      "acceptance": [
+        "Require clinician authorization plus approved policy before ordering/administration/redemption; MA/owner cannot override; no real patient data."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-G04",
+      "work_order": "WO-OA-G04",
+      "phase": "G",
+      "title": "Practice Fusion boundary",
+      "dependencies": [
+        "OA-G03"
+      ],
+      "scope": [
+        "PRACTICE-FUSION-CLINICAL-PLAN.md",
+        "protected API contract",
+        "mock adapter"
+      ],
+      "acceptance": [
+        "Keep charts, consent, diagnosis and screening in approved EHR; minimal authorized status adapter, mock deny/failure; no live cross-practice access."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-G05",
+      "work_order": "WO-OA-G05",
+      "phase": "G",
+      "title": "Clinical review package",
+      "dependencies": [
+        "OA-G04"
+      ],
+      "scope": [
+        "clinical register",
+        "approval checklist",
+        "test evidence"
+      ],
+      "acceptance": [
+        "Record formulation-specific evidence gaps, provider scope and EHR questions; clinician/pharmacist review required; no simulated signoff."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-H01",
+      "work_order": "WO-OA-H01",
+      "phase": "H",
+      "title": "Retail catalog/stock",
+      "dependencies": [
+        "OA-A15",
+        "OA-C14"
+      ],
+      "scope": [
+        "shop.html",
+        "shop.js",
+        "app/catalog.json",
+        "inventory API/UI"
+      ],
+      "acceptance": [
+        "Keep NEOCUTIS reference catalog no-sale; reconcile SKU/stock and imagery rights; no fictitious stock or approved pricing."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-H02",
+      "work_order": "WO-OA-H02",
+      "phase": "H",
+      "title": "Retail orders and fulfillment sandbox",
+      "dependencies": [
+        "OA-H01",
+        "OA-C08"
+      ],
+      "scope": [
+        "order/invoice modules",
+        "private UI",
+        "tests"
+      ],
+      "acceptance": [
+        "Synthetic cart/order, stock reservation, pickup/shipping/tax placeholders, cancel/return/inventory correction; no actual sales."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-H03",
+      "work_order": "WO-OA-H03",
+      "phase": "H",
+      "title": "Retail workflow gate",
+      "dependencies": [
+        "OA-H02"
+      ],
+      "scope": [
+        "retail runbook",
+        "UI",
+        "tests"
+      ],
+      "acceptance": [
+        "Verify synthetic fulfillment, returns and stock; document reseller authorization, prices, taxes and shipping owner dependencies."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-I01",
+      "work_order": "WO-OA-I01",
+      "phase": "I",
+      "title": "Business archive classification",
+      "dependencies": [
+        "OA-B12"
+      ],
+      "scope": [
+        "BUSINESS-OPERATIONS-BACKUP-PLAN.md",
+        "app/lib/export-manifest.mjs"
+      ],
+      "acceptance": [
+        "Define allowlisted business vs clinical records, integrity hash, owner role, encrypted storage and retention; no credentials."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-I02",
+      "work_order": "WO-OA-I02",
+      "phase": "I",
+      "title": "Synthetic backup and restore",
+      "dependencies": [
+        "OA-I01"
+      ],
+      "scope": [
+        "backup module",
+        "export manifest",
+        "local DB fixtures"
+      ],
+      "acceptance": [
+        "Create fake-data encrypted archive, validate manifest, reject tampering, restore to isolated DB; no live data or external bucket."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-I03",
+      "work_order": "WO-OA-I03",
+      "phase": "I",
+      "title": "Backup Center",
+      "dependencies": [
+        "OA-I02"
+      ],
+      "scope": [
+        "owner UI",
+        "backup API",
+        "tests"
+      ],
+      "acceptance": [
+        "Show verified job status/failure, monthly archive, restore evidence and restricted actions; no fictitious backups."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-I04",
+      "work_order": "WO-OA-I04",
+      "phase": "I",
+      "title": "Monitoring and incident response",
+      "dependencies": [
+        "OA-B15",
+        "OA-I03"
+      ],
+      "scope": [
+        "server logging",
+        "security runbook",
+        "tests"
+      ],
+      "acceptance": [
+        "Redacted health/audit/failure alerts, rollback/runbook and negative leakage tests; no real PHI or card details."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-I05",
+      "work_order": "WO-OA-I05",
+      "phase": "I",
+      "title": "Cross-system integration/security gate",
+      "dependencies": [
+        "OA-A16",
+        "OA-B15",
+        "OA-C22",
+        "OA-D12",
+        "OA-E11",
+        "OA-F07",
+        "OA-G05",
+        "OA-H03",
+        "OA-I04"
+      ],
+      "scope": [
+        "all private UI/API/DB",
+        "tests"
+      ],
+      "acceptance": [
+        "Verify role/tenant, injection, CSRF, replay, payment, clinical gates, asset isolation, browser and recovery; separate remediation tasks for defects; full exact-SHA CI."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-I06",
+      "work_order": "WO-OA-I06",
+      "phase": "I",
+      "title": "Release candidate and owner operating manual",
+      "dependencies": [
+        "OA-I05"
+      ],
+      "scope": [
+        "LAUNCH-CHECKLIST.md",
+        "PRODUCTION-DEPLOYMENT-CHECKLIST.md",
+        "app/OWNER-OPERATIONS-RUNBOOK.md"
+      ],
+      "acceptance": [
+        "Assemble exact SHA, test matrix, synthetic end-to-end walkthrough, rollback and residual risk; independent architect review, no production publish."
+      ],
+      "state": "planned",
+      "kind": "engineering"
+    },
+    {
+      "task_id": "OA-J01",
+      "work_order": "WO-OA-J01",
+      "phase": "J",
+      "title": "Legal and clinical approvals",
+      "dependencies": [
+        "OA-I06"
+      ],
+      "scope": [
+        "LEGAL-COUNSEL-REVIEW.md",
+        "MEMBERSHIP-TERMS-ATTORNEY-DRAFT.md"
+      ],
+      "acceptance": [
+        "Obtain actual professional entity/scope, contract, renewal/expiry/refund/gift-value, privacy, clinical policy and marketing approvals; owner/counsel/clinician required."
+      ],
+      "state": "human_approval_required",
+      "kind": "human_gate"
+    },
+    {
+      "task_id": "OA-J02",
+      "work_order": "WO-OA-J02",
+      "phase": "J",
+      "title": "Dedicated hosting, identity, DB and BAAs",
+      "dependencies": [
+        "OA-I06"
+      ],
+      "scope": [
+        "app/NEON_INTEGRATION_RUNBOOK.md",
+        "deployment checklist"
+      ],
+      "acceptance": [
+        "Owner verifies dedicated accounts, security/BAAs, backups, MFA, environment secrets and authorized development DB rollback; no production records without approvals."
+      ],
+      "state": "human_approval_required",
+      "kind": "human_gate"
+    },
+    {
+      "task_id": "OA-J03",
+      "work_order": "WO-OA-J03",
+      "phase": "J",
+      "title": "Merchant and retail onboarding",
+      "dependencies": [
+        "OA-I06"
+      ],
+      "scope": [
+        "payment and retail checklist"
+      ],
+      "acceptance": [
+        "Owner approves Stripe merchant eligibility/sandbox credentials, Neocutis resale/stock/tax/shipping; actual transactions remain disabled."
+      ],
+      "state": "human_approval_required",
+      "kind": "human_gate"
+    },
+    {
+      "task_id": "OA-J04",
+      "work_order": "WO-OA-J04",
+      "phase": "J",
+      "title": "Cloudflare, DNS and notification setup",
+      "dependencies": [
+        "OA-I06"
+      ],
+      "scope": [
+        "PRODUCTION-DEPLOYMENT-CHECKLIST.md",
+        "wrangler.toml"
+      ],
+      "acceptance": [
+        "Owner verifies Worker revision/domain/TLS, DNS/email continuity, IONOS cancellation only after safe transfer, approved notification endpoint and secrets; authorized synthetic receipt only."
+      ],
+      "state": "human_approval_required",
+      "kind": "human_gate"
+    },
+    {
+      "task_id": "OA-J05",
+      "work_order": "WO-OA-J05",
+      "phase": "J",
+      "title": "Staging live acceptance and review",
+      "dependencies": [
+        "OA-J01",
+        "OA-J02",
+        "OA-J03",
+        "OA-J04"
+      ],
+      "scope": [
+        "launch checklist",
+        "all gate evidence"
+      ],
+      "acceptance": [
+        "Authorized staging tests using fake records; independent security review and staff training; fix blockers and verify exact approved SHA."
+      ],
+      "state": "human_approval_required",
+      "kind": "human_gate"
+    },
+    {
+      "task_id": "OA-J06",
+      "work_order": "WO-OA-J06",
+      "phase": "J",
+      "title": "Production release approval and rollout",
+      "dependencies": [
+        "OA-J05"
+      ],
+      "scope": [
+        "production checklist",
+        "review record"
+      ],
+      "acceptance": [
+        "Explicit owner approval and approved SHA, backup and rollback; separate activation decisions for payments, patient data, forfeiture and retail; verify live smoke, no launch claims until proven."
+      ],
+      "state": "human_approval_required",
+      "kind": "human_gate"
+    }
+  ]
+}

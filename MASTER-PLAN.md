@@ -1,5 +1,8 @@
 # Orange Aesthetics & Wellness — MASTER PLAN
 
+> **Completion governance update — 2026-12-03:** The active development queue is now on `orange-completion`, governed by [AGENTS.md](AGENTS.md), [WORK-ORDER.md](WORK-ORDER.md), and the pinned [build registry](app/governance/BUILD-REGISTRY.json). Existing owner decisions, source, and history remain unchanged. The new queue begins at OA-A01 (confirmed missing canonicals); first Auto Continue wave A01–A05; all other approved development work is sequenced in the registry. No production changes or live integrations are authorized. See [project manifest](app/governance/PROJECT-MANIFEST.json) and [Auto Continue instructions](app/governance/auto-continue/README.md).
+
+
 **Updated:** 2026-11-22  
 **Repository:** `lotuseater97-droid/orangeaesthetics.com`  
 **Status:** Development. **NOT a live payment, member, staff or owner application.**

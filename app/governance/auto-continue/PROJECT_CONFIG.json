@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "project": "Orange Aesthetics",
+    "repo": "lotuseater97-droid/orangeaesthetics.com",
+    "ref": "orange-completion",
+    "governance": "de2b697c60942fd573f33578284365f14da06e57"
+  },
+  "governance_path": "AGENTS.md",
+  "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
+  "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
+  "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
+  "initial_checkpoint_blob": "d5f4895fad97793c411760e358a4a4c82cfa9947",
+  "artifacts": {
+    "checkout": "checkout.html",
+    "iv_pricing": "pricing.html",
+    "aesthetic_pricing": "aesthetic-pricing.html",
+    "membership": "memberships.html",
+    "botox": "botox.html",
+    "fillers": "fillers.html",
+    "laser": "laser-hair-removal.html",
+    "microneedling": "microneedling.html",
+    "prp": "prp.html",
+    "contact": "contact.html",
+    "provider": "provider.html",
+    "shop": "shop.html",
+    "weight_loss": "weight-loss.html",
+    "iv_combinations": "iv-combinations.html",
+    "legacy_wellness": "wellness.html",
+    "static_audit": "scripts/audit-static-site.mjs",
+    "audit_test": "app/tests/static-audit-unsafe-urls.test.mjs"
+  },
+  "required_workflows": [
+    428259083
+  ],
+  "tasks": [
+    {
+      "task_id": "OA-A01",
+      "work_order": "WO-OA-A01",
+      "dependencies": [],
+      "acceptance": [
+        "Add one correct HTTPS self-canonical to each confirmed missing page; preserve inquiry-only CTA, approved content and disabled payment; run static audit.",
+        "Save scope and truthful Build Record; run focused checks, verify changed source/test bytes and exact-commit Static audit workflow 428259083; commit receipt and pending checkpoint; no deployment, clinical or payment activation."
+      ],
+      "artifacts": [
+        "checkout",
+        "iv_pricing",
+        "aesthetic_pricing",
+        "membership"
+      ]
+    },
+    {
+      "task_id": "OA-A02",
+      "work_order": "WO-OA-A02",
+      "dependencies": [
+        "OA-A01"
+      ],
+      "acceptance": [
+        "Add one correct self-canonical to each of the five missing pages, preserving treatment copy, links and images; run static audit.",
+        "Save scope and truthful Build Record; run focused checks, verify changed source/test bytes and exact-commit Static audit workflow 428259083; commit receipt and pending checkpoint; no deployment, clinical or payment activation."
+      ],
+      "artifacts": [
+        "botox",
+        "fillers",
+        "laser",
+        "microneedling",
+        "prp"
+      ]
+    },
+    {
+      "task_id": "OA-A03",
+      "work_order": "WO-OA-A03",
+      "dependencies": [
+        "OA-A02"
+      ],
+      "acceptance": [
+        "Add one correct self-canonical to each missing page; preserve no weight-loss prices, clinical and checkout restrictions; run static audit.",
+        "Save scope and truthful Build Record; run focused checks, verify changed source/test bytes and exact-commit Static audit workflow 428259083; commit receipt and pending checkpoint; no deployment, clinical or payment activation."
+      ],
+      "artifacts": [
+        "contact",
+        "provider",
+        "shop",
+        "weight_loss",
+        "iv_combinations"
+      ]
+    },
+    {
+      "task_id": "OA-A04",
+      "work_order": "WO-OA-A04",
+      "dependencies": [
+        "OA-A03"
+      ],
+      "acceptance": [
+        "Compare legacy and IV landing content; set appropriate canonical on legacy page; remove duplicate sitemap entry only if duplicate; keep safe links and robots sitemap; no preview or noindex routes listed.",
+        "Save scope and truthful Build Record; run focused checks, verify changed source/test bytes and exact-commit Static audit workflow 428259083; commit receipt and pending checkpoint; no deployment, clinical or payment activation."
+      ],
+      "artifacts": [
+        "legacy_wellness"
+      ]
+    },
+    {
+      "task_id": "OA-A05",
+      "work_order": "WO-OA-A05",
+      "dependencies": [
+        "OA-A04"
+      ],
+      "acceptance": [
+        "Add actual audit checks for sitemap duplicate/missing/noncanonical/private URLs and robots mismatch; test positive and negative fixtures; run static audit and targeted regression.",
+        "Save scope and truthful Build Record; run focused checks, verify changed source/test bytes and exact-commit Static audit workflow 428259083; commit receipt and pending checkpoint; no deployment, clinical or payment activation."
+      ],
+      "artifacts": [
+        "static_audit",
+        "audit_test"
+      ]
+    }
+  ]
+}
