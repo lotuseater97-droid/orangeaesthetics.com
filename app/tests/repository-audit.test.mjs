@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -27,4 +28,30 @@ test('semantic audit validates immutable predecessor even when checkpoint and su
  now.set('source.mjs',Buffer.from('changed'));
  assert.throws(()=>validateReviewSnapshot(evidence,row,current,task,p=>original.get(p),p=>now.get(p)),/reviewed source changed/);
  assert.throws(()=>validateReviewSnapshot(evidence,row,{...current,sequence:6},task,p=>original.get(p),p=>now.get(p)),/not the actual task predecessor/);
+});
+
+test('post-baseline review inventory covers every additional blob at the exact prep snapshot',()=>{
+ const supplement=JSON.parse(readFileSync(resolve(root,'app/governance/POST-BASELINE-REVIEW.json')));
+ const p=readPlan(root);
+ assert.equal(supplement.schema_version,1);
+ assert.equal(supplement.baseline_count,p.inv.file_count);
+ assert.match(supplement.snapshot_commit,/^[a-f0-9]{40}$/);
+ const prior=new Set(p.inv.files.map(f=>f.path));
+ const entries=execFileSync('git',['ls-tree','-r','-l','-z',supplement.snapshot_commit],{cwd:root,maxBuffer:8*1024*1024}).toString().split('\0').filter(Boolean).map(entry=>{
+   const tab=entry.indexOf('\t'), [mode,type,blob,size]=entry.slice(0,tab).trim().split(/\s+/);
+   assert.equal(type,'blob');
+   assert.match(mode,/^100[67]44$|^120000$/);
+   return {path:entry.slice(tab+1),blob,bytes:Number(size)};
+ });
+ assert.equal(entries.length,supplement.snapshot_count);
+ assert.ok([...prior].every(path=>entries.some(e=>e.path===path)));
+ const expected=entries.filter(e=>!prior.has(e.path)).sort((a,b)=>a.path.localeCompare(b.path));
+ const actual=supplement.files.map(({path,blob,bytes})=>({path,blob,bytes})).sort((a,b)=>a.path.localeCompare(b.path));
+ assert.equal(actual.length,supplement.post_baseline_count);
+ assert.deepEqual(actual,expected);
+ const nonhuman=new Set(p.reg.tasks.filter(t=>t.kind!=='human_gate').map(t=>t.task_id));
+ for(const f of supplement.files){
+   assert.ok(Array.isArray(f.review_tasks)&&f.review_tasks.includes('OA-I06'));
+   assert.ok(f.review_tasks.every(id=>nonhuman.has(id)));
+ }
 });

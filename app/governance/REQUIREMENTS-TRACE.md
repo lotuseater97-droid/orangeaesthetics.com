@@ -18,3 +18,7 @@ Status: alignment review, not implementation acceptance. As of 2026-12-03. Revie
 
 ## Closure rule
 Every nonhuman task requires the registered acceptance evidence, exact artifacts and verified receipt/checkpoint; no blanket completion for a phase. Every finding must be closed with evidence or explicitly remain open under a reviewed disposition. Do not infer clinical/legal approval, live readiness or successful tests from planning text. All 30 waves are pre-authored but only W01 is active. Controller transition dependency is documented separately. Human gates remain excluded from the autonomous queue.
+
+### Post-baseline and runtime integration coverage
+
+[POST-BASELINE-REVIEW.json](POST-BASELINE-REVIEW.json) lists all 47 additional tracked files at the inspected 362-file development snapshot. Its review-task links point to existing integration/final audit tasks, not additional dispatch authority. Review every subsequently changed/new file at the final candidate too. OA-BACKEND-PREP-001 is a synthetic preparatory foundation: S07/B04 integrate startup and configuration, B12 reuses its route/adapter boundary, C12/C17 extend the expense/read paths, I05/I06 review the complete actual candidate. Do not build a second independent backend or credit existing code as a completed dispatch task without verified acceptance. Controller publication/rotation is a separate engineering dependency; see the rotation contract and execution README.

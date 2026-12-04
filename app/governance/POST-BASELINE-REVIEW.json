@@ -1,0 +1,456 @@
+{
+  "schema_version": 1,
+  "project": "Orange Aesthetics",
+  "snapshot_commit": "31e978f03c76425c6c63b5afd097bd155a43e6aa",
+  "baseline_inventory": "app/governance/AUDIT-BASELINE.json",
+  "baseline_count": 315,
+  "snapshot_count": 362,
+  "post_baseline_count": 47,
+  "status": "semantic review pending; exact tree inventory, not completed audit",
+  "review_rule": "Record review of these exact files and all subsequent changed/new tracked files in existing integration Build Records and final OA-I05/OA-I06 evidence. Do not extend immutable R-pack evidence scope, change task IDs or mark any task complete. Review current source at the integration candidate SHA, including meaningful line ranges and observations; record disposition of removed/replaced paths. This inventory supplements, not replaces, the pinned 315-file baseline.",
+  "files": [
+    {
+      "path": "app/BACKEND-ARCHITECTURE.md",
+      "blob": "adbde276589adc610bd27f73df454fb85f86803e",
+      "bytes": 9688,
+      "review_tasks": [
+        "OA-S07",
+        "OA-B04",
+        "OA-B12",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/AUDIT-BASELINE.json",
+      "blob": "84a454dabf464a5fd7ac0959f938994dfe553611",
+      "bytes": 69151,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/AUDIT-EVIDENCE-TEMPLATE.json",
+      "blob": "a8e187cdb45b8b39b556e3d38c65c0794bf72ab8",
+      "bytes": 713,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/AUDIT-FINDINGS.md",
+      "blob": "a4793acc7838a3b572daae61fe3c18208e5b7b18",
+      "bytes": 12224,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/AUTO-CONTINUE-ROTATION-CONTRACT.md",
+      "blob": "f63a73f86bb0f2bf6ddc43760d765da964a58619",
+      "bytes": 4790,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/HUMAN-GATES.md",
+      "blob": "1f08becb21eb3be69b53a5b704a954949d074313",
+      "bytes": 2769,
+      "review_tasks": [
+        "OA-I08",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/REQUIREMENTS-TRACE.md",
+      "blob": "1a9511f25d011e02110bf7ee2c533df7c356ebdb",
+      "bytes": 3904,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/BOOTSTRAP.json",
+      "blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+      "bytes": 239,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W01.json",
+      "blob": "63d1b491103c5e6c465ab79d0a0104409012122d",
+      "bytes": 7243,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W02.json",
+      "blob": "c452457fa46eb156e37c04d334910e02081dfde8",
+      "bytes": 19380,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W03.json",
+      "blob": "e0d2ceb423e64526d9779c213ac70e51a26038fd",
+      "bytes": 19380,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W04.json",
+      "blob": "9e69175a9e467dfdde2d2e9339c3b75972ed7404",
+      "bytes": 19380,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W05.json",
+      "blob": "844351df37da370698a6e54b195c7dc4a07914f2",
+      "bytes": 13132,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W06.json",
+      "blob": "6f553811c7d0a1a70747c0d09ebd58d8fd0cf757",
+      "bytes": 15567,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W07.json",
+      "blob": "794027d7a33b5aed46bb5afb87492d72e7282ec9",
+      "bytes": 11084,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W08.json",
+      "blob": "9ff3cc954f9c0037cc2cf0d774047ba6d9e94ac5",
+      "bytes": 3147,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W09.json",
+      "blob": "7ce11d3728330fcf869170be5adb320c49e610c8",
+      "bytes": 3362,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W10.json",
+      "blob": "c5233960569829e818d9d16449f852ffa4af5728",
+      "bytes": 1980,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W11.json",
+      "blob": "b32b1d0b5d9f59b282e838eafc08693acba727e9",
+      "bytes": 15177,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W12.json",
+      "blob": "da22e6aa9507e99d95f99a9c5333253ccb525424",
+      "bytes": 1757,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W13.json",
+      "blob": "5195bc2f33602d3abf6745773f9ab163f4306276",
+      "bytes": 13483,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W14.json",
+      "blob": "9ad334e7b5bff429739a974af0e90a6994b6abcf",
+      "bytes": 12368,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W15.json",
+      "blob": "cff91368bc1d093dbe7212cfaa1edae961af1bd0",
+      "bytes": 7549,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W16.json",
+      "blob": "ea0119aafd8357f0a7e71b4f2de184150939a6ef",
+      "bytes": 1922,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W17.json",
+      "blob": "b2494dd0d4c0a241a5949f3894ef3cd05901ea38",
+      "bytes": 13477,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W18.json",
+      "blob": "61037166785b013be48d71f33717532496cab444",
+      "bytes": 1969,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W19.json",
+      "blob": "4482a579497f8cc353a1b89183ef6567424fbcda",
+      "bytes": 1755,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W20.json",
+      "blob": "1dc72ab138d7577abf99069af18004519591c31f",
+      "bytes": 12706,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W21.json",
+      "blob": "332a11d830e57bc1a94ed8133bb252b00fadbff4",
+      "bytes": 1946,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W22.json",
+      "blob": "41ff32b980d0473414f76042125d3988fa13a49c",
+      "bytes": 1747,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W23.json",
+      "blob": "286f3ad8eb5b9fca90212ba8ff4163c1d9088c8d",
+      "bytes": 8522,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W24.json",
+      "blob": "963866a8690cd7692d89276d7cb75b383a6d2a87",
+      "bytes": 1792,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W25.json",
+      "blob": "7fea1e673be4e0786f8f8b4d732fc743d5d24710",
+      "bytes": 5806,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W26.json",
+      "blob": "a3a054eb8a12626039c963ded7cb77a84ab49da3",
+      "bytes": 1743,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W27.json",
+      "blob": "06761f6cc4d36c1697943aefc1f94d7c20b5b57d",
+      "bytes": 3259,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W28.json",
+      "blob": "9a2a5ecfeddc1a0d8c67ce69b5b646e60957ed41",
+      "bytes": 1735,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W29.json",
+      "blob": "a06d02e3f2eb91bfea0ece778a61afb2e983eba1",
+      "bytes": 7155,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/auto-continue/waves/W30.json",
+      "blob": "7e0b00c41da25efb89f0a85392689069d75e2fd3",
+      "bytes": 6863,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/governance/build-records/OA-BACKEND-PREP-001.md",
+      "blob": "3a554643ffc2230463cea7dfb09fefbbccfc1c94",
+      "bytes": 4664,
+      "review_tasks": [
+        "OA-S07",
+        "OA-B04",
+        "OA-B12",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/lib/synthetic-business-store.mjs",
+      "blob": "6a71c653b417bee83142e49b757975538db833a7",
+      "bytes": 8617,
+      "review_tasks": [
+        "OA-S07",
+        "OA-B12",
+        "OA-C12",
+        "OA-C17",
+        "OA-I05",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/server/backend-router.mjs",
+      "blob": "7104530acd57d51765c645843ca714880d770223",
+      "bytes": 10524,
+      "review_tasks": [
+        "OA-S07",
+        "OA-B12",
+        "OA-C12",
+        "OA-C17",
+        "OA-I05",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/server/local-backend.mjs",
+      "blob": "343238860d52c91bff6d041bba8bba7aa4984fd2",
+      "bytes": 2507,
+      "review_tasks": [
+        "OA-S07",
+        "OA-B12",
+        "OA-C12",
+        "OA-C17",
+        "OA-I05",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/tests/local-backend.test.mjs",
+      "blob": "d402614e12f612360e0f2b98fe6c177442c39e48",
+      "bytes": 8688,
+      "review_tasks": [
+        "OA-S07",
+        "OA-B12",
+        "OA-C12",
+        "OA-C17",
+        "OA-I05",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "app/tests/repository-audit.test.mjs",
+      "blob": "e849f3b7d14f51033abfffc6e0ad6daee55ec71f",
+      "bytes": 4715,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "scripts/audit-repository.mjs",
+      "blob": "9ff9cabd70286193fc09baa71ba0df22a0e1340d",
+      "bytes": 4450,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "scripts/prepare-auto-continue-wave.mjs",
+      "blob": "ed7d2ab7e32b32c72a30721b5cd2042ba576d733",
+      "bytes": 461,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    },
+    {
+      "path": "scripts/validate-completion-plan.mjs",
+      "blob": "c4566670a63faaedaaad55902182551488082d7e",
+      "bytes": 7927,
+      "review_tasks": [
+        "OA-B15",
+        "OA-I06"
+      ]
+    }
+  ]
+}
