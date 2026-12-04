@@ -13,3 +13,15 @@ Stripe CLI test forwarding can target `http://127.0.0.1:8788/api/stripe/webhook`
 Implement authenticated checkout creation and strict server-side order ownership, least-privilege database permissions, Stripe account identity verification, durable webhook retry monitoring, refunds/disputes, subscriptions, and operational alerts. Confirm that the database role cannot modify arbitrary orders or invoke unsafe functions. Do not place this server behind the public site until security/compliance review, BAAs where applicable, and test-mode end-to-end verification.
 
 No PHI or real patient data may be sent to this development environment.
+
+ 
+## Independent synthetic private backend (Node 22)
+The new local-backend.mjs process does not use Stripe, Neon, OIDC or external services. It binds only to 127.0.0.1 and uses fake records, ephemeral server-owned fixture sessions and simulated MFA. Never use it for actual business/customer/clinical information. Run the integration tests from repository root:
+ 
+    node --test app/tests/local-backend.test.mjs
+ 
+For local development only, generate a fresh 32-byte base64url fixture token in the process environment; set OA_SYNTHETIC_BACKEND=1 and OA_SYNTHETIC_OWNER_TOKEN to that token, then run:
+ 
+    node app/server/local-backend.mjs
+ 
+Default loopback port 8789 (OA_SYNTHETIC_PORT overrides). Startup refuses if real database/Stripe credentials are present. Pass the synthetic bearer token to private routes; POST also requires Origin exactly matching the loopback URL and an idempotency-key. Never commit or log the token. All writes are in-memory fake drafts and disappear on restart. No production setup or provider secrets needed. See ../BACKEND-ARCHITECTURE.md for the route matrix and remaining integration work.

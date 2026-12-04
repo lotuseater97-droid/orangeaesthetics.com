@@ -1,0 +1,148 @@
+// Private synthetic API composition. Not a production authentication provider.
+import {createHash,timingSafeEqual} from 'node:crypto';
+import {BusinessError} from '../lib/business-api.mjs';
+import {createOwnerReadService} from '../lib/owner-read-service.mjs';
+import {createTransactionalBusinessService} from '../lib/transactional-business-service.mjs';
+import {visibleWorkspaces} from '../lib/business-navigation.mjs';
+import {allowedNext,requireIdempotencyKey} from '../lib/workflow-rules.mjs';
+
+const tokenPattern=/^[A-Za-z0-9_-]{43,128}$/;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const exact=(obj,keys)=>obj&&Object.getPrototypeOf(obj)===Object.prototype&&Object.keys(obj).sort().join('|')===keys.slice().sort().join('|');
+const hash=token=>createHash('sha256').update(token).digest();
+const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,TOO_LARGE:413,MEDIA_TYPE:415,METHOD:405,INTERNAL:503};
+const fail=(code,message)=>{throw new BusinessError(code,message);};
+const json=(status,value,headers={})=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; frame-ancestors 'none'",...headers},body:JSON.stringify({synthetic:true,...value})});
+const singleHeaders=['host','authorization','origin','sec-fetch-site','content-type','content-length','transfer-encoding','idempotency-key'];
+const routeDefs=Object.freeze([
+ {method:'GET',path:'/api/health',access:'loopback, no data'},
+ {method:'GET',path:'/api/private/session',access:'verified synthetic member or MFA workforce'},
+ {method:'GET',path:'/api/member/me',access:'own synthetic member account'},
+ {method:'GET',path:'/api/owner/records',access:'MFA staff; financial registers owner only; assigned clinician/MA records'},
+ {method:'GET',path:'/api/owner/overview',access:'MFA owner'},
+ {method:'GET',path:'/api/owner/audit',access:'MFA owner'},
+ {method:'POST',path:'/api/business/expenses',access:'MFA owner; synthetic draft only'},
+ {method:'POST',path:'/api/business/expenses/:id/transition',access:'MFA owner; draft review only'}
+]);
+export const backendRoutes=()=>structuredClone(routeDefs);
+function uniqueHeaders(req){
+ const seen=new Set();
+ for(let k=0;k<req.rawHeaders.length;k+=2){const name=req.rawHeaders[k].toLowerCase();if(singleHeaders.includes(name)){if(seen.has(name))fail('VALIDATION','Duplicate header');seen.add(name);}}
+}
+function parseTarget(req,origin){
+ uniqueHeaders(req);
+ const base=new URL(origin);
+ if(req.headers.host!==base.host)fail('FORBIDDEN','Host not allowed');
+ if(req.headers.origin!==undefined&&req.headers.origin!==origin)fail('FORBIDDEN','Origin not allowed');
+ if(req.headers['sec-fetch-site']!==undefined&&!['same-origin','none'].includes(req.headers['sec-fetch-site']))fail('FORBIDDEN','Cross-site request');
+ const raw=req.url;
+ if(typeof raw!=='string'||raw.length>2048||!raw.startsWith('/')||raw.startsWith('//')||raw.includes('\\')||raw.includes('#'))fail('VALIDATION','Invalid target');
+ const url=new URL(raw,origin),path=raw.split('?')[0];
+ if(url.origin!==origin||url.pathname!==path||path.includes('%'))fail('VALIDATION','Invalid path');
+ return url;
+}
+function readJson(req){
+ if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??''))fail('MEDIA_TYPE','JSON required');
+ const size=req.headers['content-length'];
+ if(size!==undefined&&(!/^\d+$/.test(size)||!Number.isSafeInteger(Number(size))))fail('VALIDATION','Invalid body length');
+ if(Number(size)>4096)fail('TOO_LARGE','Body too large');
+ return new Promise((resolve,reject)=>{
+  let n=0,large=false;const chunks=[];
+  req.on('data',chunk=>{n+=chunk.length;if(n>4096){large=true;chunks.length=0;}else if(!large)chunks.push(chunk);});
+  req.on('error',()=>reject(new BusinessError('VALIDATION','Invalid body')));
+  req.on('end',()=>{
+   if(large){reject(new BusinessError('TOO_LARGE','Body too large'));return;}
+   try{const text=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));resolve(JSON.parse(text));}
+   catch{reject(new BusinessError('VALIDATION','Invalid JSON'));}
+  });
+ });
+}
+function queryParams(url,keys){
+ if([...url.searchParams.keys()].some(k=>!keys.includes(k))||keys.some(k=>url.searchParams.getAll(k).length>1))fail('VALIDATION','Invalid query');
+}
+function limitValue(url){
+ const v=url.searchParams.get('limit');
+ if(v===null)return 50;
+ if(!/^[1-9]\d{0,2}$/.test(v)||Number(v)>100)fail('VALIDATION','Invalid limit');
+ return Number(v);
+}
+export function createSyntheticRouter({store,sessions,now=()=>Date.now()}){
+ if(store?.mode!=='synthetic'||!Array.isArray(sessions)||!sessions.length||typeof now!=='function')throw TypeError('Explicit synthetic adapters required');
+ const trusted=sessions.map(s=>{
+  if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
+  return {digest:hash(s.token),user_id:s.user_id,organization_id:s.organization_id,expiresAt:s.expiresAt,mfaVerified:s.mfaVerified,active:s.active};
+ });
+ if(new Set(trusted.map(s=>s.digest.toString('hex'))).size!==trusted.length)throw TypeError('Duplicate synthetic session token');
+ async function verify(token){
+  if(typeof token!=='string'||!tokenPattern.test(token))return null;
+  const digest=hash(token),s=trusted.find(x=>timingSafeEqual(x.digest,digest));
+  if(!s||!s.active||s.expiresAt<=now())return null;
+  return {user_id:s.user_id,organization_id:s.organization_id,mfaVerified:s.mfaVerified,active:true};
+ }
+ async function identity(token){
+  const s=await verify(token);
+  if(!s)fail('UNAUTHENTICATED','Verified session required');
+  const staff=await store.findStaff(s);
+  if(staff?.active===true){
+   if(s.mfaVerified!==true)fail('FORBIDDEN','Verified workforce MFA required');
+   return {...s,role:staff.role,permissions:[]};
+  }
+  const member=await store.findMember(s);
+  if(member?.active===true)return {...s,role:'member',permissions:[]};
+  fail('FORBIDDEN','Active organization membership required');
+ }
+ async function workforce(token){
+  const a=await identity(token);if(a.role==='member')fail('FORBIDDEN','Workforce required');return a;
+ }
+ async function owner(token){
+  const a=await workforce(token);if(a.role!=='owner')fail('FORBIDDEN','Owner required');return a;
+ }
+ const read=createOwnerReadService({resolveActor:workforce,listRecords:store.listRecords});
+ const writes=createTransactionalBusinessService({
+  verifySession:async token=>{const a=await owner(token);return {user_id:a.user_id,organization_id:a.organization_id,active:true};},
+  lookupStaff:store.findStaff,withTransaction:store.withTransaction
+ });
+ const getToken=req=>{const m=/^Bearer ([A-Za-z0-9_-]{43,128})$/.exec(req.headers.authorization??'');if(!m)fail('UNAUTHENTICATED','Bearer required');return m[1];};
+ return async function handle(req,origin){
+  try{
+   const url=parseTarget(req,origin),path=url.pathname,method=req.method;
+   const transition=/^\/api\/business\/expenses\/([0-9a-f-]{36})\/transition$/i.exec(path);
+   const route=routeDefs.find(r=>r.path===path||(transition&&r.path.endsWith('/:id/transition')));
+   if(!route)fail('NOT_FOUND','Route unavailable');
+   if(method!==route.method)return json(405,{error:'METHOD'},{allow:route.method});
+   if(method==='GET'&&((req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||req.headers['transfer-encoding']!==undefined))fail('VALIDATION','GET body prohibited');
+   if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false});}
+   const token=getToken(req),actor=await identity(token);
+   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member'});}
+   if(path==='/api/member/me'){queryParams(url,[]);if(actor.role!=='member')fail('FORBIDDEN','Member required');return json(200,{account:{id:actor.user_id,status:'synthetic',benefits:'unavailable_pending_policy',billing:'disabled'}});}
+   if(path==='/api/owner/records'){
+    queryParams(url,['collection','limit']);await workforce(token);
+    const collection=url.searchParams.get('collection'),limit=limitValue(url);
+    if(['invoices','expenses'].includes(collection))await owner(token);
+    const records=await read.list({sessionToken:token,collection,limit});
+    return json(200,{collection,records,limit,complete:false});
+   }
+   if(path==='/api/owner/overview'){queryParams(url,[]);await owner(token);return json(200,{overview:await store.overview(actor.organization_id)});}
+   if(path==='/api/owner/audit'){queryParams(url,['limit']);await owner(token);return json(200,{records:await store.listAudit(actor.organization_id,limitValue(url))});}
+   queryParams(url,[]);await owner(token);
+   if(req.headers.origin!==origin)fail('FORBIDDEN','Mutation requires explicit same origin');
+   const key=req.headers['idempotency-key'];try{requireIdempotencyKey(key);}catch{fail('VALIDATION','Idempotency key required');}
+   const payload=await readJson(req);
+   if(path==='/api/business/expenses'){
+    if(!exact(payload,['vendor_id','category','amount_cents','incurred_on'])||!uuid.test(payload.vendor_id??''))fail('VALIDATION','Invalid draft fields');
+    return json(200,{record:await writes.write({token,kind:'expense',operation:'create',payload,idempotency_key:key})});
+   }
+   if(transition){
+    if(!uuid.test(transition[1])||!exact(payload,['to'])||!['submitted','approved','rejected'].includes(payload.to))fail('VALIDATION','Unsupported review action');
+    // Existing workflow validates the actual state inside the transaction. A replay
+    // with the same idempotency key returns the committed result without mutating again.
+    return json(200,{record:await writes.write({token,kind:'expense',operation:'transition',id:transition[1],to:payload.to,idempotency_key:key})});
+   }
+   fail('NOT_FOUND','Unavailable');
+  }catch(e){
+   // Never disclose SQL, credentials, raw body, or internal exception details.
+   const code=e instanceof BusinessError?e.code:e instanceof RangeError?'CONFLICT':e instanceof TypeError?'VALIDATION':'INTERNAL';
+   return json(statuses[code]??503,{error:Object.hasOwn(statuses,code)?code:'INTERNAL'});
+  }
+ };
+}
