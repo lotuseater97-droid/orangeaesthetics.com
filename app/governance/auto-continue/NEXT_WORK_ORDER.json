@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
   "status": "ready",
-  "previous_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "previous_checkpoint_blob": "4d21dfae8d27889d207296865d4acd282f95865a",
   "task": {
     "project": "Orange Aesthetics",
     "repo": "lotuseater97-droid/orangeaesthetics.com",
     "ref": "orange-completion",
-    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2",
+    "governance": "65ddd40162cde1cb4564b762a70bb076dad211be",
     "task_id": "OA-A01",
     "work_order": "WO-OA-A01",
     "dependencies": [],
     "acceptance": [
       "Add one correct HTTPS self-canonical to each confirmed missing page; preserve inquiry-only CTA, approved content and disabled payment; run static audit.",
-      "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-      "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+      "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+      "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
     ],
     "sequence": 1
   }

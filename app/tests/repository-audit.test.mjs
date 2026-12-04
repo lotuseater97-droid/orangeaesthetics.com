@@ -5,7 +5,7 @@ import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {scanRepository,inspectText,validateCoverage,digest,gitBlob} from '../../scripts/audit-repository.mjs';
-import {readPlan,prepareNext,validateReviewSnapshot} from '../../scripts/validate-completion-plan.mjs';
+import {readPlan,prepareNext,validateReviewSnapshot,validateExecutionOrder,validateTaskFiles} from '../../scripts/validate-completion-plan.mjs';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 test('repository-wide machine scan reads tracked text and validates JSON/syntax',()=>{const r=scanRepository(root,{syntax:true});assert.ok(r.files>=315);assert.ok(r.lines>1000);assert.deepEqual(r.errors,[]);console.log('Repository machine scan:',r.files,'tracked files,',r.text_files,'text files,',r.lines,'lines; semantic review is separate');});
 test('all nonhuman tasks have valid exact-artifact profiles and dependencies',()=>{const p=readPlan(root);assert.ok(p.profiles.length>1);assert.ok(p.prefix.length>=97);assert.equal(p.inv.file_count,315);assert.ok(p.reg.tasks.filter(t=>t.kind==='human_gate').every(t=>!p.prefix.includes(t.task_id)));for(const f of p.inv.files)assert.ok(existsSync(resolve(root,f.path)),'baseline path removed without disposition: '+f.path);});
@@ -40,7 +40,7 @@ test('post-baseline review inventory covers every additional blob at the exact p
  const entries=execFileSync('git',['ls-tree','-r','-l','-z',supplement.snapshot_commit],{cwd:root,maxBuffer:8*1024*1024}).toString().split('\0').filter(Boolean).map(entry=>{
    const tab=entry.indexOf('\t'), [mode,type,blob,size]=entry.slice(0,tab).trim().split(/\s+/);
    assert.equal(type,'blob');
-   assert.match(mode,/^100[67]44$|^120000$/);
+   assert.match(mode,/^(100644|100755|120000)$/);
    return {path:entry.slice(tab+1),blob,bytes:Number(size)};
  });
  assert.equal(entries.length,supplement.snapshot_count);
@@ -54,4 +54,31 @@ test('post-baseline review inventory covers every additional blob at the exact p
    assert.ok(Array.isArray(f.review_tasks)&&f.review_tasks.includes('OA-I06'));
    assert.ok(f.review_tasks.every(id=>nonhuman.has(id)));
  }
+});
+
+test('reconciled registry provisions foundations before consumers and rejects future file dependencies',()=>{
+ const p=readPlan(root),pos=id=>p.prefix.indexOf('OA-'+id);
+ for(const [a,b] of [['B01','B02'],['B02','B03'],['B03','A06'],['B05','B06'],['B06','S02'],['G03','E08'],['B14','C01']])assert.ok(pos(a)>=0&&pos(a)<pos(b),a+' must precede '+b);
+ assert.equal(p.prefix.length,157);
+ const broken=structuredClone(p.reg), row=broken.tasks.find(t=>t.task_id==='OA-A01');
+ row.scope.push('app/no-such-future-file.mjs');
+ const initial=execFileSync('git',['ls-tree','-r','--name-only','-z',p.reg.execution_contract.prep_snapshot],{cwd:root}).toString().split('\0').filter(Boolean);
+ assert.throws(()=>validateExecutionOrder(broken,initial),/missing or future prerequisite/);
+});
+test('exact source evidence accepts already correct existing deliverable and rejects false progress/out-of-scope edits',()=>{
+ const source='app/lib/existing.mjs',fresh='app/tests/oa-t01.test.mjs',recordPath='app/governance/build-records/OA-T01.md';
+ const before=new Map([[source,Buffer.from('export const ready=true;')]]),after=new Map([...before,[fresh,Buffer.from('regression fixture')]]),hash=b=>b?'sha256:'+digest(b):null;
+ const read=(m,p)=>m.get(p)??null;
+ const scope='Execution baseline: '+'a'.repeat(40)+'\nScoped real test.';
+ const evidence=[source,fresh].map(path=>({path,before:hash(read(before,path)),after:hash(read(after,path)),observation:'Specific observed acceptance behavior.'}));
+ const row={task_id:'OA-T01',kind:'engineering',deliverables:[source,fresh],write_paths:[source,fresh]};
+ const profile={artifacts:{test:fresh}},task={artifacts:['test']},receipt={artifacts:[{id:'test',before:null,after:hash(after.get(fresh))}]};
+ const changed=[fresh,recordPath,'app/governance/auto-continue/CHECKPOINT.json','app/governance/auto-continue/PROGRESS_RECEIPT.json'];
+ const args={row,profile,task,receipt,record:scope+'\nExecution evidence: '+JSON.stringify(evidence),scopeRecord:scope,changed,readBefore:p=>read(before,p),readAfter:p=>read(after,p)};
+ assert.equal(validateTaskFiles(args),true);
+ assert.throws(()=>validateTaskFiles({...args,changed:[...changed,'AGENTS.md']}),/unapproved changed task path/);
+ assert.throws(()=>validateTaskFiles({...args,scopeRecord:null}),/scope must be saved/);
+ assert.throws(()=>validateTaskFiles({...args,receipt:{artifacts:[{...receipt.artifacts[0],before:'sha256:'+'a'.repeat(64)}]}}),/receipt predecessor/);
+ assert.throws(()=>validateTaskFiles({...args,record:scope+'\nExecution evidence: '+JSON.stringify(evidence.slice(1))}),/incomplete task file evidence/);
+ assert.throws(()=>validateTaskFiles({...args,readAfter:p=>p===source?null:read(after,p)}),/missing actual deliverable/);
 });

@@ -4,82 +4,21 @@
     "project": "Orange Aesthetics",
     "repo": "lotuseater97-droid/orangeaesthetics.com",
     "ref": "orange-completion",
-    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+    "governance": "65ddd40162cde1cb4564b762a70bb076dad211be"
   },
   "governance_path": "AGENTS.md",
   "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
   "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
   "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
-  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "initial_checkpoint_blob": "4d21dfae8d27889d207296865d4acd282f95865a",
   "artifacts": {
-    "artifact_01": "app/iv-evidence-review.json",
-    "artifact_02": "app/iv-combination-policy.json",
-    "artifact_03": "app/tests/oa-g01.test.mjs",
-    "artifact_04": "app/lib/same-bag-engine.mjs",
-    "artifact_05": "app/lib/formulation-expander.mjs",
-    "artifact_06": "app/tests/oa-g02.test.mjs",
-    "artifact_07": "app/lib/clinical-clearance-service.mjs",
-    "artifact_08": "app/tests/oa-g03.test.mjs",
-    "artifact_09": "app/lib/ehr-status-mock.mjs",
-    "artifact_10": "app/tests/oa-g04.test.mjs"
+    "artifact_01": "app/lib/ehr-status-mock.mjs",
+    "artifact_02": "app/tests/oa-g04.test.mjs"
   },
   "required_workflows": [
     428259083
   ],
   "tasks": [
-    {
-      "task_id": "OA-G01",
-      "work_order": "WO-OA-G01",
-      "dependencies": [
-        "OA-A10",
-        "OA-B12"
-      ],
-      "acceptance": [
-        "Reconcile exact formulation/SKU and evidence status; unknown/expired remain blocked; no new clinical approvals or recommendations.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
-      ],
-      "artifacts": [
-        "artifact_01",
-        "artifact_02",
-        "artifact_03"
-      ]
-    },
-    {
-      "task_id": "OA-G02",
-      "work_order": "WO-OA-G02",
-      "dependencies": [
-        "OA-G01",
-        "OA-S03"
-      ],
-      "acceptance": [
-        "Verify deny by default, exact source/constraints, policy version, every pair, unknown evidence and separate glutathione push; synthetic tests only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
-      ],
-      "artifacts": [
-        "artifact_04",
-        "artifact_05",
-        "artifact_06"
-      ]
-    },
-    {
-      "task_id": "OA-G03",
-      "work_order": "WO-OA-G03",
-      "dependencies": [
-        "OA-G02",
-        "OA-E08"
-      ],
-      "acceptance": [
-        "Require clinician authorization plus approved policy before ordering/administration/redemption; MA/owner cannot override; no real patient data.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
-      ],
-      "artifacts": [
-        "artifact_07",
-        "artifact_08"
-      ]
-    },
     {
       "task_id": "OA-G04",
       "work_order": "WO-OA-G04",
@@ -88,12 +27,12 @@
       ],
       "acceptance": [
         "Keep charts, consent, diagnosis and screening in approved EHR; minimal authorized status adapter, mock deny/failure; no live cross-practice access.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_09",
-        "artifact_10"
+        "artifact_01",
+        "artifact_02"
       ]
     }
   ]

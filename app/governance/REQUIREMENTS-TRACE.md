@@ -17,7 +17,7 @@ Status: alignment review, not implementation acceptance. As of 2026-12-03. Revie
 | Human/external approval | OA-J01–J06, HUMAN-GATES.md | Explicit legal/clinical, hosting/identity/DB/BAA, merchant, DNS/notification, live staging and production approvals; never automatically dispatched |
 
 ## Closure rule
-Every nonhuman task requires the registered acceptance evidence, exact artifacts and verified receipt/checkpoint; no blanket completion for a phase. Every finding must be closed with evidence or explicitly remain open under a reviewed disposition. Do not infer clinical/legal approval, live readiness or successful tests from planning text. All 30 waves are pre-authored but only W01 is active. Controller transition dependency is documented separately. Human gates remain excluded from the autonomous queue.
+Every nonhuman task requires the registered acceptance evidence, exact artifacts and verified receipt/checkpoint; no blanket completion for a phase. Every finding must be closed with evidence or explicitly remain open under a reviewed disposition. Do not infer clinical/legal approval, live readiness or successful tests from planning text. All 30 v3 waves are pre-authored but only W01 is active. Actual browser and database foundations are ordered before downstream integration and clearance precedes redemption. No future dependency-review or release-rehearsal file is required; assigned I07/I09 evidence is authoritative. Controller transition dependency is documented separately. Human gates remain excluded from the autonomous queue.
 
 ### Post-baseline and runtime integration coverage
 

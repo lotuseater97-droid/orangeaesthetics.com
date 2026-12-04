@@ -4,31 +4,53 @@
     "project": "Orange Aesthetics",
     "repo": "lotuseater97-droid/orangeaesthetics.com",
     "ref": "orange-completion",
-    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+    "governance": "65ddd40162cde1cb4564b762a70bb076dad211be"
   },
   "governance_path": "AGENTS.md",
   "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
   "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
   "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
-  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "initial_checkpoint_blob": "4d21dfae8d27889d207296865d4acd282f95865a",
   "artifacts": {
-    "artifact_01": "app/governance/audit-evidence/OA-B03.json"
+    "artifact_01": "app/lib/private-http-security.mjs",
+    "artifact_02": "app/tests/oa-b10.test.mjs",
+    "artifact_03": "app/lib/business-audit.mjs",
+    "artifact_04": "app/tests/oa-b11.test.mjs"
   },
   "required_workflows": [
     428259083
   ],
   "tasks": [
     {
-      "task_id": "OA-B03",
-      "work_order": "WO-OA-B03",
-      "dependencies": [],
+      "task_id": "OA-B10",
+      "work_order": "WO-OA-B10",
+      "dependencies": [
+        "OA-B09"
+      ],
       "acceptance": [
-        "Existing Static audit workflow 428259083 runs scripts/test-worker.mjs, which runs every app/tests/*.test.mjs, plus static/asset checks and Wrangler dry run on every push. Verify actual exact-commit run, full suite and negative controls; ensure audit validator is included; add separate CI changes only if a real coverage defect is found. Record actual run evidence, not a claim from workflow text.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Verify protected session lifecycle, CSRF/origin/CORS, limits, no-store, redacted errors and logout; no public private-route data.",
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_01"
+        "artifact_01",
+        "artifact_02"
+      ]
+    },
+    {
+      "task_id": "OA-B11",
+      "work_order": "WO-OA-B11",
+      "dependencies": [
+        "OA-B10"
+      ],
+      "acceptance": [
+        "Append actor/scope/action/event ID audit without PHI/secrets; deny unauthorized reads and alteration; safe log tests.",
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
+      ],
+      "artifacts": [
+        "artifact_03",
+        "artifact_04"
       ]
     }
   ]

@@ -4,13 +4,13 @@
     "project": "Orange Aesthetics",
     "repo": "lotuseater97-droid/orangeaesthetics.com",
     "ref": "orange-completion",
-    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+    "governance": "65ddd40162cde1cb4564b762a70bb076dad211be"
   },
   "governance_path": "AGENTS.md",
   "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
   "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
   "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
-  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "initial_checkpoint_blob": "4d21dfae8d27889d207296865d4acd282f95865a",
   "artifacts": {
     "artifact_01": "app/governance/audit-evidence/OA-R25.json",
     "artifact_02": "app/governance/audit-evidence/OA-R26.json",
@@ -35,8 +35,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_01"
@@ -48,8 +48,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_02"
@@ -61,8 +61,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_03"
@@ -74,8 +74,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_04"
@@ -87,8 +87,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_05"
@@ -100,8 +100,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_06"
@@ -113,8 +113,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_07"
@@ -126,8 +126,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_08"
@@ -139,8 +139,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_09"
@@ -152,8 +152,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_10"
@@ -165,8 +165,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_11"
@@ -178,8 +178,8 @@
       "dependencies": [],
       "acceptance": [
         "Read every line of each listed file at the current exact branch SHA; compare owner requirements, related code/tests, security boundaries and duplicate/legacy paths. Record actual Git blob and SHA-256, total lines, contiguous reviewed ranges with specific notes, findings with severity, path and line references, linked remediation task or explicit unresolved defect. For generated JSON inspect structure and invariants; for tests verify assertions exercise meaningful behavior. No product implementation or fake clean review. Run repository audit scanner and required exact-commit CI; save this audit evidence only.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "This is explicit audit work, not product implementation; evidence must describe actual observed files/lines/tests and unresolved findings. Never fabricate proof or use a generic progress log."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],
       "artifacts": [
         "artifact_12"

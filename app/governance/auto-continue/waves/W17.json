@@ -4,42 +4,34 @@
     "project": "Orange Aesthetics",
     "repo": "lotuseater97-droid/orangeaesthetics.com",
     "ref": "orange-completion",
-    "governance": "497b831821bea4e759d694fd3c8ed91ac15f8ef2"
+    "governance": "65ddd40162cde1cb4564b762a70bb076dad211be"
   },
   "governance_path": "AGENTS.md",
   "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
   "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
   "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
-  "initial_checkpoint_blob": "115c9a7f5165a396e395009ae724d411e54e7829",
+  "initial_checkpoint_blob": "4d21dfae8d27889d207296865d4acd282f95865a",
   "artifacts": {
     "artifact_01": "app/private/owner/team.mjs",
     "artifact_02": "app/lib/staff-roster.mjs",
     "artifact_03": "app/tests/oa-d01.test.mjs",
-    "artifact_04": "app/lib/staff-calendar.mjs",
-    "artifact_05": "app/private/staff/calendar.mjs",
-    "artifact_06": "app/tests/oa-d02.test.mjs",
-    "artifact_07": "app/lib/staff-leave.mjs",
-    "artifact_08": "app/private/staff/availability.mjs",
-    "artifact_09": "app/tests/oa-d03.test.mjs",
-    "artifact_10": "app/lib/staff-clock.mjs",
-    "artifact_11": "app/private/staff/time-clock.mjs",
-    "artifact_12": "app/tests/oa-d04.test.mjs",
-    "artifact_13": "app/lib/staff-clock-corrections.mjs",
-    "artifact_14": "app/private/staff/corrections.mjs",
-    "artifact_15": "app/tests/oa-d05.test.mjs",
-    "artifact_16": "app/lib/staff-timesheets.mjs",
-    "artifact_17": "app/private/owner/timesheets.mjs",
-    "artifact_18": "app/tests/oa-d06.test.mjs",
-    "artifact_19": "app/lib/staff-pay-rates.mjs",
-    "artifact_20": "app/private/owner/pay-rates.mjs",
-    "artifact_21": "app/tests/oa-d07.test.mjs",
-    "artifact_22": "app/lib/ca-wage-policy.mjs",
-    "artifact_23": "app/tests/oa-d08.test.mjs",
-    "artifact_24": "app/lib/ca-break-policy.mjs",
-    "artifact_25": "app/tests/oa-d09.test.mjs",
-    "artifact_26": "app/lib/staff-labor-cost.mjs",
-    "artifact_27": "app/lib/staff-labor-export.mjs",
-    "artifact_28": "app/tests/oa-d10.test.mjs"
+    "artifact_04": "app/private/staff/calendar.mjs",
+    "artifact_05": "app/tests/oa-d02.test.mjs",
+    "artifact_06": "app/private/staff/availability.mjs",
+    "artifact_07": "app/tests/oa-d03.test.mjs",
+    "artifact_08": "app/private/staff/time-clock.mjs",
+    "artifact_09": "app/tests/oa-d04.test.mjs",
+    "artifact_10": "app/private/staff/corrections.mjs",
+    "artifact_11": "app/tests/oa-d05.test.mjs",
+    "artifact_12": "app/private/owner/timesheets.mjs",
+    "artifact_13": "app/tests/oa-d06.test.mjs",
+    "artifact_14": "app/private/owner/pay-rates.mjs",
+    "artifact_15": "app/tests/oa-d07.test.mjs",
+    "artifact_16": "app/lib/ca-wage-policy.mjs",
+    "artifact_17": "app/tests/oa-d08.test.mjs",
+    "artifact_18": "app/lib/ca-break-policy.mjs",
+    "artifact_19": "app/tests/oa-d09.test.mjs",
+    "artifact_20": "app/tests/oa-d10.test.mjs"
   },
   "required_workflows": [
     428259083
@@ -49,12 +41,13 @@
       "task_id": "OA-D01",
       "work_order": "WO-OA-D01",
       "dependencies": [
-        "OA-B12"
+        "OA-B12",
+        "OA-B14"
       ],
       "acceptance": [
         "Persist synthetic employee status, scope, role history and offboarding; owner/manager authorization.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
         "artifact_01",
@@ -66,102 +59,102 @@
       "task_id": "OA-D02",
       "work_order": "WO-OA-D02",
       "dependencies": [
-        "OA-D01"
+        "OA-D01",
+        "OA-B14"
       ],
       "acceptance": [
         "Wire shift add/edit/cancel, overlap, Pacific zone, DST and overnight; persistent reload.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
         "artifact_04",
-        "artifact_05",
-        "artifact_06"
+        "artifact_05"
       ]
     },
     {
       "task_id": "OA-D03",
       "work_order": "WO-OA-D03",
       "dependencies": [
-        "OA-D02"
+        "OA-D02",
+        "OA-B14"
       ],
       "acceptance": [
         "Wire weekly/monthly views, employee self-service availability/leave and approval; coverage and unauthorized edit tests.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_07",
-        "artifact_08",
-        "artifact_09"
+        "artifact_06",
+        "artifact_07"
       ]
     },
     {
       "task_id": "OA-D04",
       "work_order": "WO-OA-D04",
       "dependencies": [
-        "OA-D01"
+        "OA-D01",
+        "OA-B14"
       ],
       "acceptance": [
         "Persist clock in/out and actual meal/rest events; immutable originals; prevent overlap and open/duplicate events.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_10",
-        "artifact_11",
-        "artifact_12"
+        "artifact_08",
+        "artifact_09"
       ]
     },
     {
       "task_id": "OA-D05",
       "work_order": "WO-OA-D05",
       "dependencies": [
-        "OA-D04"
+        "OA-D04",
+        "OA-B14"
       ],
       "acceptance": [
         "Wire missed punch/missing or removed break/corrected timestamp with reason and approval; chronology and audit tests.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_13",
-        "artifact_14",
-        "artifact_15"
+        "artifact_10",
+        "artifact_11"
       ]
     },
     {
       "task_id": "OA-D06",
       "work_order": "WO-OA-D06",
       "dependencies": [
-        "OA-D05"
+        "OA-D05",
+        "OA-B14"
       ],
       "acceptance": [
         "Persist submit/approve/reject/amend/effective version; deny stale approvals, uncovered hours and duplicates.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_16",
-        "artifact_17",
-        "artifact_18"
+        "artifact_12",
+        "artifact_13"
       ]
     },
     {
       "task_id": "OA-D07",
       "work_order": "WO-OA-D07",
       "dependencies": [
-        "OA-D06"
+        "OA-D06",
+        "OA-B14"
       ],
       "acceptance": [
         "Integrate effective-dated fake rates, classification, configured workday/week; unresolved rate/classification blocks estimates.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_19",
-        "artifact_20",
-        "artifact_21"
+        "artifact_14",
+        "artifact_15"
       ]
     },
     {
@@ -172,12 +165,12 @@
       ],
       "acceptance": [
         "Use current official California guidance to draft configurable rules for daily/weekly/seventh-day nonexempt cases, avoid double count and fail closed for exemptions/alternative schedules; review before use.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_22",
-        "artifact_23"
+        "artifact_16",
+        "artifact_17"
       ]
     },
     {
@@ -188,12 +181,12 @@
       ],
       "acceptance": [
         "Flag break timing, exceptions, waivers and premium review; synthetic boundaries; never auto-deduct or assume waiver; professional approval gate.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_24",
-        "artifact_25"
+        "artifact_18",
+        "artifact_19"
       ]
     },
     {
@@ -205,13 +198,11 @@
       ],
       "acceptance": [
         "Separate base/OT/DT/unknown premium cents; reconcile approved hours and corrections; block incomplete output; not payroll filing.",
-        "Persist scoped Build Record before work; run focused meaningful acceptance checks and the exact-commit Static audit CI 428259083; record actual commands/results and independently read back artifacts. Commit the specified artifact(s), receipt and pending checkpoint atomically. No production deployment, payments, patient data or clinical activation. If a required artifact already satisfies acceptance, do not manufacture a change; record evidence and stop for reconciliation.",
-        "Use the pinned exact primary deliverables; reuse current code and add real regression coverage. If the task needs a different path, or the proposed source is already complete, stop for approved scope reconciliation instead of editing a file to satisfy a hash."
+        "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
+        "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
       "artifacts": [
-        "artifact_26",
-        "artifact_27",
-        "artifact_28"
+        "artifact_20"
       ]
     }
   ]

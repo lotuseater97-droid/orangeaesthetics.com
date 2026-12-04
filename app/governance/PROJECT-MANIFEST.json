@@ -8,7 +8,7 @@
   "baseline": "278449515891321a193ecd5d1a309aefb927f84e",
   "governance": {
     "path": "AGENTS.md",
-    "blob": "497b831821bea4e759d694fd3c8ed91ac15f8ef2",
+    "blob": "65ddd40162cde1cb4564b762a70bb076dad211be",
     "adapted_from": {
       "repository": "lotuseater97-droid/Forge",
       "commit": "cd28f4550316d63641bddc3772a53f0fd7876097",
@@ -20,7 +20,7 @@
   "work_order": "WORK-ORDER.md",
   "registry": {
     "path": "app/governance/BUILD-REGISTRY.json",
-    "blob": "367673bc20cc2f5770114e5fe18add8a5dcde17d",
+    "blob": "e7bd33ccc4bdb3cefd6d0f544025807a716aef43",
     "task_count": 163
   },
   "architecture_decisions": "app/governance/ARCHITECTURE-DECISIONS.md",
@@ -28,8 +28,8 @@
   "profile": "app/governance/auto-continue/PROJECT_CONFIG.json",
   "migration": {
     "date": "2026-12-03",
-    "rollback": "6d979cebb3dfe3b468b4f71e85eb391ba3393a42",
-    "status": "expanded audit and execution governance; no native Forge compliance claim"
+    "rollback": "2dde5ceb674f2df33d6ad13c54177de5123758db",
+    "status": "owner-directed pre-start reconciliation v3; dependency/required-file/verification consistency; no native Forge compliance claim"
   },
   "activation": {
     "first_task": "OA-A01",
@@ -48,6 +48,8 @@
     "nonhuman": 157,
     "human": 6,
     "initial": "W01",
-    "host_rotation": "not verified"
+    "host_rotation": "separate controller dependency; not verified",
+    "publisher": "separate authorized controller/publisher; not verified",
+    "prep_snapshot": "2dde5ceb674f2df33d6ad13c54177de5123758db"
   }
 }
