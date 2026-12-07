@@ -1,0 +1,82 @@
+// Review-only, exact checkout browser smoke. No remote services or real submissions.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {resolve,extname,basename,join} from 'node:path';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const modulePath=process.env.OA_PLAYWRIGHT_MODULE;
+if(!modulePath)throw new Error('OA_PLAYWRIGHT_MODULE must point to installed Playwright module');
+const {chromium}=await import(pathToFileURL(modulePath).href);
+const output=resolve(process.env.OA_BROWSER_OUTPUT||'/tmp/oa-browser-review');
+const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html','contact.html','appointment-request.html','aesthetic-pricing.html'];
+const allowed=new Set([...pages,'styles.css','assets/public/oa-home-portrait.webp']);
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp'};
+const server=createServer(async(req,res)=>{
+ try{
+  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return;}
+  const route=new URL(req.url,'http://127.0.0.1').pathname;
+  const path=route==='/'?'index.html':route.slice(1);
+  if(!allowed.has(path)){res.writeHead(404).end();return;}
+  const bytes=await readFile(resolve(root,path));
+  res.writeHead(200,{'content-type':types[extname(path)],'cache-control':'no-store'});
+  res.end(req.method==='HEAD'?undefined:bytes);
+ }catch{res.writeHead(500).end();}
+});
+await mkdir(output,{recursive:true});
+await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
+const origin='http://127.0.0.1:'+server.address().port;
+let browser;
+const results=[];
+try{
+ browser=await chromium.launch({headless:true});
+ const widths=[375,768,1280,640];
+ for(const width of widths){
+  const context=await browser.newContext({viewport:{width,height:width<700?812:900},deviceScaleFactor:1,isMobile:false,hasTouch:width===375});
+  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  const page=await context.newPage();
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  for(const path of pages){
+   const response=await page.goto(origin+'/'+path,{waitUntil:'domcontentloaded'});
+   assert.equal(response.status(),200,path);
+   await page.evaluate(()=>document.fonts.ready);
+   const info=await page.evaluate(()=>{
+    const main=document.querySelector('main');
+    const h1=main?.querySelectorAll('h1').length;
+    const doc=document.documentElement;
+    const photo=main?.querySelector('.oa-hero-photo img');
+    const mainWidth=main?.getBoundingClientRect().width;
+    return {h1,viewport:doc.clientWidth,scrollWidth:doc.scrollWidth,mainWidth,photo:photo?{width:photo.naturalWidth,height:photo.naturalHeight,visible:photo.getBoundingClientRect().width>0,complete:photo.complete}:null};
+   });
+   assert.equal(info.h1,1,path+' H1');
+   assert.ok(info.scrollWidth<=info.viewport+2,path+' at '+width+'px overflows: '+JSON.stringify(info));
+   assert.ok(await page.getByRole('link',{name:'Wellness',exact:true}).isVisible(),path+' wellness navigation');
+   if(path==='index.html'){
+    const photo=page.locator('.oa-hero-photo img');
+    await photo.evaluate(image=>image.decode());
+    assert.equal(await photo.evaluate(image=>image.naturalWidth),1200);
+    assert.equal(await photo.evaluate(image=>image.naturalHeight),800);
+    assert.equal(await page.locator('main > section').count(),4);
+    for(const name of ['Explore aesthetics','Explore IV therapy'])assert.ok(await page.locator('main .oa-home-hero').getByRole('link',{name,exact:true}).isVisible());
+    const summary=page.locator('header .nav-group').first().locator('summary');
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await summary.locator('..').evaluate(el=>el.open),true);
+    assert.ok(await page.getByRole('link',{name:'Botox, Dysport & Xeomin',exact:true}).isVisible());
+    await page.keyboard.press('Enter');
+    assert.equal(await summary.locator('..').evaluate(el=>el.open),false);
+    await page.locator('h1').click();
+   }
+   if(['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','memberships.html'].includes(path))await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
+   assert.deepEqual(errors,[],path+' browser errors');
+   results.push({page:path,width,h1:info.h1,scrollWidth:info.scrollWidth,viewport:info.viewport,result:'PASS'});
+  }
+  await context.close();
+ }
+ await writeFile(join(output,'browser-results.json'),JSON.stringify({checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External requests are blocked; local assets and fallback font layout only. Screenshots require visual review.',results},null,2));
+ console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; selected WebP decoded successfully; keyboard navigation checked; no external services.');
+}finally{
+ if(browser)await browser.close();
+ await new Promise(ok=>server.close(ok));
+}

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import worker from '../../worker.mjs';
 const read=(path)=>readFileSync(new URL('../../'+path,import.meta.url),'utf8');
 const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','about.html','aesthetic-pricing.html','appointment-request.html','checkout.html','contact.html','iv-combinations.html','memberships.html','pricing.html','shop.html','weight-loss.html'];
@@ -31,4 +32,17 @@ test('treatment pages have unique H1, mechanism, expectation, maintenance and ri
 });
 test('membership plans preserve approved benefits, discounts and inquiry-only terms',()=>{
  const html=main(read('memberships.html'));for(const value of ['$99','$199','$399','15% off','20% off','25% off','One Mini PlenishIV','One qualifying','Two qualifying','No online charge','subject to legal approval','not activated','NAD+ is separate'])assert.ok(html.includes(value),value);
+});
+
+test('selected original homepage photograph is local, exact, optimized and appropriately labeled',()=>{
+ const page=main(read('index.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-home-portrait.webp',import.meta.url));
+ assert.equal(createHash('sha256').update(image).digest('hex'),'9992c10ed890d49fa3bad1f6d4c1c8a9cbcbae80350755d1686d7aa377d8b9a3');
+ assert.equal(image.length,66808);
+ assert.equal(image.toString('ascii',0,4),'RIFF');
+ assert.equal(image.toString('ascii',8,12),'WEBP');
+ assert.match(page,/<img src="\/assets\/public\/oa-home-portrait\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(page,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.equal((page.match(/<img\b/g)||[]).length,1);
+ assert.doesNotMatch(page,/images\.unsplash\.com|oa-hero-accent/);
 });

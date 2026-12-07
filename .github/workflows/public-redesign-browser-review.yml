@@ -1,0 +1,32 @@
+name: Public redesign browser review
+on:
+  push:
+    branches: [public-redesign-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/public-redesign-candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/oa-browser" --no-audit --no-fund --ignore-scripts playwright@1.58.2
+          node "$RUNNER_TEMP/oa-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Check actual candidate page layouts and selected asset
+        run: |
+          OA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/oa-browser/node_modules/playwright/index.mjs" OA_BROWSER_OUTPUT="$RUNNER_TEMP/oa-browser-review" node scripts/check-public-redesign-browser.mjs
+      - name: Save responsive review screenshots and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-redesign-browser-review
+          path: ${{ runner.temp }}/oa-browser-review/
+          if-no-files-found: warn
+          retention-days: 7
