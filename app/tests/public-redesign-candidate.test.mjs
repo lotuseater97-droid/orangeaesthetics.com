@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import worker from '../../worker.mjs';
+const read=(path)=>readFileSync(new URL('../../'+path,import.meta.url),'utf8');
+const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','about.html','aesthetic-pricing.html','appointment-request.html','checkout.html','contact.html','iv-combinations.html','memberships.html','pricing.html','shop.html','weight-loss.html'];
+const main=(html)=>html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1]||'';
+test('every marketing page has direct Wellness navigation, three-brand injectables, and no provider link',()=>{
+ for(const page of pages){const html=read(page),nav=html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/i)?.[0]||'';assert.match(nav,/<\/details><a href="\/wellness\.html"(?: aria-current="page")?>Wellness<\/a>/,page);assert.match(nav,/Botox, Dysport &amp; Xeomin/,page);assert.doesNotMatch(html,/href="\/provider\.html"/,page);assert.match(nav,/\/skin-tightening\.html/,page);}
+});
+test('home contains exactly four main sections, two core service paths, pricing and appointment; no partner promotion',()=>{
+ const html=main(read('index.html'));assert.equal((html.match(/<section\b/g)||[]).length,4);assert.equal((html.match(/<h1\b/g)||[]).length,1);for(const value of ['Where beauty','Medical Aesthetics','IV Therapy','$11','$99','Request appointment'])assert.ok(html.includes(value),value);
+ assert.doesNotMatch(html,/Flourish Longer|Pacific Urgent Care|wellness\.html/);
+});
+test('Wellness is unique and self-canonical with independent partner pathways, no duplicate IV price menu',()=>{
+ const html=read('wellness.html'),body=main(html);assert.match(html,/rel="canonical" href="https:\/\/orangeaesthetics\.com\/wellness\.html"/);for(const value of ['Orange Aesthetics','Pacific Urgent Care','Flourish Longer with Kaja','https://pacific-uc.com/','https://flourishlonger.com/','independent unpaid referral partner','No shared booking'])assert.ok(body.includes(value),value);
+ assert.doesNotMatch(body,/\$50|\$99|\$149|500 mL/);
+ const xml=read('sitemap.xml');assert.equal((xml.match(/\/wellness\.html<\/loc>/g)||[]).length,1);assert.doesNotMatch(xml,/provider\.html/);
+});
+test('retired provider route is a fixed local 308 without asset access; method guards preserved',async()=>{
+ let assetCalls=0;const env={ASSETS:{fetch:async()=>{assetCalls++;return new Response('asset');}}};
+ for(const path of ['/provider.html','/provider','/provider/','/provider.html?next=https://example.invalid/']){for(const method of ['GET','HEAD']){const r=await worker.fetch(new Request('https://orangeaesthetics.com'+path,{method}),env);assert.equal(r.status,308);assert.equal(r.headers.get('location'),'/contact.html');assert.equal(r.headers.get('x-content-type-options'),'nosniff');assert.equal(r.headers.get('x-frame-options'),'DENY');assert.equal(await r.text(),'');}}
+ assert.equal(assetCalls,0);assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/provider.html',{method:'POST'}),env)).status,405);
+ assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/app/provider.html'),env)).status,404);
+ const stub=read('provider.html');assert.match(stub,/noindex,follow/);assert.match(stub,/href="\/contact\.html"/);assert.doesNotMatch(stub,/Meet Shaun|Our Provider|Biography/i);
+});
+test('treatment pages have unique H1, mechanism, expectation, maintenance and risk copy; no false shared pricing',()=>{
+ for(const page of ['botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html']){const body=main(read(page));assert.equal((body.match(/<h1\b/g)||[]).length,1,page);assert.match(body,/How do(?:es)? (?:they|it) work/i,page);assert.match(body,/visit|expect/i,page);assert.match(body,/maintenance|frequency/i,page);assert.match(body,/risk|safety/i,page);assert.match(body,/appointment-request\.html/,page);}
+ const botox=main(read('botox.html'));for(const value of ['Dysport','Xeomin','not interchangeable','three months','difficulty breathing','Botox $11 per unit'])assert.ok(botox.includes(value),value);
+ const prices=main(read('aesthetic-pricing.html'));assert.match(prices,/<strong>Botox<\/strong><span><b>\$11 per unit<\/b>/);assert.match(prices,/<strong>Dysport<\/strong><span>Ask for current pricing/);assert.match(prices,/<strong>Xeomin<\/strong><span>Ask for current pricing/);
+});
+test('membership plans preserve approved benefits, discounts and inquiry-only terms',()=>{
+ const html=main(read('memberships.html'));for(const value of ['$99','$199','$399','15% off','20% off','25% off','One Mini PlenishIV','One qualifying','Two qualifying','No online charge','subject to legal approval','not activated','NAD+ is separate'])assert.ok(html.includes(value),value);
+});
