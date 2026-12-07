@@ -1,5 +1,10 @@
 # Requirements trace and completion index
 
+## Public redesign decision trace — 2026-12-07
+
+The owner-approved redesign in [MASTER-PLAN.md](../../MASTER-PLAN.md#owner-approved-public-website-redesign--2026-12-07) and [WORK-ORDER.md](../../WORK-ORDER.md#owner-approved-public-redesign-amendment--2026-12-07) expands the public marketing acceptance criteria: preserve brand; four-section homepage; unique service-relevant licensed/original imagery; educational treatment pages with product-specific evidence, expectations and intervals; combined Botox/Dysport/Xeomin offering; retire provider biography route with contact redirect and preserve required professional disclosures and private provider functions. OA-A01–A17 and relevant safety/semantic/integration tasks remain the trace. Registry/profile reconciliation and implementation evidence are pending; this trace does not activate or complete a task. Production and clinical/legal gates remain unchanged.
+
+
 Status: alignment review, not implementation acceptance. As of 2026-12-03. Reviewed development head: `0f65e41f566f70f3fe2df997dc24e25565857569`. Authoritative requirements remain MASTER-PLAN.md and the detailed approved specifications; execution authority remains AGENTS.md, BUILD-REGISTRY.json, WORK-ORDER.md and the active pinned profile. This index adds no product scope or authorization. Original file-to-review assignment: AUDIT-BASELINE.json. Observations and open defects: AUDIT-FINDINGS.md.
 
 | Requirement domain | Authorized execution and review | Evidence needed before software completion |
