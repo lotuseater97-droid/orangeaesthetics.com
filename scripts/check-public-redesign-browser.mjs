@@ -10,7 +10,7 @@ if(!modulePath)throw new Error('OA_PLAYWRIGHT_MODULE must point to installed Pla
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=resolve(process.env.OA_BROWSER_OUTPUT||'/tmp/oa-browser-review');
 const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html','contact.html','appointment-request.html','aesthetic-pricing.html'];
-const allowed=new Set([...pages,'styles.css','assets/public/oa-home-portrait.webp']);
+const allowed=new Set([...pages,'styles.css','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp']);
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{
  try{
@@ -51,12 +51,15 @@ try{
    });
    assert.equal(info.h1,1,path+' H1');
    assert.ok(info.scrollWidth<=info.viewport+2,path+' at '+width+'px overflows: '+JSON.stringify(info));
-   assert.ok(await page.getByRole('link',{name:'Wellness',exact:true}).isVisible(),path+' wellness navigation');
-   if(path==='index.html'){
+   assert.ok(await page.locator('header').getByRole('link',{name:'Wellness',exact:true}).isVisible(),path+' wellness navigation');
+   if(['index.html','aesthetics.html'].includes(path)){
     const photo=page.locator('.oa-hero-photo img');
     await photo.evaluate(image=>image.decode());
     assert.equal(await photo.evaluate(image=>image.naturalWidth),1200);
     assert.equal(await photo.evaluate(image=>image.naturalHeight),800);
+    assert.ok(await photo.isVisible(),path+' visible image');
+   }
+   if(path==='index.html'){
     assert.equal(await page.locator('main > section').count(),4);
     for(const name of ['Explore aesthetics','Explore IV therapy'])assert.ok(await page.locator('main .oa-home-hero').getByRole('link',{name,exact:true}).isVisible());
     const summary=page.locator('header .nav-group').first().locator('summary');
@@ -66,7 +69,7 @@ try{
     assert.ok(await page.getByRole('link',{name:'Botox, Dysport & Xeomin',exact:true}).isVisible());
     await page.keyboard.press('Enter');
     assert.equal(await summary.locator('..').evaluate(el=>el.open),false);
-    await page.locator('h1').click();
+    await summary.blur();
    }
    if(['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','memberships.html'].includes(path))await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
    assert.deepEqual(errors,[],path+' browser errors');

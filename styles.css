@@ -104,3 +104,10 @@ header{overflow:visible}header .primary-nav{display:flex;align-items:center;just
 .oa-home-v2 .oa-home-hero .oa-actions .btn{padding-inline:clamp(15px,1.6vw,24px)}
 .oa-home-v2 .oa-home-hero .oa-actions .btn:focus-visible{outline:3px solid var(--sea);outline-offset:4px}
 @media(max-width:760px){.oa-home-v2 .oa-home-hero-grid{grid-template-columns:minmax(0,1fr);gap:22px}.oa-home-v2 .oa-home-hero h1{font-size:clamp(38px,8.9vw,54px)}.oa-hero-photo img{aspect-ratio:3/2}}
+
+/* Editorial consultation image belongs to the aesthetics landing only. */
+.oa-public-v2 .oa-service-hero-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:center;gap:clamp(24px,4vw,56px)}
+.oa-public-v2 .oa-service-hero-grid h1{font-size:clamp(40px,4.35vw,68px);color:var(--ink)}
+.oa-public-v2 .oa-service-hero-grid h1 em{color:var(--sea)}
+.oa-public-v2 .oa-service-hero-grid .oa-hero-photo{max-width:100%}
+@media(max-width:760px){.oa-public-v2 .oa-service-hero-grid{grid-template-columns:minmax(0,1fr);gap:22px}.oa-public-v2 .oa-service-hero-grid h1{font-size:clamp(36px,8.6vw,52px)}}

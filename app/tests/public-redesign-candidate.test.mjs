@@ -46,3 +46,13 @@ test('selected original homepage photograph is local, exact, optimized and appro
  assert.equal((page.match(/<img\b/g)||[]).length,1);
  assert.doesNotMatch(page,/images\.unsplash\.com|oa-hero-accent/);
 });
+
+test('aesthetics landing uses its own verified local consultation image, not the homepage portrait',()=>{
+ const body=main(read('aesthetics.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-aesthetics-consultation.webp',import.meta.url));
+ assert.equal(createHash('sha256').update(image).digest('hex'),'aba092b3f6949a396707f59eae6634815fa99ae2484fae9b286432b4b78793a7');
+ assert.equal(image.length,84370);
+ assert.match(body,/<img src="\/assets\/public\/oa-aesthetics-consultation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.doesNotMatch(body,/oa-home-portrait\.webp|images\.unsplash\.com/);
+});
