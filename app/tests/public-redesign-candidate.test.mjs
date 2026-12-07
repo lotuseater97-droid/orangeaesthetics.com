@@ -70,3 +70,18 @@ test('IV therapy uses its own optimized local illustrative image and retains cli
  assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|images\.unsplash\.com/);
  for(const value of ['NAD+','Same-bag and same-line','glutathione','clinical compatibility review','infection','clinician'])assert.ok(body.includes(value),value);
 });
+
+
+test('combined wrinkle-relaxer page uses a distinct verified consultation photo and preserves clinical copy',()=>{
+ const body=main(read('botox.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-wrinkle-relaxer-consultation.webp',import.meta.url));
+ assert.equal(image.length,64886);
+ assert.equal(createHash('sha256').update(image).digest('hex'),'ebc3711e06ed2beca7e2c5b0214a81513f8924ddf3c04c7ecb0f9bad3b8d90c4');
+ assert.equal(image.toString('ascii',0,4),'RIFF');
+ assert.equal(image.toString('ascii',8,12),'WEBP');
+ assert.match(body,/<img src="\/assets\/public\/oa-wrinkle-relaxer-consultation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.equal((body.match(/<img\b/g)||[]).length,1);
+ assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|images\.unsplash\.com/);
+ for(const value of ['Botox','Dysport','Xeomin','not interchangeable','three months','difficulty breathing','Botox $11 per unit'])assert.ok(body.includes(value),value);
+});
