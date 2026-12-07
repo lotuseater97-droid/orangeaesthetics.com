@@ -56,3 +56,17 @@ test('aesthetics landing uses its own verified local consultation image, not the
  assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
  assert.doesNotMatch(body,/oa-home-portrait\.webp|images\.unsplash\.com/);
 });
+
+test('IV therapy uses its own optimized local illustrative image and retains clinical safety',()=>{
+ const body=main(read('iv-therapy.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-iv-infusion.webp',import.meta.url));
+ assert.equal(createHash('sha256').update(image).digest('hex'),'445771dab8b6f8621410f5644bd8405b1660fc366ab7c680a89782e3ce34754f');
+ assert.equal(image.length,69342);
+ assert.equal(image.toString('ascii',0,4),'RIFF');
+ assert.equal(image.toString('ascii',8,12),'WEBP');
+ assert.match(body,/<img src="\/assets\/public\/oa-iv-infusion\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.equal((body.match(/<img\b/g)||[]).length,1);
+ assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|images\.unsplash\.com/);
+ for(const value of ['NAD+','Same-bag and same-line','glutathione','clinical compatibility review','infection','clinician'])assert.ok(body.includes(value),value);
+});
