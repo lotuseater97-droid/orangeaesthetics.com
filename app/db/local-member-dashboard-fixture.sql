@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_checkouts (
  plan_code text NOT NULL CHECK(plan_code IN ('wellness','performance','elite')),
  amount_cents integer NOT NULL CHECK(amount_cents>0),
  credit_quantity integer NOT NULL CHECK(credit_quantity BETWEEN 1 AND 100),
- state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','paid')),
+ state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','paid','refunded')),
  created_at timestamptz NOT NULL,
  expires_at timestamptz NOT NULL CHECK(expires_at>created_at),
  subscription_id uuid,
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_checkouts (
  FOREIGN KEY(member_id,subscription_id) REFERENCES oa_private.fixture_member_subscriptions(member_id,id),
  FOREIGN KEY(member_id,grant_id) REFERENCES oa_private.fixture_member_grants(member_id,id),
  CHECK((state='pending' AND subscription_id IS NULL AND grant_id IS NULL AND period_start IS NULL AND period_end IS NULL)
- OR (state='paid' AND subscription_id IS NOT NULL AND grant_id IS NOT NULL AND period_start IS NOT NULL AND period_end IS NOT NULL AND period_end>period_start))
+ OR (state IN ('paid','refunded') AND subscription_id IS NOT NULL AND grant_id IS NOT NULL AND period_start IS NOT NULL AND period_end IS NOT NULL AND period_end>period_start))
 );
 CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_payment_events (
  event_id text PRIMARY KEY CHECK(event_id ~ '^evt_fixture_[a-f0-9]{32}$'),
@@ -74,3 +74,37 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_payment_events (
 ALTER TABLE oa_private.fixture_membership_checkouts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_membership_payment_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_membership_checkouts,oa_private.fixture_membership_payment_events FROM PUBLIC,anon,authenticated;
+
+-- Independent test clinical proof and append-only accounting evidence. No live treatment authority.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_credit_authorizations (
+ id uuid PRIMARY KEY,
+ member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
+ service_code text NOT NULL CHECK(service_code='iv_mini_plenish'),
+ clinician_id uuid NOT NULL,
+ created_at timestamptz NOT NULL,
+ expires_at timestamptz NOT NULL CHECK(expires_at>created_at)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_credit_actions (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ authorization_id uuid NOT NULL REFERENCES oa_private.fixture_credit_authorizations(id),
+ redemption_id uuid NOT NULL REFERENCES oa_private.fixture_member_redemptions(id),
+ kind text NOT NULL CHECK(kind IN ('redeem','reverse')),
+ actor_id uuid NOT NULL,
+ reason text NOT NULL CHECK(reason IN ('test_approved','duplicate_entry','test_correction')),
+ occurred_at timestamptz NOT NULL,
+ UNIQUE(authorization_id,kind),
+ UNIQUE(redemption_id,kind),
+ CHECK((kind='redeem' AND reason='test_approved') OR (kind='reverse' AND reason IN ('duplicate_entry','test_correction')))
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_refunds (
+ checkout_id uuid PRIMARY KEY REFERENCES oa_private.fixture_membership_checkouts(id),
+ event_id text NOT NULL UNIQUE REFERENCES oa_private.fixture_membership_payment_events(event_id),
+ refund_ref text NOT NULL UNIQUE CHECK(refund_ref ~ '^re_fixture_[a-f0-9]{32}$'),
+ amount_cents integer NOT NULL CHECK(amount_cents>0),
+ consumed_credits integer NOT NULL CHECK(consumed_credits>=0),
+ refunded_at timestamptz NOT NULL
+);
+ALTER TABLE oa_private.fixture_credit_authorizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_credit_actions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_membership_refunds ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_credit_authorizations,oa_private.fixture_credit_actions,oa_private.fixture_membership_refunds FROM PUBLIC,anon,authenticated;
