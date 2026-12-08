@@ -211,7 +211,23 @@ test('shop retains a nontransactional catalog without unverified stock-photo bra
  assert.doesNotMatch(body,/images\.unsplash\.com/);
  assert.match(body,/For planning only\. No reservation, order, or payment is made/);
  assert.match(body,/No online product orders or payments are accepted through this page yet/);
- assert.equal((body.match(/class="catalog-add"/g)||[]).length,14);
+ assert.equal((body.match(/class="catalog-add"/g)||[]).length,13);
+ assert.match(body,/Variable price; confirm the exact product/);
+ assert.match(body,/href="\/checkout\.html#retail-checkout">Review checkout/);
+ assert.match(body,/id="shopping-cart"/);
+ const checkout=main(read('checkout.html'));
+ assert.match(checkout,/id="retail-checkout"/);
+ assert.match(checkout,/disabled>Secure payment not available/);
+ assert.doesNotMatch(checkout,/<input[^>]*(?:credit|card|password)/i);
+ const ids=[...body.matchAll(/data-sku="([a-z0-9_]+)"/g)].map(m=>m[1]);
+ assert.equal(new Set(ids).size,13);
+ assert.ok(!ids.some(id=>id.includes('aftercare')));
+ const code=read('shop.js');
+ assert.doesNotMatch(code,/\b(?:fetch|XMLHttpRequest|sendBeacon|localStorage|innerHTML)\b/);
+ assert.match(code,/sessionStorage\.setItem\(storageKey,JSON\.stringify\(\[\.\.\.bag\]\)\)/);
+ const catalog=JSON.parse(code.match(/const rows=(\[.*\]);/)[1]);
+ assert.deepEqual(catalog.map(row=>row[0]),ids);
+ for(const item of JSON.parse(read('app/catalog.json')).retail)assert.equal(catalog.find(r=>r[0]===item.code)[3],item.reference_price_cents);
  assert.match(read('shop.html'),/<script src="\/shop\.js" defer>/);
 });
 

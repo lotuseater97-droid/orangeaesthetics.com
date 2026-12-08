@@ -187,3 +187,22 @@ header .oa-site-search{position:relative;min-width:0;color:var(--sea)}
 /* Visible membership entry points; live sign-in remains gated. */
 .oa-member-entry{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px}.oa-member-entry .text-link{padding:10px 0;min-height:44px;display:inline-flex;align-items:center}
 #membership-plans,#member-login-info{scroll-margin-top:160px}
+
+/* Retail reference cart: accessible local-only review, separate from medical services. */
+#shopping-cart,#retail-checkout,#products{scroll-margin-top:165px}
+.oa-cart-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:15px 0}
+.oa-cart-actions .btn{margin:0;min-height:44px;box-sizing:border-box}
+.oa-cart-actions .text-link{padding:10px 0}
+.oa-cart .oa-cart-list{list-style:none;margin:12px 0;padding:0}
+.oa-cart .oa-cart-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.2fr) auto;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid #cbd9d1;margin:0}
+.oa-cart-row>div:first-child span{display:block}
+.oa-cart-quantity{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.oa-cart-control{min-width:44px;min-height:44px;padding:6px 10px;font:600 13px 'DM Sans',Arial,sans-serif;background:#fffdf9;color:#304749;border:1px solid #a9c3bb;border-radius:3px;cursor:pointer}
+.oa-cart-control:disabled{opacity:.45;cursor:not-allowed}
+.oa-cart-control:focus-visible{outline:2px solid #435d60;outline-offset:3px}
+.oa-cart-qty{min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
+.oa-cart-line-total{text-align:right;white-space:nowrap}
+.oa-cart-summary{border-top:1px solid #cbd9d1;margin-top:20px;padding-top:18px}
+.oa-cart-summary dl>div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #d4dfd6;padding:9px 0;font-size:14px}
+.oa-cart-summary dd{text-align:right;margin:0}
+@media(max-width:640px){.oa-cart{padding:18px}.oa-cart .oa-cart-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.oa-cart-row .oa-cart-quantity{grid-column:1/-1;grid-row:2}.oa-cart-line-total{grid-column:2;grid-row:1}.oa-cart-actions{gap:8px}}

@@ -233,17 +233,35 @@ try{
    if(path==='shop.html'){
     const add=page.locator('#products .catalog-add').first();
     const copy=page.locator('#bag-copy'),clear=page.locator('#bag-clear');
-    assert.ok(await copy.isDisabled());
-    assert.ok(await clear.isDisabled());
-    await add.click();
+    assert.ok(await copy.isDisabled());assert.ok(await clear.isDisabled());
+    await add.click();await add.click();
+    assert.equal(await page.locator('#bag-items .oa-cart-row').count(),1);
     assert.match(await page.locator('#bag-items').innerText(),/Bio Serum Firm/);
-    assert.match(await page.locator('#bag-total').innerText(),/290\.00/);
-    assert.ok(await copy.isEnabled());
-    assert.ok(await clear.isEnabled());
-    await clear.click();
-    assert.ok(await copy.isDisabled());
-    assert.ok(await clear.isDisabled());
+    assert.match(await page.locator('#bag-total').innerText(),/580\.00/);
+    await page.locator('#products .catalog-add').nth(1).click();
+    assert.match(await page.locator('#bag-total').innerText(),/768\.00/);
+    await page.locator('#bag-items [data-cart-action="minus"]').first().click();
+    assert.match(await page.locator('#bag-total').innerText(),/478\.00/);
+    assert.ok(await copy.isEnabled());assert.ok(await clear.isEnabled());
+    const serialized=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('oa-retail-reference-cart-v1')));
+    assert.deepEqual(serialized,[['neocutis_bio_serum_firm_30ml',1],['neocutis_bio_cream_firm_50ml',1]]);
+    await page.locator('#bag-review').click();await page.waitForURL('**/checkout.html#retail-checkout');
+    assert.match(await page.locator('#bag-total').innerText(),/478\.00/);
+    assert.ok(await page.getByRole('button',{name:'Secure payment not available'}).isDisabled());
+    assert.equal(await page.locator('#retail-checkout input').count(),0);
+    await page.locator('#bag-items [data-cart-action="remove"]').first().click();
+    assert.match(await page.locator('#bag-total').innerText(),/188\.00/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'checkout cart overflow');
+    await page.getByRole('link',{name:'Continue shopping',exact:true}).click();await page.waitForURL('**/shop.html#products');
+    assert.match(await page.locator('#bag-total').innerText(),/188\.00/);
+    await page.locator('#bag-clear').click();
+    assert.ok(await page.locator('#bag-copy').isDisabled());assert.ok(await page.locator('#bag-clear').isDisabled());
     assert.match(await page.locator('#bag-items').innerText(),/Choose products/);
+    // Reject forged price/quantity or unknown SKU instead of treating browser data as authority.
+    await page.evaluate(()=>sessionStorage.setItem('oa-retail-reference-cart-v1',JSON.stringify([['neocutis_bio_serum_firm_30ml',1,1]])));
+    await page.reload();assert.equal(await page.locator('#bag-items .oa-cart-row').count(),0);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('oa-retail-reference-cart-v1')),null);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'shop cart overflow');
    }
    if(path==='iv-combinations.html'){
     assert.equal(await page.locator('#compat-rows tr').count(),15);
@@ -272,7 +290,7 @@ try{
  }
  assert.deepEqual(editorialImageRequests,[],'Unexpected external image requests');
  const offlineEvidence=offline?await offline.verifyAndFinish(browser):null;
- await writeFile(join(output,'browser-results.json'),JSON.stringify({offlineReview:offlineEvidence,editorialImageRequests:editorialImageRequests.length,navigationChecks,contrastChecks,checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External and non-read requests are blocked; local assets and fallback font layout only. All 20 pages captured at four widths. Local-only skincare planning bag, IV review safeguard, and empty membership preselection exercised. Screenshots require visual review.',results},null,2));
+ await writeFile(join(output,'browser-results.json'),JSON.stringify({offlineReview:offlineEvidence,editorialImageRequests:editorialImageRequests.length,navigationChecks,contrastChecks,checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External and non-read requests are blocked; local assets and fallback font layout only. All 20 pages captured at four widths. Local-only reference retail cart and checkout review, IV review safeguard, and empty membership preselection exercised. Screenshots require visual review.',results},null,2));
  console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; twelve distinct local WebP assets, RF treatment and equipment details and homepage service previews decoded successfully; injectable card layout and visible safety disclosure verified; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
 }finally{
  if(browser)await browser.close();
