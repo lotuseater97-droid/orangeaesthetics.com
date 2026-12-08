@@ -40,7 +40,12 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/member/check-in/issue',access:'own registered demo member; opaque short-lived code'},
  {method:'POST',path:'/api/staff/check-in/scan',access:'MFA fixture staff; scan only'},
  {method:'GET',path:'/api/staff/check-in/history',access:'MFA fixture staff; own scan history and station arrival queue'},
- {method:'POST',path:'/api/demo-station/check-in',access:'expiring arrival-only station credential; native local client'}
+ {method:'POST',path:'/api/demo-station/check-in',access:'expiring arrival-only station credential; native local client'},
+ {method:'GET',path:'/api/member/appointment-options',access:'own demo account, request-only options'},
+ {method:'POST',path:'/api/member/appointment-request',access:'own demo account; administrative request'},
+ {method:'POST',path:'/api/member/appointment-cancel',access:'own demo appointment; cancel only'},
+ {method:'GET',path:'/api/staff/schedule',access:'MFA owner/manager; local scheduling'},
+ {method:'POST',path:'/api/staff/schedule/change',access:'MFA owner/manager; local reservation lifecycle'}
 ]);
 export const backendRoutes=({memberRegistration=false}={})=>structuredClone(memberRegistration?[...routeDefs,...registrationRoutes]:routeDefs);
 function uniqueHeaders(req){
@@ -170,7 +175,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     return json(200,{arrival:await memberAuth.checkin.scanStation(match[1],payload)});
    }
    const token=getToken(req),actor=await identity(token);
-   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role)});}
+   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role)});}
    if(path==='/api/owner/guest-retail'||path==='/api/owner/guest-retail/suppress'){
     queryParams(url,[]);await owner(token);
     if(path==='/api/owner/guest-retail')return json(200,await memberAuth.guestRetail.list(actor));
@@ -200,6 +205,29 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     const payload=await readJson(req);
     if(!exact(payload,['operation','items','expected_revision']))fail('VALIDATION','Invalid cart fields');
     return json(200,{cart:await memberAuth.cart.change(actor,payload)});
+   }
+   if(path==='/api/member/appointment-options'){
+    if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
+    if(url.search===''){return json(200,{options:memberAuth.appointments.options()});}
+    queryParams(url,['date','service_code']);return json(200,{options:await memberAuth.appointments.available(actor,{date:url.searchParams.get('date'),service_code:url.searchParams.get('service_code')})});
+   }
+   if(path==='/api/member/appointment-request'||path==='/api/member/appointment-cancel'||path==='/api/staff/schedule/change'){
+    queryParams(url,[]);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);
+    if(path==='/api/member/appointment-request'){
+     if(!exact(payload,['service_code','requested_at','request_id']))fail('VALIDATION','Invalid appointment fields');
+     return json(200,{appointment:await memberAuth.appointments.request(actor,payload)});
+    }
+    if(path==='/api/member/appointment-cancel'){
+     if(!exact(payload,['appointment_id','from_status']))fail('VALIDATION','Invalid cancellation fields');
+     return json(200,{appointment:await memberAuth.appointments.change(actor,{...payload,to_status:'cancelled'},true)});
+    }
+    if(!exact(payload,['appointment_id','from_status','to_status','resource']))fail('VALIDATION','Invalid schedule fields');
+    return json(200,{appointment:await memberAuth.appointments.change(actor,payload)});
+   }
+   if(path==='/api/staff/schedule'){
+    queryParams(url,['date']);const date=url.searchParams.get('date')??memberAuth.appointments.options().today;
+    return json(200,{schedule:await memberAuth.appointments.list(actor,{date})});
    }
    if(path==='/api/member/dashboard'){
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');

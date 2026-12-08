@@ -4,17 +4,17 @@ import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
 let cartMode='edit';
-let guestRetailEnabled=false,staffCheckinEnabled=false,checkinScanner=null;
+let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,scheduleDate='',checkinScanner=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
 window.addEventListener('pagehide',()=>stopCheckinCamera());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)checkinScanner?.stop('Camera stopped. Start again when ready.');});
-const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers']:[]),...(staffCheckinEnabled?['staffCheckin']:[])];};
+const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['schedule']:[])];};
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
 const human=value=>String(value??'—').replaceAll('_',' ');
@@ -32,7 +32,7 @@ function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.
 function signout(message='Signed out.'){
  stopCheckinCamera();
  if(registeredMember){planIntent=null;cartMode='edit';}
- guestRetailEnabled=false;staffCheckinEnabled=false;epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
+ guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 const errorText=e=>e.status===401?'Session expired or invalid. Sign in again.':e.status===403?'This action is not permitted.':e.status===409?'Record changed or request conflicts. Refresh and review.':e.status===400?'Invalid input. Review the fields.':e.status===404?'Record is unavailable.':e.status===429?'Too many demo attempts. Try again shortly.':'The local service could not confirm the request.';
 function panel(title){const p=el('section','','panel');p.append(el('h2',title));content.append(p);return p;}
@@ -54,7 +54,70 @@ function collection(name,data){const p=panel(labels[name]),r=data.records;
  if(name==='expenses')table(p,['Date','Category','Amount','Status','Review'],r.map(x=>[textDate(x.incurred_on),human(x.category),money(x.amount_cents),chip(x.status),expenseControls(x)]));
  p.append(el('p','Showing up to 50 records; not a complete register.','fine'));
 }
-function renderMemberDashboard(name,d){
+const clinicDate=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
+async function appointmentWrite(path,body,name,success){
+ if(busy)return;const stamp=++epoch;lock(true);setStatus('Saving demo appointment…');
+ let message='';
+ try{await api(path,{method:'POST',body});message=success;}
+ catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}message=e.status===409?'Slot or appointment changed. Review updated availability.':errorText(e)+' Review appointment history before retrying.';}
+ finally{if(stamp===epoch)lock(false);}
+ if(stamp===epoch)await show(name,message);
+}
+function appointmentField(form,tag,id,label){
+ const l=el('label',label),control=el(tag);l.htmlFor=id;control.id=id;control.required=true;form.append(l,control);return control;
+}
+function renderAppointmentRequest(options){
+ const p=panel('Request an appointment');
+ p.append(el('p','Sample availability only, in clinic Pacific time. No real booking, payment, treatment approval or message is sent. Requests need staff review.','fine'));
+ const form=el('form','','appointment-form');
+ const service=appointmentField(form,'select','appointment-service','Visit type');
+ for(const item of options.services){const option=el('option',item.label+' · '+item.duration_minutes+' min');option.value=item.code;service.append(option);}
+ const date=appointmentField(form,'input','appointment-date','Preferred date');date.type='date';date.min=options.today;date.max=options.last_date;date.value=options.today;
+ const lookup=action('Find appointment times',async()=>{
+  if(busy||!date.reportValidity())return;
+  const stamp=++epoch;lock(true);slots.replaceChildren();setStatus('Checking sample availability…');
+  try{
+   const {options:found}=await api('/api/member/appointment-options?'+new URLSearchParams({date:date.value,service_code:service.value}));
+   if(stamp!==epoch)return;
+   if(!found.slots.length){slots.append(el('p','No sample times available on this date. Choose another date.'));setStatus('No sample times available.');return;}
+   const select=appointmentField(slots,'select','appointment-time','Available request time');
+   for(const item of found.slots){const option=el('option',clinicDate(item.start_at));option.value=item.start_at;select.append(option);}
+   const submit=action('Send demo request',()=>{
+    const body={service_code:service.value,requested_at:select.value,request_id:crypto.randomUUID()};
+    appointmentWrite('/api/member/appointment-request',body,'memberVisits','Demo appointment requested. Await staff review.');
+   });slots.append(submit);setStatus('Sample appointment times loaded.');
+  }catch(e){if(stamp===epoch){if(e.status===401)signout(errorText(e));else setStatus(errorText(e));}}
+  finally{if(stamp===epoch)lock(false);}
+ });
+ form.append(lookup);const slots=el('div','','appointment-slots');form.append(slots);form.addEventListener('submit',e=>e.preventDefault());
+ for(const control of [date,service])control.addEventListener('change',()=>slots.replaceChildren());
+ p.append(form);
+}
+function renderSchedule(data){
+ scheduleDate=data.date;
+ const p=panel('Clinic appointment schedule');
+ p.append(el('p','Disposable sample provider and room assignments. Times shown in America/Los_Angeles. Confirming a sample reservation is not treatment authorization.','fine'));
+ const form=el('form','','appointment-form');
+ const date=appointmentField(form,'input','schedule-date','Schedule date (Pacific time)');date.type='date';date.value=data.date;
+ const load=action('View date',()=>{if(!date.reportValidity())return;scheduleDate=date.value;show('schedule');});form.append(load);form.addEventListener('submit',e=>e.preventDefault());p.append(form);
+ const summary=el('div','','metrics');
+ metric(summary,'Requested',data.records.filter(r=>r.status==='requested').length);metric(summary,'Under review',data.records.filter(r=>r.status==='under_review').length);metric(summary,'Confirmed',data.records.filter(r=>r.status==='confirmed').length);p.append(summary);
+ const names=new Map(data.services.map(x=>[x.code,x.label]));
+ table(p,['Requested time','Demo member','Visit','Status','Assigned resources','Actions'],data.records.map(row=>{
+  const controls=el('div','','appointment-actions');
+  const change=(to_status,resource=null)=>appointmentWrite('/api/staff/schedule/change',{appointment_id:row.id,from_status:row.status,to_status,resource},'schedule','Demo schedule updated.');
+  if(row.status==='requested'){
+   const select=el('select');select.setAttribute('aria-label','Resources for '+row.username);
+   for(const r of data.resources){const option=el('option',r.label);option.value=r.code;select.append(option);}
+   controls.append(select,action('Reserve for review',()=>change('under_review',select.value)),action('Decline',()=>change('declined')));
+  }
+  if(row.status==='under_review')controls.append(action('Confirm',()=>change('confirmed')),action('Decline',()=>change('declined')));
+  if(['requested','under_review','confirmed'].includes(row.status))controls.append(action('Cancel',()=>change('cancelled')));
+  return [clinicDate(row.requested_at),row.username,names.get(row.service_code)??human(row.service_code),chip(row.status),data.resources.find(r=>r.code===row.resource)?.label??'Not allocated',controls];
+ }));
+ p.append(el('p','Up to '+data.limit+' requests for the chosen date. Reservation conflicts are checked on the server. Declining or cancelling releases the sample resources.','fine'));
+}
+function renderMemberDashboard(name,d,appointmentOptions){
  const safety=panel('Development preview');
  safety.append(el('p','Invented records only. Billing, treatment redemption and automatic expiration are disabled. Sample credits are not a treatment authorization.','fine'));
  if(name==='membership'){
@@ -71,8 +134,9 @@ function renderMemberDashboard(name,d){
   p.append(grid,el('p','The proposed expiration date is informational only. Paid value is retained pending legal review. No credits can be redeemed in this demo.','fine'));
   table(p,['Plan','Grant status','Issued','Used','Ledger remaining','Issue date','Proposed expiry'],d.sample_grants.map(g=>[human(g.plan),chip(g.status),g.quantity,g.redeemed,g.remaining,textDate(g.valid_from),textDate(g.proposed_expiry)]));
  }else if(name==='memberVisits'){
-  const p=panel('Your appointment history');table(p,['Requested time','Service','Status'],d.appointments.map(x=>[textDate(x.requested_at),human(x.service_code),chip(x.status)]));
-  p.append(el('p','Read only. No appointment request or treatment is sent.','fine'));
+  renderAppointmentRequest(appointmentOptions);
+  const p=panel('Your appointment history');table(p,['Requested time (Pacific)','Service','Status','Action'],d.appointments.map(x=>[clinicDate(x.requested_at),human(x.service_code),chip(x.status),x.managed&&['requested','under_review','confirmed'].includes(x.status)?action('Cancel request',()=>appointmentWrite('/api/member/appointment-cancel',{appointment_id:x.id,from_status:x.status},'memberVisits','Demo appointment cancelled.')):'—']));
+  p.append(el('p','Only your own sample appointments. Staff review is required; cancellation does not initiate a refund. No actual request or treatment is sent.','fine'));
  }else if(name==='receipts'){
   const p=panel('Your invoices');table(p,['Invoice','Date','Status','Total','Balance'],d.invoices.map(x=>[x.id.slice(-8),textDate(x.created_at),chip(x.status),money(x.total_cents),money(x.balance_cents)]));
   const r=panel('Sample payment receipts');table(r,['Receipt','Invoice','Date','Status','Amount'],d.receipts.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),chip(x.status),money(x.amount_cents)]));
@@ -234,15 +298,16 @@ async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=labels[name];for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
-  const opts=name==='expenses'?await api('/api/owner/expense-options'):null;if(stamp!==epoch)return;
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const opts=name==='expenses'?await api('/api/owner/expense-options'):name==='memberVisits'?await api('/api/member/appointment-options'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
   else if(name==='cart')renderCart(data.cart);
   else if(name==='customers')renderCustomers(data);
   else if(name==='memberCheckin')renderMemberCheckin();
   else if(name==='staffCheckin')renderStaffCheckin(data);
-  else if(memberViews.includes(name))renderMemberDashboard(name,data.dashboard);
+  else if(name==='schedule')renderSchedule(data.schedule);
+  else if(memberViews.includes(name))renderMemberDashboard(name,data.dashboard,opts?.options);
   else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
   else{collection(name,data);if(opts)expenseForm(opts.options);}
   setStatus(message||'Synthetic records loaded.');
@@ -273,7 +338,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
+ token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(labels[name],()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
  busy=false;

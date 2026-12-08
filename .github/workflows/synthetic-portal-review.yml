@@ -51,6 +51,11 @@ jobs:
           OA_DISPOSABLE_POSTGRES: '1'
         run: |
           OA_PLAYWRIGHT_MODULE="$GITHUB_WORKSPACE/app/node_modules/playwright/index.mjs" OA_PORTAL_OUTPUT="$RUNNER_TEMP/oa-portal-review" node scripts/check-member-checkin-browser.mjs
+      - name: Test member request and staff scheduling journey
+        env:
+          OA_DISPOSABLE_POSTGRES: '1'
+        run: |
+          OA_PLAYWRIGHT_MODULE="$GITHUB_WORKSPACE/app/node_modules/playwright/index.mjs" OA_PORTAL_OUTPUT="$RUNNER_TEMP/oa-portal-review" node scripts/check-local-appointments-browser.mjs
       - name: Save synthetic screenshots and checks
         if: always()
         uses: actions/upload-artifact@v4

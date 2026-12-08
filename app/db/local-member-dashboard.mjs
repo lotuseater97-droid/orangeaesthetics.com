@@ -21,8 +21,10 @@ export function createLocalMemberDashboard({db,now=()=>Date.now()}={}){
   COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.valid_from,g.id) FROM oa_private.fixture_member_grants g WHERE g.member_id=a.id),'[]'::jsonb) AS grants,
   COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.occurred_at,r.id) FROM oa_private.fixture_member_redemptions r WHERE r.member_id=a.id),'[]'::jsonb) AS redemptions,
   COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM (
-    SELECT p.id,p.service_code,p.requested_at,p.status FROM oa_private.fixture_member_contacts c
+    SELECT p.id,p.service_code,p.requested_at,p.status,(f.appointment_id IS NOT NULL) AS managed,r.starts_at,r.ends_at FROM oa_private.fixture_member_contacts c
     JOIN public.oa_appointments p ON p.organization_id=c.organization_id AND p.contact_id=c.contact_id
+    LEFT JOIN oa_private.fixture_appointment_requests f ON f.organization_id=p.organization_id AND f.appointment_id=p.id AND f.member_id=c.member_id
+    LEFT JOIN public.oa_resource_reservations r ON r.organization_id=p.organization_id AND r.appointment_id=p.id
     WHERE c.member_id=a.id AND c.organization_id=$2 ORDER BY p.requested_at DESC,p.id LIMIT 50
   ) v),'[]'::jsonb) AS appointments,
   COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM (
