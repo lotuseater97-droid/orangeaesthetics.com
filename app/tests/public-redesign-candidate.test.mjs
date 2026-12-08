@@ -111,3 +111,17 @@ test('dermal fillers has a distinct optimized local illustrative photograph, wit
  assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|oa-wrinkle-relaxer-consultation\.webp|images\.unsplash\.com/);
  for(const value of ['Hyaluronic','blood vessel','blindness or stroke','unusual or severe pain','maintenance'])assert.ok(body.includes(value),value);
 });
+
+test('microneedling uses a distinct optimized local illustrative consultation and preserves RF-specific safety',()=>{
+ const body=main(read('microneedling.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-microneedling-consultation.webp',import.meta.url));
+ assert.equal(image.length,55282);
+ assert.equal(createHash('sha256').update(image).digest('hex'),'6138f33810ad5168d7c9f74f49bb7adca595d8539f60865990641fee5db0adb3');
+ assert.equal(image.toString('ascii',0,4),'RIFF');
+ assert.equal(image.toString('ascii',8,12),'WEBP');
+ assert.match(body,/<img src="\/assets\/public\/oa-microneedling-consultation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.equal((body.match(/<img\b/g)||[]).length,1);
+ assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|oa-wrinkle-relaxer-consultation\.webp|oa-filler-consultation\.webp|images\.unsplash\.com/);
+ for(const value of ['Traditional microneedling','RF microneedling','Results and frequency','Downtime','RF-specific risks','fat loss','nerve injury','not FDA-authorized to deliver PRP','Ask for confirmed rates'])assert.ok(body.includes(value),value);
+});
