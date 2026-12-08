@@ -1,13 +1,13 @@
 name: Public redesign browser review
 on:
   push:
-    branches: [public-redesign-candidate, release/public-redesign-20261207, main, orange-completion, review/public-backend-reconciliation-20261208]
+    branches: [public-redesign-candidate, release/public-redesign-20261207, main, orange-completion, review/public-backend-reconciliation-20261208, build/credential-free-backend-20261208]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   browser:
-    if: github.ref == 'refs/heads/public-redesign-candidate' || github.ref == 'refs/heads/release/public-redesign-20261207' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/orange-completion' || github.ref == 'refs/heads/review/public-backend-reconciliation-20261208'
+    if: github.ref == 'refs/heads/public-redesign-candidate' || github.ref == 'refs/heads/release/public-redesign-20261207' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/orange-completion' || github.ref == 'refs/heads/review/public-backend-reconciliation-20261208' || github.ref == 'refs/heads/build/credential-free-backend-20261208'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

@@ -24,7 +24,8 @@ try{
   const fit=()=>page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2);
   await page.goto(runtime.origin+'/portal');
   await page.locator('#member-access').waitFor({state:'visible'});
-  assert.ok(await fit());await page.getByRole('button',{name:'Member sign-up',exact:true}).click();
+  assert.ok(await fit());assert.equal(await page.locator('#login-form').isVisible(),false);await page.getByRole('button',{name:'Member sign-up',exact:true}).click();
+  assert.ok(await page.locator('#member-signup-username').evaluate(input=>{input.value='invalid';const denied=input.validity.patternMismatch;input.value='';return denied;}));
   await page.screenshot({path:join(output,'member-signup-'+width+'.png'),fullPage:true});
   const username='demo-'+randomBytes(8).toString('hex'),password=randomBytes(20).toString('base64url');
   await page.locator('#member-signup-username').fill(username);await page.locator('#member-signup-password').fill(password);
@@ -36,7 +37,7 @@ try{
   await page.screenshot({path:join(output,'member-login-'+width+'.png'),fullPage:true});
   await page.locator('#member-login-password').fill(randomBytes(20).toString('base64url'));
   await page.getByRole('button',{name:'Sign in as member',exact:true}).click();
-  await wait('Session expired or invalid. Sign in again.');
+  await wait('Invalid demo username or password.');
   await page.locator('#member-login-password').fill(password);
   let response=page.waitForResponse(r=>r.url().endsWith('/api/demo-member/login')&&r.status()===200);
   await page.getByRole('button',{name:'Sign in as member',exact:true}).click();

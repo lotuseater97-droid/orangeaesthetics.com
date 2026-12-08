@@ -221,6 +221,15 @@ try{
     assert.equal(new URL(page.url()).pathname,'/shop.html');
     await page.goto(origin+'/index.html',{waitUntil:'domcontentloaded'});
    }
+   if(path==='memberships.html'){
+    const signup=page.getByRole('link',{name:'Member sign-up',exact:true}),login=page.getByRole('link',{name:'Member login',exact:true});
+    assert.ok(await signup.isVisible());assert.ok(await login.isVisible());
+    await signup.click();assert.equal(new URL(page.url()).hash,'#membership-plans');
+    await login.click();assert.equal(new URL(page.url()).hash,'#member-login-info');
+    assert.match(await page.locator('#member-login-info').innerText(),/Login and online billing are not currently available/);
+    assert.equal(await page.locator('input[type="password"]').count(),0);
+    await page.evaluate(()=>window.scrollTo(0,0));
+   }
    if(path==='shop.html'){
     const add=page.locator('#products .catalog-add').first();
     const copy=page.locator('#bag-copy'),clear=page.locator('#bag-clear');

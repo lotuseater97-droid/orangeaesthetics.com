@@ -73,7 +73,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
   const revoked=await request('/api/demo-member/logout',{token:tokenA,body:{}});assert.equal(revoked.status,200);
   assert.equal((await account(tokenA)).status,401);
   assert.equal((await account(tokenB)).status,200);
-  assert.equal((await request('/api/demo-member/logout',{token:workforce,body:{}})).status,200);
+  assert.equal((await request('/api/demo-member/logout',{token:workforce,body:{}})).status,401);
   assert.equal((await request('/api/private/session',{token:workforce})).json.role,'owner');
   now+=30*60*1000+1;
   assert.equal((await account(tokenB)).status,401);

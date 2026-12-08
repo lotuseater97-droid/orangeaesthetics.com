@@ -125,7 +125,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    if(!route)fail('NOT_FOUND','Route unavailable');
    if(method!==route.method)return json(405,{error:'METHOD'},{allow:route.method});
    if(method==='GET'&&((req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||req.headers['transfer-encoding']!==undefined))fail('VALIDATION','GET body prohibited');
-   if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false,memberRegistration:!!memberAuth});}
+   if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false,memberRegistration:!!memberAuth,fixtureTokenAccess:trusted.length>0});}
    if(path.startsWith('/api/demo-member/')){
     queryParams(url,[]);
     if(!memberAuth||req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
@@ -140,7 +140,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     }
     if(path==='/api/demo-member/logout'){
      if(!exact(payload,[]))fail('VALIDATION','Invalid logout fields');
-     const token=getToken(req);await memberAuth.logout(token);return json(200,{signedOut:true});
+     const token=getToken(req);if(!(await memberAuth.verify(token)))fail('UNAUTHENTICATED','Registered demo session required');await memberAuth.logout(token);return json(200,{signedOut:true});
     }
    }
    const token=getToken(req),actor=await identity(token);

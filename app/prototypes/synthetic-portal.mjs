@@ -106,7 +106,7 @@ $('member-login-form').addEventListener('submit',async event=>{
  const username=$('member-login-username').value,password=$('member-login-password').value;$('member-login-password').value='';
  const stamp=++epoch;busy=true;memberLock(true);setStatus('Checking demo credentials…');let candidate='';
  try{const response=await api('/api/demo-member/login',{method:'POST',credential:'',body:{username,password}});candidate=response.token;if(!/^[A-Za-z0-9_-]{43}$/.test(candidate))throw Error('Invalid demo session');if(stamp!==epoch)return;await openWorkspace(candidate,stamp,true);}
- catch(e){if(candidate)try{await api('/api/demo-member/logout',{method:'POST',credential:candidate,body:{}});}catch{}if(stamp===epoch)signout(errorText(e));}
+ catch(e){if(candidate)try{await api('/api/demo-member/logout',{method:'POST',credential:candidate,body:{}});}catch{}if(stamp===epoch)signout(e.status===401?'Invalid demo username or password.':errorText(e));}
  finally{memberLock(false);if(stamp===epoch)busy=false;}
 });
 $('sign-out').addEventListener('click',async()=>{
@@ -120,4 +120,12 @@ $('sign-out').addEventListener('click',async()=>{
  }
 });
 $('refresh').addEventListener('click',()=>show(view));retry.addEventListener('click',submitWrite);$('sign-in').disabled=false;
-api('/api/health',{credential:''}).then(data=>{$('member-access').hidden=data.memberRegistration!==true;}).catch(()=>{});
+api('/api/health',{credential:''}).then(data=>{
+ const members=data.memberRegistration===true,fixtures=data.fixtureTokenAccess===true;
+ $('member-access').hidden=!members;
+ if(members&&!fixtures){
+  $('login-form').hidden=true;$('fixture-description').hidden=true;
+  $('login-heading').textContent='Welcome to member access.';
+  $('member-access').classList.add('member-only');
+ }
+}).catch(()=>{});
