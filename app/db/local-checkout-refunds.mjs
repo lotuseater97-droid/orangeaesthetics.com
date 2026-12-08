@@ -48,13 +48,14 @@ export function createLocalCheckoutRefunds({db,secret,now=()=>Date.now()}={}){
    const at=new Date(now()).toISOString();
    if(!prior)await q('INSERT INTO oa_private.'+m.events+'(event_id,'+m.foreign+',fingerprint,recorded_at) VALUES($1,$2,$3,$4)',[event.id,order.id,fingerprint,at]);
    if(!existing){
-    await q('INSERT INTO oa_private.'+m.refunds+'(refund_ref,'+m.foreign+',event_id,amount_cents,refunded_at) VALUES($1,$2,$3,$4,$5)',[r.id,order.id,event.id,r.amount,at]);
     if(kind==='membership'){
+     const consumed=(await q("SELECT count(*)::int AS n FROM oa_private.fixture_member_redemptions WHERE member_id=$1 AND grant_id=$2 AND status='confirmed'",[order.member_id,order.grant_id])).rows[0].n;
+     await q('INSERT INTO oa_private.fixture_membership_incremental_refunds(refund_ref,checkout_id,event_id,amount_cents,consumed_credits,refunded_at) VALUES($1,$2,$3,$4,$5,$6)',[r.id,order.id,event.id,r.amount,consumed,at]);
      // Never invent a proportional service-entitlement forfeiture. Hold only the matching current period for review.
      await q("UPDATE oa_private.fixture_member_subscriptions SET state='past_due',payment_verified=false WHERE member_id=$1 AND id=$2 AND period_start=$3 AND period_end=$4",[order.member_id,order.subscription_id,order.period_start,order.period_end]);
      const changed=(await q("UPDATE oa_private.fixture_member_grants SET status=$3 WHERE id=$1 AND member_id=$2 AND status IN ('paid','review') RETURNING id",[order.grant_id,order.member_id,next===order.amount_cents?'refunded':'review'])).rows[0];
      if(!changed)fail('CONFLICT','Paid grant unavailable');
-    }
+    }else await q('INSERT INTO oa_private.fixture_test_purchase_refunds(refund_ref,purchase_id,event_id,amount_cents,refunded_at) VALUES($1,$2,$3,$4,$5)',[r.id,order.id,event.id,r.amount,at]);
     if(next===order.amount_cents)await q("UPDATE oa_private."+m.orders+" SET state='refunded' WHERE id=$1",[order.id]);
    }
    return {order_id:order.id,kind,refund_cents:next,net_cents:order.amount_cents-next,state:next===order.amount_cents?'refunded':'partially_refunded',requires_review:kind==='membership',mode:'synthetic_test'};
