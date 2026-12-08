@@ -9,7 +9,7 @@ const labels = {
     "hours": "Demo hours: Monday to Friday 8 AM to 5 PM; Saturday 8 AM to 2 PM; Sunday closed. Confirm hours with staff.",
     "memberships": "Membership pricing and eligibility require staff confirmation. Would you like a callback?",
     "number": "Enter a callback number using your keypad or type it. This simulator accepts only fictional US 555-0100 through 555-0199 numbers.",
-    "confirm": "Press 1 or say yes to submit this callback request; press 2 or say no to correct it. This is not an appointment booking.",
+    "confirm": "Press 1 to submit this callback request, or press 2 to correct it. For text messages, reply yes or no. This is not an appointment booking.",
     "saved": "Your simulated request was saved. Staff would contact you to confirm availability. No appointment is booked.",
     "unknown": "I could not identify that request. Please repeat, use the keypad, or press 0 for staff.",
     "human": "Staff assistance is requested. In this simulation no call is transferred.",
@@ -34,7 +34,7 @@ const labels = {
     "hours": "Horario de demostración: lunes a viernes 8 a 5; sábado 8 a 2; domingo cerrado. Confirme con el personal.",
     "memberships": "Confirme precios y requisitos de membresía con el personal. ¿Desea una llamada?",
     "number": "Marque o escriba un número ficticio de devolución de llamada de EE. UU. con 555-0100 a 555-0199.",
-    "confirm": "Marque 1 o diga sí para enviar la solicitud; marque 2 o diga no para corregirla. No es una cita confirmada.",
+    "confirm": "Marque 1 para enviar la solicitud, o 2 para corregirla. Por mensaje de texto, responda sí o no. No es una cita confirmada.",
     "saved": "Su solicitud de demostración se guardó. El personal confirmaría disponibilidad. No se reservó una cita.",
     "unknown": "No entendí la solicitud. Repita, use el teclado o marque 0 para hablar con el personal.",
     "human": "Se solicitó ayuda del personal. Esta demostración no transfiere llamadas.",
@@ -155,6 +155,7 @@ function step(state,event,catalog={}){
   s.phone=p;s.phase="confirm";s.retries=0;return reply((s.lang==="es"?"Servicio: ":"Service: ")+serviceLabel(s.service,s.lang)+". "+(s.lang==="es"?"Número: ":"Number: ")+p+". "+l().confirm)
  }
  if(s.phase==="confirm"){
+  if(event.channel==="call"&&event.type==="speech")return unknown();
   if(["yes","1","si","confirm","confirmar"].includes(t)){const req={kind:s.kind,service:s.service,phone:s.phone,lang:s.lang,source:event.channel,status:"NEW",synthetic:true};reset();return reply(l().saved,"create_request",req)}
   if(["no","2","correct","corregir"].includes(t)){s.phase="number";s.phone=null;s.retries=0;return reply(l().number)}return unknown()
  }

@@ -6,6 +6,11 @@ on:
       - 'app/receptionist/asr-benchmark.py'
       - 'app/receptionist/vosk_adapter.py'
       - 'app/receptionist/speech_grammar.py'
+      - 'app/receptionist/call-controller.mjs'
+      - 'app/receptionist/offline-asr.mjs'
+      - 'app/receptionist/asr-worker.py'
+      - 'app/receptionist/local-tts.mjs'
+      - 'app/receptionist/real-call-demo.mjs'
       - 'app/receptionist/evaluate-asr.mjs'
       - '.github/workflows/receptionist-asr-bench.yml'
   workflow_dispatch:
@@ -35,10 +40,16 @@ jobs:
           cd /tmp/oa-models
           for model in vosk-model-small-en-us-0.15 vosk-model-small-es-0.42; do
             curl --fail --location --retry 2 --max-time 90 --output "$model.zip" "https://alphacephei.com/vosk/models/$model.zip"
-            sha256sum "$model.zip"
+            case "$model" in
+              vosk-model-small-en-us-0.15) expected=30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498 ;;
+              vosk-model-small-es-0.42) expected=09b239888f633ef2f0b4e09736e3d9936acfd810bc65d53fad45261762c6511f ;;
+            esac
+            echo "$expected  $model.zip" | sha256sum -c -
             unzip -q "$model.zip"
           done
       - name: Run real local ASR on synthesized narrowband test phrases
         run: |
           python app/receptionist/asr-benchmark.py --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42 > /tmp/oa-asr-results.json
           node app/receptionist/evaluate-asr.mjs /tmp/oa-asr-results.json
+      - name: Exercise actual offline audio through full synthetic call controller
+        run: node app/receptionist/real-call-demo.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42

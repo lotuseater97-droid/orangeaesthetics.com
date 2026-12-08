@@ -76,12 +76,12 @@ export class DemoCall {
   this.busy=true;
   try{
    const pcm=Buffer.concat(this.audio),rate=this.rate;this.clearAudio();
-   if(!pcm.length)return this.dispatch("speech","",0);
-   let r;try{r=await this.recognize({pcm,rate,lang:this.lang,synthetic:true})}catch{return this.dispatch("speech","",0)}
-   if(r?.synthetic!==true||typeof r.text!=="string"||r.text.length>256||!Number.isFinite(r.confidence)||r.confidence<0||r.confidence>1)return this.dispatch("speech","",0);
+   if(!pcm.length)return await this.dispatch("speech","",0);
+   let r;try{r=await this.recognize({pcm,rate,lang:this.lang,synthetic:true})}catch{return await this.dispatch("speech","",0)}
+   if(r?.synthetic!==true||typeof r.text!=="string"||r.text.length>256||!Number.isFinite(r.confidence)||r.confidence<0||r.confidence>1)return await this.dispatch("speech","",0);
    // Confirmations and contact digits require actual DTMF, not an ASR guess.
-   if(["number","confirm","price_confirm"].includes(this.phase)&&!(/^(staff|human|operator|personal|emergency|emergencia|chest pain|dolor de pecho|side effects|efectos secundarios)$/i.test(r.text.trim())))return this.dispatch("speech","",0);
-   return this.dispatch("speech",r.text,r.confidence)
+   if(["number","confirm","price_confirm"].includes(this.phase)&&!(/^(staff|human|operator|personal|emergency|emergencia|chest pain|dolor de pecho|side effects|efectos secundarios)$/i.test(r.text.trim())))return await this.dispatch("speech","",0);
+   return await this.dispatch("speech",r.text,r.confidence)
   }finally{this.busy=false}
  }
  async timeout(){if(this.busy||this.closed||!this.started)throw Error("Call unavailable");this.busy=true;try{this.clearAudio();this.digits="";return await this.dispatch("timeout")}finally{this.busy=false}}

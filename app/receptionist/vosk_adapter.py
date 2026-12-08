@@ -9,7 +9,7 @@ import wave
 def recognize_wav(path, recognizer_factory, synthetic=False):
     if synthetic is not True:
         raise ValueError("Explicit synthetic audio flag required")
-    with wave.open(str(path), "rb") as audio:
+    with wave.open(str(path) if isinstance(path, (str, os.PathLike)) else path, "rb") as audio:
         rate = audio.getframerate()
         if audio.getnchannels() != 1 or audio.getsampwidth() != 2 or rate not in (8000, 16000) or audio.getcomptype() != "NONE":
             raise ValueError("Expected mono 16-bit PCM WAV at 8 or 16 kHz")
