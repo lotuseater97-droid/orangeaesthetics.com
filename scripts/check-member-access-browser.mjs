@@ -151,6 +151,60 @@ try{
    await page.screenshot({path:join(output,'owner-membership-review-'+width+'.png'),fullPage:true});
   }finally{await context.close();}
  }
+ // Separate explicitly enabled test-payment browser journey; default runtime remains disabled.
+ await runtime.close();runtime=null;
+ runtime=await startLocalBackend({sessions:[{token:ownerToken,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true})});
+ for(const width of [1280,375]){
+  const context=await browser.newContext({viewport:{width,height:900}});
+  try{
+   await context.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+   const wait=message=>page.waitForFunction(value=>document.getElementById('status').textContent===value,message);
+   const go=async name=>{await page.locator('#workspace-nav').getByRole('button',{name,exact:true}).click();await wait('Synthetic records loaded.');};
+   const username='demo-'+randomBytes(8).toString('hex'),password=randomBytes(20).toString('base64url');
+   await page.goto(runtime.origin+'/portal#checkout');await page.locator('#member-signup-username').fill(username);await page.locator('#member-signup-password').fill(password);
+   const response=page.waitForResponse(r=>r.url().endsWith('/api/demo-member/login')&&r.status()===200);
+   await page.getByRole('button',{name:'Create free demo account',exact:true}).click();
+   const token=(await (await response).json()).token;await wait('Synthetic records loaded.');
+   const call=async(path,body,credential=token)=>{const r=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+credential,...(body===undefined?{}:{'content-type':'application/json',origin:runtime.origin})},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json()};};
+   await page.getByRole('button',{name:'Add Bio Serum Firm 30 mL',exact:true}).click();await wait('Account cart saved.');
+   await page.getByRole('button',{name:'Select Basic Hydration',exact:true}).click();await wait('Account cart saved.');
+   await page.getByRole('button',{name:'Choose Performance',exact:true}).click();await wait('Account cart saved.');
+   await page.getByRole('button',{name:'Review checkout',exact:true}).click();await wait('Synthetic records loaded.');
+   await page.getByRole('button',{name:'Prepare membership test payment',exact:true}).click();await wait('Test quote ready. Review the amount before confirming.');
+   const pending=(await call('/api/member/test-orders')).data.orders.records[0];
+   assert.equal(pending.status,'pending');assert.equal(pending.amount_cents,19900);assert.equal((await call('/api/member/dashboard')).data.dashboard.sample_credit_balance,0);
+   assert.equal((await call('/api/owner/test-commerce')).status,403);
+   assert.equal((await call('/api/member/test-checkout-confirm',{kind:'membership',order_id:pending.id,expected_amount_cents:1})).status,409);
+   assert.equal((await call('/api/member/test-checkout-confirm',{kind:'membership',order_id:pending.id,expected_amount_cents:19900},ownerToken)).status,403);
+   await page.screenshot({path:join(output,'member-test-membership-quote-'+width+'.png'),fullPage:true});
+   const success='Simulated payment confirmed. No real charge or treatment authorization.';
+   await page.getByRole('button',{name:'Confirm simulated membership payment',exact:true}).click();await wait(success);
+   const cart=(await call('/api/member/cart')).data.cart;assert.equal(cart.recurring_monthly_cents,0);assert.equal(cart.one_time_cents,34000);
+   assert.equal((await call('/api/member/dashboard')).data.dashboard.sample_credit_balance,1);
+   assert.equal((await call('/api/member/test-checkout-confirm',{kind:'membership',order_id:pending.id,expected_amount_cents:19900})).status,200);
+   assert.equal((await call('/api/member/dashboard')).data.dashboard.sample_credit_balance,1);
+   await page.getByRole('button',{name:'Prepare one-time test payment',exact:true}).click();await wait('Test quote ready. Review the amount before confirming.');
+   const orders=(await call('/api/member/test-orders')).data.orders.records;
+   const purchase=orders.find(o=>o.kind==='purchase');assert.equal(purchase.amount_cents,27200);assert.equal(purchase.discount_cents,6800);assert.equal(purchase.status,'pending');assert.equal(purchase.clinical_clearance,'not_granted');
+   assert.match(await page.locator('#content').innerText(),/\\$272\\.00/);
+   await page.getByRole('button',{name:'Confirm simulated one-time payment',exact:true}).click();await wait(success);
+   assert.equal((await call('/api/member/cart')).data.cart.one_time_cents,0);
+   await go('Receipts');assert.match(await page.locator('#content').innerText(),/Test orders and payment history/);assert.match(await page.locator('#content').innerText(),/one-time purchase/i);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'member-test-payment-history-'+width+'.png'),fullPage:true});
+   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
+   await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(ownerToken);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');
+   await go('Orders & payments');
+   const commerce=(await call('/api/owner/test-commerce',undefined,ownerToken)).data.commerce;
+   assert.equal(commerce.totals.net_cents,47100*(width===1280?1:2));assert.equal(commerce.totals.pending_cents,0);
+   assert.match(await page.locator('#content').innerText(),/Open test quotes/);
+   assert.match(await page.locator('#content').innerText(),new RegExp(username));
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'owner-test-commerce-'+width+'.png'),fullPage:true});
+   results.push({width,checkoutSimulation:true,splitCart:true,discount:true,confirmedTestPayment:true,ownerAccounting:true});
+  }finally{await context.close();}
+ }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'member-access-results.json'),JSON.stringify({synthetic:true,externalRequests:external.length,results},null,2));
  console.log('Demo member browser passed: two-field signup, automatic signin, actual public cart handoff, authenticated IV and monthly plan selections, existing account merge, wrong-password denial, account isolation and mobile layout.');
