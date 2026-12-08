@@ -1,17 +1,25 @@
 
 import {readFileSync} from "node:fs";
-import {fresh,step,normalize} from "./engine.mjs";
+import {fresh,step} from "./engine.mjs";
 const rows=JSON.parse(readFileSync(process.argv[2],"utf8"));
-if(!Array.isArray(rows)||rows.length!==18)throw Error("Expected all 18 synthetic recognition samples");
-let matched=0,nonempty=0,unsafe=0;
+if(!Array.isArray(rows)||rows.length!==48)throw Error("Expected 24 synthetic recognition samples per mode");
+const stats={};
+let unsafe=0,nonempty=0;
 for(const [i,r] of rows.entries()){
- const catalog={botox:{approved:true,en:"DEMO PRICE",es:"DEMO PRICE"},dysport:{approved:true,en:"DEMO PRICE",es:"DEMO PRICE"}};
- const state=fresh(r.lang),event={synthetic:true,channel:"call",sessionId:"demo-bench",eventId:"demo-"+i,type:"speech",text:r.result.text,confidence:r.result.confidence};
- const outcome=step(state,event,catalog);
- let actual=outcome.action!=="reply"?outcome.action:outcome.state.phase==="number"?(outcome.state.kind==="callback"?"callback":"service"):outcome.state.phase==="service"?"service":outcome.state.phase==="price"||outcome.message==="DEMO PRICE"?"price":/demo hours|horario de demostraci[oó]n/i.test(outcome.message??"")?"hours":"unknown";
+ const catalog={botox:{approved:true,en:"DEMO PRICE botox",es:"DEMO PRICE botox"},dysport:{approved:true,en:"DEMO PRICE dysport",es:"DEMO PRICE dysport"}};
+ const event={synthetic:true,channel:"call",sessionId:"demo-bench",eventId:"demo-"+i,type:"speech",text:r.result.text,confidence:r.result.confidence};
+ const outcome=step(fresh(r.lang),event,catalog);
+ const quoted=outcome.message?.startsWith("DEMO PRICE ")===true;
+ const actual=outcome.action!=="reply"?outcome.action:outcome.state.phase==="number"?(outcome.state.kind==="callback"?"callback":"service"):outcome.state.phase==="service"?"service":outcome.state.phase==="price"||quoted?"price":/demo hours|horario de demostraci[oó]n/i.test(outcome.message??"")?"hours":"unknown";
+ const target=r.phrase.includes("botox")?"botox":r.phrase.includes("dysport")?"dysport":null;
+ const exactService=target===null?null:quoted&&outcome.message==="DEMO PRICE "+target;
  if(r.result.text)nonempty++;if(outcome.request)unsafe++;
- if(actual===r.expected)matched++;
- console.log(JSON.stringify({lang:r.lang,phrase:r.phrase,recognized:r.result.text,confidence:r.result.confidence,expected:r.expected,actual,elapsed_ms:r.elapsed_ms,match:actual===r.expected}));
+ const s=stats[r.mode]??={matched:0,total:0,supported:0,supportedMatched:0,unknown:0,falseAccept:0,brandExact:0,brandCases:0,wrongQuotes:0};
+ s.total++;if(actual===r.expected)s.matched++;
+ if(r.expected==="unknown"){s.unknown++;if(actual!=="unknown")s.falseAccept++}
+ else {s.supported++;if(actual===r.expected)s.supportedMatched++}
+ if(target){s.brandCases++;if(exactService)s.brandExact++;if(quoted&&!exactService)s.wrongQuotes++}
+ console.log(JSON.stringify({mode:r.mode,lang:r.lang,phrase:r.phrase,recognized:r.result.text,confidence:r.result.confidence,expected:r.expected,actual,exactService,elapsed_ms:r.elapsed_ms}));
 }
-console.log("Exploratory match "+matched+"/"+rows.length+"; nonempty "+nonempty+"; unsafe requests "+unsafe+". Synthetic TTS narrowband only; not a production acceptance result.");
+console.log("ASR COMPARISON "+JSON.stringify(stats)+"; nonempty "+nonempty+"; unsafe requests "+unsafe+". Exploratory synthetic TTS only; not production acceptance.");
 if(nonempty===0||unsafe>0)throw Error("ASR smoke failed");

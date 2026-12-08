@@ -44,6 +44,8 @@ def recognize_wav(path, recognizer_factory, synthetic=False):
                     raise ValueError("Invalid ASR confidence")
                 words.append(confidence)
     joined = " ".join(texts)
+    if "[unk]" in joined.lower().split():
+        return {"text": "", "confidence": 0.0, "synthetic": True}
     if len(joined) > 256:
         return {"text": "", "confidence": 0.0, "synthetic": True}
     return {"text": joined, "confidence": min(words) if words else 0.0, "synthetic": True}
@@ -53,13 +55,21 @@ def main():
     parser.add_argument("--synthetic", action="store_true", required=True)
     parser.add_argument("--model", required=True, help="Existing local model folder (no automatic downloads)")
     parser.add_argument("--wav", required=True)
+    parser.add_argument("--grammar", choices=["en", "es"], help="Experimental constrained grammar")
     args = parser.parse_args()
     if not os.path.isdir(args.model):
         parser.error("Model folder must already exist locally")
     from vosk import Model, KaldiRecognizer, SetLogLevel
     SetLogLevel(-1)
     model = Model(args.model)
-    result = recognize_wav(args.wav, lambda rate: KaldiRecognizer(model, rate), synthetic=args.synthetic)
+    if args.grammar:
+        from speech_grammar import grammar_for
+        grammar, missing = grammar_for(model, args.grammar)
+        print("Missing vocabulary: " + ", ".join(missing), file=sys.stderr)
+        factory = lambda rate: KaldiRecognizer(model, rate, grammar)
+    else:
+        factory = lambda rate: KaldiRecognizer(model, rate)
+    result = recognize_wav(args.wav, factory, synthetic=args.synthetic)
     print(json.dumps(result, ensure_ascii=False))
 
 if __name__ == "__main__":

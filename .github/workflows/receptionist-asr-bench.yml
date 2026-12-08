@@ -5,6 +5,7 @@ on:
     paths:
       - 'app/receptionist/asr-benchmark.py'
       - 'app/receptionist/vosk_adapter.py'
+      - 'app/receptionist/speech_grammar.py'
       - 'app/receptionist/evaluate-asr.mjs'
       - '.github/workflows/receptionist-asr-bench.yml'
   workflow_dispatch:
