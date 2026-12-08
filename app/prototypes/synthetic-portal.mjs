@@ -408,6 +408,8 @@ function renderTestOrders(data,confirm,returnView='cart'){
   if(o.kind==='membership')card.append(el('p',o.credit_quantity+' IV entitlements on verified test payment. No automatic renewal or live enrollment.'));
   if(o.lines.length)table(card,['Item','Quantity','Discount','Test total'],o.lines.map(l=>[human(l.sku),l.quantity,money(l.discount_cents),money(l.total_cents)]));
   if(o.refunded_cents>0)card.append(el('p','Recorded synthetic refund: '+money(o.refunded_cents)));
+  if(o.failure_count>0)card.append(el('p','Recorded payment failures: '+o.failure_count));
+  if(o.cancellation_effective_at)card.append(el('p','Future simulated renewal cancelled effective '+textDate(o.cancellation_effective_at)+'.'));
   if(o.status==='pending'){
    card.append(el('p','Quote expires '+textDate(o.expires_at)+'. Your confirmation applies only to this saved quote.'));
    if(confirm)card.append(action('Confirm simulated '+(o.kind==='membership'?'membership':'one-time')+' payment',()=>confirmTestCheckout(o,returnView)));
@@ -417,13 +419,27 @@ function renderTestOrders(data,confirm,returnView='cart'){
  }
  if(!data.records.length)p.append(el('p','No test orders.'));
 }
+function renderTestMembershipLifecycle(orders){
+ const p=panel('Simulated membership renewal');
+ p.append(el('p','This controls local test records only. There is no automatic charge or real subscription cancellation. Stopping future renewal preserves the already paid period and credit history.','fine'));
+ const latest=orders.records.find(o=>o.kind==='membership'&&o.subscription_id);
+ if(!latest){p.append(el('p','No paid test membership.'));return;}
+ if(latest.cancellation_effective_at){p.append(el('p','Future simulated renewal stopped effective '+textDate(latest.cancellation_effective_at)+'.'));return;}
+ p.append(action('Stop future simulated renewals',async()=>{
+  if(busy)return;const stamp=++epoch;lock(true);let message='';
+  try{await api('/api/member/test-membership-cancel',{method:'POST',body:{subscription_id:latest.subscription_id}});message='Future simulated renewals stopped.';}
+  catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}message=errorText(e);}
+  finally{if(stamp===epoch)lock(false);}
+  if(stamp===epoch)await show('membership',message);
+ }));
+}
 function renderCommerceReview(data){
  const p=panel('Orders & payments — test accounting'),grid=el('div','','metrics');
  for(const [name,amount] of [['Simulated gross payments',data.totals.gross_cents],['Recorded refunds',data.totals.refund_cents],['Net simulated payments',data.totals.net_cents],['Open test quotes (not receivables)',data.totals.pending_cents]])metric(grid,name,money(amount));
  p.append(grid,el('p','Disposable records only. Not revenue, accounts receivable, tax records or real payments. '+data.totals.order_count+' orders; '+data.totals.expired_count+' expired quotes.','fine'));
  if(!data.orders_complete)p.append(el('p','Most recent 100 orders shown; summary covers all test orders.','fine'));
  const detail=o=>{const d=el('details');d.append(el('summary','Review order'));d.append(el('p','Order '+o.id.slice(-8)+' · '+textDate(o.created_at)),el('p','Payment event deliveries: '+o.event_count+'; duplicate deliveries are not additional payments.'),el('p','Subtotal '+money(o.subtotal_cents)+'; discount '+money(o.discount_cents)));
-  if(o.kind==='membership')d.append(el('p','Issued quantity per paid period: '+o.credit_quantity),el('p','Period '+textDate(o.period_start)+' to '+textDate(o.period_end)),el('p','Credits consumed at refund: '+o.refunded_consumed_credits));
+  if(o.kind==='membership')d.append(el('p','Issued quantity per paid period: '+o.credit_quantity),el('p','Period '+textDate(o.period_start)+' to '+textDate(o.period_end)),el('p','Credits consumed at refund (recorded maximum): '+o.refunded_consumed_credits),el('p','Recorded payment failures: '+o.failure_count),el('p',o.cancellation_effective_at?'Future renewal stopped effective '+textDate(o.cancellation_effective_at):'No cancellation recorded'));
   if(o.lines.length)table(d,['Item','Qty','Discount','Total'],o.lines.map(l=>[human(l.sku),l.quantity,money(l.discount_cents),money(l.total_cents)]));
   return d;};
  table(p,['Demo member','Order','Status','Amount','Refund','Net received','Details'],data.records.map(o=>[o.username,human(o.kind)+' · '+human(o.label),chip(o.status),money(o.amount_cents),money(o.refunded_cents),money(['paid','refunded'].includes(o.state)?o.amount_cents-o.refunded_cents:0),detail(o)]));
@@ -541,7 +557,7 @@ async function show(name,message=''){
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
   const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
-  const orders=checkoutSimulation&&['cart','receipts'].includes(name)?(await api('/api/member/test-orders')).orders:null;
+  const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
   const opts=name==='expenses'?await api('/api/owner/expense-options'):name==='memberVisits'?await api(memberTimeSelection?'/api/member/appointment-options':'/api/member/service-requests'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
@@ -554,7 +570,7 @@ async function show(name,message=''){
   else if(name==='reception')renderReception(data.reception);
   else if(name==='schedule')renderSchedule(data.schedule);
   else if(name==='callbacks')renderCallbackQueue(data.requests);
-  else if(memberViews.includes(name)){renderMemberDashboard(name,data.dashboard,memberTimeSelection?opts?.options:opts?.requests);if(name==='receipts'&&orders)renderTestOrders(orders,true,'receipts');}
+  else if(memberViews.includes(name)){renderMemberDashboard(name,data.dashboard,memberTimeSelection?opts?.options:opts?.requests);if(name==='receipts'&&orders)renderTestOrders(orders,true,'receipts');if(name==='membership'&&orders)renderTestMembershipLifecycle(orders);}
   else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
   else{collection(name,data);if(opts)expenseForm(opts.options);}
   setStatus(message||'Synthetic records loaded.');
