@@ -111,3 +111,13 @@ header{overflow:visible}header .primary-nav{display:flex;align-items:center;just
 .oa-public-v2 .oa-service-hero-grid h1 em{color:var(--sea)}
 .oa-public-v2 .oa-service-hero-grid .oa-hero-photo{max-width:100%}
 @media(max-width:760px){.oa-public-v2 .oa-service-hero-grid{grid-template-columns:minmax(0,1fr);gap:22px}.oa-public-v2 .oa-service-hero-grid h1{font-size:clamp(36px,8.6vw,52px)}}
+
+/* Compact service previews use their corresponding landing-page assets, never the hero portrait. */
+.oa-home-v2 .oa-service-preview-card{padding:0;overflow:hidden;gap:0}
+.oa-home-v2 .oa-service-preview{width:100%;margin:0 0 12px;position:relative;background:#e7eee8}
+.oa-home-v2 .oa-service-preview img{display:block;width:100%;height:clamp(145px,14vw,200px);object-fit:cover;object-position:50% 42%}
+.oa-home-v2 .oa-service-preview figcaption{font-size:11px;color:var(--muted);line-height:1.4;padding:4px 16px 0;text-align:right}
+.oa-home-v2 .oa-service-preview-card h3,.oa-home-v2 .oa-service-preview-card>p,.oa-home-v2 .oa-service-preview-card>a{margin-left:clamp(20px,2.5vw,32px);margin-right:clamp(20px,2.5vw,32px)}
+.oa-home-v2 .oa-service-preview-card>a{margin-bottom:24px}
+.oa-home-v2 .oa-service-preview-card>p{margin-bottom:16px}
+@media(max-width:760px){.oa-home-v2 .oa-service-preview img{height:clamp(140px,33vw,180px)}.oa-home-v2 .oa-service-preview-card{padding:0}}

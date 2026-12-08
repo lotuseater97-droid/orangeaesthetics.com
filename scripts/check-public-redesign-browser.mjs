@@ -10,7 +10,7 @@ if(!modulePath)throw new Error('OA_PLAYWRIGHT_MODULE must point to installed Pla
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=resolve(process.env.OA_BROWSER_OUTPUT||'/tmp/oa-browser-review');
 const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html','contact.html','appointment-request.html','aesthetic-pricing.html'];
-const allowed=new Set([...pages,'styles.css','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp']);
+const allowed=new Set([...pages,'styles.css','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp']);
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp'};
 const server=createServer(async(req,res)=>{
  try{
@@ -52,7 +52,7 @@ try{
    assert.equal(info.h1,1,path+' H1');
    assert.ok(info.scrollWidth<=info.viewport+2,path+' at '+width+'px overflows: '+JSON.stringify(info));
    assert.ok(await page.locator('header').getByRole('link',{name:'Wellness',exact:true}).isVisible(),path+' wellness navigation');
-   if(['index.html','aesthetics.html','iv-therapy.html','botox.html'].includes(path)){
+   if(['index.html','aesthetics.html','iv-therapy.html','botox.html','fillers.html'].includes(path)){
     const photo=page.locator('.oa-hero-photo img');
     await photo.evaluate(image=>image.decode());
     assert.equal(await photo.evaluate(image=>image.naturalWidth),1200);
@@ -61,6 +61,19 @@ try{
    }
    if(path==='index.html'){
     assert.equal(await page.locator('main > section').count(),4);
+    const previews=page.locator('.oa-service-preview img');
+    assert.equal(await previews.count(),2);
+    const imageSources=await page.locator('main img').evaluateAll(images=>images.map(img=>img.getAttribute('src')));
+    assert.equal(new Set(imageSources).size,3);
+    assert.deepEqual(imageSources,['/assets/public/oa-home-portrait.webp','/assets/public/oa-aesthetics-consultation.webp','/assets/public/oa-iv-infusion.webp']);
+    for(const img of await previews.all()){
+      await img.scrollIntoViewIfNeeded();
+      await img.evaluate(el=>el.decode());
+      assert.equal(await img.evaluate(el=>el.naturalWidth),1200);
+      assert.equal(await img.evaluate(el=>el.naturalHeight),800);
+      assert.ok(await img.isVisible());
+    }
+    await page.evaluate(()=>window.scrollTo(0,0));
     for(const name of ['Explore aesthetics','Explore IV therapy'])assert.ok(await page.locator('main .oa-home-hero').getByRole('link',{name,exact:true}).isVisible());
     const summary=page.locator('header .nav-group').first().locator('summary');
     await summary.focus();
@@ -71,14 +84,14 @@ try{
     assert.equal(await summary.locator('..').evaluate(el=>el.open),false);
     await summary.blur();
    }
-   if(['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','memberships.html'].includes(path))await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
+   if(['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','memberships.html'].includes(path))await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
    assert.deepEqual(errors,[],path+' browser errors');
    results.push({page:path,width,h1:info.h1,scrollWidth:info.scrollWidth,viewport:info.viewport,result:'PASS'});
   }
   await context.close();
  }
  await writeFile(join(output,'browser-results.json'),JSON.stringify({checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External requests are blocked; local assets and fallback font layout only. Screenshots require visual review.',results},null,2));
- console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; four distinct local WebP assets decoded successfully; keyboard navigation checked; no external services.');
+ console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; five distinct local WebP assets and homepage service previews decoded successfully; keyboard navigation checked; no external services.');
 }finally{
  if(browser)await browser.close();
  await new Promise(ok=>server.close(ok));

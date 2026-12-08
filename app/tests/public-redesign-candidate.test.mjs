@@ -43,7 +43,7 @@ test('selected original homepage photograph is local, exact, optimized and appro
  assert.equal(image.toString('ascii',8,12),'WEBP');
  assert.match(page,/<img src="\/assets\/public\/oa-home-portrait\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
  assert.match(page,/<figcaption>Illustrative image<\/figcaption>/);
- assert.equal((page.match(/<img\b/g)||[]).length,1);
+ assert.equal((page.match(/<img\b/g)||[]).length,3);
  assert.doesNotMatch(page,/images\.unsplash\.com|oa-hero-accent/);
 });
 
@@ -84,4 +84,30 @@ test('combined wrinkle-relaxer page uses a distinct verified consultation photo 
  assert.equal((body.match(/<img\b/g)||[]).length,1);
  assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|images\.unsplash\.com/);
  for(const value of ['Botox','Dysport','Xeomin','not interchangeable','three months','difficulty breathing','Botox $11 per unit'])assert.ok(body.includes(value),value);
+});
+
+test('homepage service preview images are local, distinct and limited to the two existing core paths',()=>{
+ const body=main(read('index.html'));
+ const images=[...body.matchAll(/<img src="([^"]+)"/g)].map(m=>m[1]);
+ assert.deepEqual(images,['/assets/public/oa-home-portrait.webp','/assets/public/oa-aesthetics-consultation.webp','/assets/public/oa-iv-infusion.webp']);
+ assert.equal(new Set(images).size,3);
+ assert.equal((body.match(/class="oa-service-preview"/g)||[]).length,2);
+ assert.equal((body.match(/<figcaption>Illustrative image<\/figcaption>/g)||[]).length,3);
+ assert.equal((body.match(/<section\b/g)||[]).length,4);
+ for(const path of images.slice(1))assert.ok(body.includes('src="'+path+'" width="1200" height="800"'));
+ assert.doesNotMatch(body,/Flourish Longer|Pacific Urgent Care|wellness\.html|images\.unsplash\.com/);
+});
+
+test('dermal fillers has a distinct optimized local illustrative photograph, with educational and safety content preserved',()=>{
+ const body=main(read('fillers.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-filler-consultation.webp',import.meta.url));
+ assert.equal(image.length,67584);
+ assert.equal(createHash('sha256').update(image).digest('hex'),'57560a0dcebf7c30a5b04b6838efedab392886fce7c25e24ebc2db6f3f135589');
+ assert.equal(image.toString('ascii',0,4),'RIFF');
+ assert.equal(image.toString('ascii',8,12),'WEBP');
+ assert.match(body,/<img src="\/assets\/public\/oa-filler-consultation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.equal((body.match(/<img\b/g)||[]).length,1);
+ assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|oa-wrinkle-relaxer-consultation\.webp|images\.unsplash\.com/);
+ for(const value of ['Hyaluronic','blood vessel','blindness or stroke','unusual or severe pain','maintenance'])assert.ok(body.includes(value),value);
 });
