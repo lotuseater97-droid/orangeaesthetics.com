@@ -171,7 +171,22 @@ async function openWorkspace(candidate,stamp,member=false){
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(labels[name],()=>show(name));b.dataset.view=name;nav.append(b);}
  busy=false;
- if(registeredMember&&checkoutIntent){checkoutIntent=false;history.replaceState(null,'','/portal');await show('cart');if(stamp+1===epoch&&role==='member'&&view==='cart'){const guest=pendingRetail();if(guest.length){try{const data=await api('/api/member/cart');if(stamp+1===epoch)await importCart(data.cart,guest);}catch{setStatus('Your cart is available for manual import.');}}}}else await show(activeViews()[0]);
+ if(registeredMember&&checkoutIntent){
+  checkoutIntent=false;history.replaceState(null,'','/portal');
+  const guest=pendingRetail();
+  if(guest.length){
+   lock(true);setStatus('Saving your skincare selections…');
+   let message='';
+   try{
+    const {cart}=await api('/api/member/cart');
+    if(stamp!==epoch)return;
+    await api('/api/member/cart/update',{method:'POST',body:{operation:'import_retail',items:guest,expected_revision:cart.revision}});
+    if(stamp===epoch){clearImportedRetail(guest);message='Skincare selections imported.';}
+   }catch(e){if(stamp===epoch)message='Cart import not confirmed. Your selections remain available. '+errorText(e);}
+   finally{if(stamp===epoch)lock(false);}
+   if(stamp===epoch)await show('cart',message);
+  }else await show('cart');
+ }else await show(activeViews()[0]);
 }
 $('login-form').addEventListener('submit',async event=>{
  event.preventDefault();if(busy)return;const input=$('fixture-token'),candidate=input.value;input.value='';

@@ -10,7 +10,7 @@ const headers=Object.freeze({'cache-control':'no-store','x-content-type-options'
 export async function createPortalAssetHandler({memberPreview=false}={}){
  const assets=new Map(await Promise.all(Object.entries(definitions).map(async ([path,[file,type]])=>[path,{type,body:await readFile(new URL(file,import.meta.url))}])));
  if(memberPreview){
-  for(const path of ['/shop.html','/checkout.html','/memberships.html']){
+  for(const path of ['/shop.html','/checkout.html','/memberships.html','/pricing.html']){
    let html=await readFile(new URL('../..'+path,import.meta.url),'utf8');
    html=html.replace(/<link rel="canonical"[^>]*>/g,'').replace(/href="\/styles\.css\?[^"]+"/g,'href="/styles.css"');
    html=html.replace(/data-demo-signup href="\/contact\.html">Ask about free account access/g,'data-demo-signup href="/portal#checkout">Create free demo account').replace(/data-demo-login href="\/contact\.html">Contact us about your membership/g,'data-demo-login href="/portal#checkout-login">Sign in to demo account');

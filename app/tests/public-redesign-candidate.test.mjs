@@ -344,3 +344,18 @@ test('public member entry points link to inquiry and clearly gated access, never
  assert.match(html,/Login and online billing are not currently available/);
  assert.doesNotMatch(html,/<input\b[^>]*type="password"|\/api\/demo-member\//i);
 });
+
+test('unified member draft catalog matches public reference prices, with medical add-ons and variable pricing excluded',async()=>{
+ const {referenceCartCatalog}=await import('../lib/reference-member-cart-catalog.mjs');
+ const publicRows=JSON.parse(read('shop.js').match(/const rows=(\[.*\]);/)[1]);
+ assert.deepEqual(referenceCartCatalog.filter(x=>x.kind==='retail').map(x=>[x.sku,x.name,x.size,x.cents]),publicRows);
+ const pricing=main(read('pricing.html'));
+ for(const row of referenceCartCatalog.filter(x=>x.kind==='iv')){
+  assert.ok(pricing.includes('<strong>'+row.name+'</strong>'),row.sku);
+  assert.ok(pricing.includes('<b>$'+row.cents/100+'</b>'),row.sku);
+  assert.equal(row.max,1);
+ }
+ assert.ok(!referenceCartCatalog.some(x=>/add.on|glutathione|high.dose|additional_hydration/i.test(x.sku)));
+ assert.deepEqual(referenceCartCatalog.filter(x=>x.kind==='membership').map(x=>[x.sku,x.cents]),[['membership_wellness',9900],['membership_performance',19900],['membership_elite',39900]]);
+ assert.doesNotMatch(read('shop.js'),/iv_basic_hydration|membership_performance/);
+});

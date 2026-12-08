@@ -37,7 +37,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.deepEqual(race.map(x=>x.status).sort(),[201,409]);
   const created=race.find(x=>x.status===201);
   assert.deepEqual(created.json.account,{status:'created',membership:'pending_enrollment',billing:'disabled'});
-  assert.equal((await signup(b)).status,201);
+  assert.equal((await signup({username:b.username,password:b.password})).status,201);
   const rows=(await db.query('SELECT username,password_salt,password_hash,plan_interest FROM oa_private.fixture_member_accounts')).rows;
   assert.equal(rows.length,2);
   for(const row of rows){assert.equal(row.password_salt.length,16);assert.equal(row.password_hash.length,32);assert.ok(!row.password_hash.equals(Buffer.from(a.password)));}
@@ -54,7 +54,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
   const meA=await account(tokenA),meB=await account(tokenB);assert.equal(meA.status,200);assert.equal(meB.status,200);
   idA=meA.json.account.id;
   assert.notEqual(idA,meB.json.account.id);
-  assert.equal(meA.json.account.plan_interest,'performance');assert.equal(meB.json.account.plan_interest,'elite');
+  assert.equal(meA.json.account.plan_interest,'performance');assert.equal(meB.json.account.plan_interest,'undecided');
   assert.equal(meA.json.account.membership,'pending_enrollment');assert.equal(meA.json.account.billing,'disabled');
   assert.equal(meA.json.account.benefits,'unavailable_pending_policy');
   assert.deepEqual(Object.keys(meA.json.account).sort(),['benefits','billing','id','membership','plan_interest','status','username']);
@@ -93,10 +93,38 @@ test('registered demo member accounts persist, enforce isolation and never activ
   await assert.rejects(()=>db.query("INSERT INTO oa_private.fixture_member_redemptions(member_id,grant_id,status,occurred_at) VALUES($1,$2,'confirmed',now())",[idA,b.historical]),{code:'23503'});
   for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_member_grants')),{code:'42501'});
  });
+ await t.test('unified draft cart is own-account only, priced from server references and safely imported',async()=>{
+  const read=token=>request('/api/member/cart',{token});
+  const change=(token,items,expected_revision,operation='replace')=>request('/api/member/cart/update',{token,body:{operation,items,expected_revision}});
+  const sku='neocutis_bio_serum_firm_30ml',second='neocutis_bio_cream_firm_50ml';
+  assert.equal((await read()).status,401);assert.equal((await read(workforce)).status,403);
+  assert.deepEqual((await read(tokenA)).json.cart.selections,[]);assert.deepEqual((await read(tokenB)).json.cart.selections,[]);
+  assert.equal((await change(undefined,[[sku,1]],0)).status,401);
+  assert.equal((await change(workforce,[[sku,1]],0)).status,403);
+  for(const items of [[[sku,1,5]],[[sku,11]],[[sku,1],[sku,1]],[['unknown',1]],[['membership_elite',2]],[['membership_elite',1],['membership_wellness',1]],[['iv_nad250',1],['iv_basic_hydration',1]]])assert.equal((await change(tokenA,items,0)).status,400);
+  assert.equal((await change(tokenA,[['iv_basic_hydration',1]],0,'import_retail')).status,400);
+  assert.equal((await request('/api/member/cart/update',{token:tokenA,body:{operation:'replace',items:[[sku,1]],expected_revision:0,member_id:(await account(tokenB)).json.account.id}})).status,400);
+  const imported=await change(tokenA,[[sku,2]],0,'import_retail');assert.equal(imported.status,200);assert.equal(imported.json.cart.revision,1);assert.equal(imported.json.cart.one_time_cents,58000);
+  const replay=await change(tokenA,[[sku,2]],0,'import_retail');assert.equal(replay.status,200);assert.equal(replay.json.cart.revision,1);
+  const saved=await change(tokenA,[[sku,2],['iv_basic_hydration',1],['membership_performance',1]],1);
+  assert.equal(saved.status,200);assert.equal(saved.json.cart.one_time_cents,63000);assert.equal(saved.json.cart.recurring_monthly_cents,19900);
+  assert.equal(saved.json.cart.billing,'disabled');assert.equal(saved.json.cart.clinical_clearance,'not_granted');assert.equal(saved.json.cart.order,'draft_only');
+  assert.equal((await change(tokenA,[[second,1]],1)).status,409);
+  const merged=await change(tokenA,[[sku,1],[second,1]],2,'import_retail');
+  assert.equal(merged.status,200);assert.equal(merged.json.cart.one_time_cents,81800);assert.equal(merged.json.cart.recurring_monthly_cents,19900);
+  assert.equal((await change(tokenB,[[second,1]],0)).json.cart.one_time_cents,18800);
+  assert.equal((await read(tokenA)).json.cart.one_time_cents,81800);
+  assert.equal((await request('/api/member/cart?member_id='+idA,{token:tokenB})).status,400);
+  assert.equal((await request('/api/member/cart/update',{token:tokenA,body:{operation:'replace',items:[],expected_revision:3},origin:'https://foreign.invalid'})).status,403);
+  const race=await Promise.all([change(tokenB,[[sku,1]],1),change(tokenB,[[second,2]],1)]);
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_member_carts')),{code:'42501'});
+ });
  await t.test('persist across local HTTP restart, revoke on logout, expire, preserve workforce isolation',async()=>{
   await restart();
   assert.equal((await account(tokenA)).json.account.id,idA);
   assert.equal((await request('/api/member/dashboard',{token:tokenA})).json.dashboard.sample_paid_remaining,2);
+  assert.equal((await request('/api/member/cart',{token:tokenA})).json.cart.one_time_cents,81800);
   const revoked=await request('/api/demo-member/logout',{token:tokenA,body:{}});assert.equal(revoked.status,200);
   assert.equal((await account(tokenA)).status,401);
   assert.equal((await request('/api/member/dashboard',{token:tokenA})).status,401);
@@ -115,6 +143,9 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
  t.after(()=>runtime.close());
  const r=await fetch(runtime.origin+'/api/health');assert.equal((await r.json()).memberRegistration,false);
  assert.equal((await fetch(runtime.origin+'/api/member/dashboard')).status,404);
+ assert.equal((await fetch(runtime.origin+'/api/member/cart')).status,404);
+ assert.equal((await fetch(runtime.origin+'/shop.html')).status,404);
+ assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/cart'),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,404);
  assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/dashboard'),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,404);
  for(const path of ['/api/demo-member/signup','/api/demo-member/login','/api/demo-member/logout']){
   assert.equal((await fetch(runtime.origin+path,{method:'POST',headers:{origin:runtime.origin,'content-type':'application/json'},body:'{}'})).status,404);
