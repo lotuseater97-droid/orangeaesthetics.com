@@ -10,6 +10,7 @@ on:
       - 'app/receptionist/turn-detector.mjs'
       - 'app/receptionist/fixture-bridge.mjs'
       - 'app/receptionist/real-bridge-demo.mjs'
+      - 'app/receptionist/local-doctor.mjs'
       - 'app/receptionist/offline-asr.mjs'
       - 'app/receptionist/asr-worker.py'
       - 'app/receptionist/local-tts.mjs'
@@ -50,6 +51,8 @@ jobs:
             echo "$expected  $model.zip" | sha256sum -c -
             unzip -q "$model.zip"
           done
+      - name: Verify voice prerequisites after explicit local setup
+        run: node app/receptionist/local-doctor.mjs --synthetic --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42
       - name: Run real local ASR on synthesized narrowband test phrases
         run: |
           python app/receptionist/asr-benchmark.py --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42 > /tmp/oa-asr-results.json

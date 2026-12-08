@@ -24,3 +24,21 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s app/receptionist -p 'test_*.py'
+  windows-synthetic:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check preview prerequisites
+        run: node app/receptionist/local-doctor.mjs --synthetic --preview-only
+      - name: Run synthetic Node tests
+        shell: pwsh
+        run: node --test (Get-ChildItem app/receptionist/tests/*.test.mjs | ForEach-Object { $_.FullName })
+      - run: python -m unittest discover -s app/receptionist -p 'test_*.py'

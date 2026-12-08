@@ -2,7 +2,7 @@
 import {spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
 export class OfflineAsr {
- static async start({synthetic,enModel,esModel,python="python3",workerPath=fileURLToPath(new URL("./asr-worker.py",import.meta.url)),timeoutMs=10000,startupMs=45000}={}){
+ static async start({synthetic,enModel,esModel,python=process.env.OA_DEMO_PYTHON||(process.platform==="win32"?"python":"python3"),workerPath=fileURLToPath(new URL("./asr-worker.py",import.meta.url)),timeoutMs=10000,startupMs=45000}={}){
   if(synthetic!==true||typeof enModel!=="string"||!enModel||typeof esModel!=="string"||!esModel||!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>30000||!Number.isInteger(startupMs)||startupMs<100||startupMs>60000)throw Error("Invalid synthetic speech configuration");
   const instance=new OfflineAsr({enModel,esModel,python,workerPath,timeoutMs,startupMs});
   try{await instance.ready;return instance}catch(e){instance.close();throw e}
