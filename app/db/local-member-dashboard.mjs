@@ -1,0 +1,61 @@
+// Read-only dashboard over a verified disposable fixture. No real enrollment or redemption.
+import {readFileSync} from 'node:fs';
+import {isDisposablePostgres} from './local-postgres-fixture.mjs';
+import {syntheticIds} from '../lib/synthetic-business-store.mjs';
+import {membershipOverview} from '../lib/membership-operations.mjs';
+import {BusinessError} from '../lib/business-api.mjs';
+const names={wellness:'Wellness',performance:'Performance',elite:'Elite'};
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const cents=value=>{if(typeof value!=='string'||!/^(0|[1-9]\d*)$/.test(value)||!Number.isSafeInteger(Number(value)))throw Error('Invalid fixture amount');return Number(value);};
+export function createLocalMemberDashboard({db,now=()=>Date.now()}={}){
+ if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
+ const catalog=JSON.parse(readFileSync(new URL('../catalog.json',import.meta.url),'utf8'));
+ const plans=catalog.memberships.map(({code,price_cents,credits,discount_percent})=>{
+  if(!Object.hasOwn(names,code)||!Number.isSafeInteger(price_cents)||price_cents<=0||!Number.isSafeInteger(credits)||credits<1||!Number.isInteger(discount_percent)||discount_percent<0||discount_percent>100)throw Error('Invalid membership catalog');
+  return Object.freeze({code,name:names[code],price_cents,credits,discount_percent});
+ });
+ if(plans.length!==3||new Set(plans.map(p=>p.code)).size!==3)throw Error('Invalid membership catalog');
+ // One SQL statement = consistent snapshot. Account/tenant scope is server-derived.
+ const sql=`SELECT a.plan_interest,
+  COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.period_start DESC,s.id) FROM oa_private.fixture_member_subscriptions s WHERE s.member_id=a.id),'[]'::jsonb) AS subscriptions,
+  COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.valid_from,g.id) FROM oa_private.fixture_member_grants g WHERE g.member_id=a.id),'[]'::jsonb) AS grants,
+  COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.occurred_at,r.id) FROM oa_private.fixture_member_redemptions r WHERE r.member_id=a.id),'[]'::jsonb) AS redemptions,
+  COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM (
+    SELECT p.id,p.service_code,p.requested_at,p.status FROM oa_private.fixture_member_contacts c
+    JOIN public.oa_appointments p ON p.organization_id=c.organization_id AND p.contact_id=c.contact_id
+    WHERE c.member_id=a.id AND c.organization_id=$2 ORDER BY p.requested_at DESC,p.id LIMIT 50
+  ) v),'[]'::jsonb) AS appointments,
+  COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM (
+    SELECT i.id,i.status,i.total_cents::text AS total_cents,i.balance_cents::text AS balance_cents,i.currency,i.created_at
+    FROM oa_private.fixture_member_contacts c JOIN public.oa_invoices i ON i.organization_id=c.organization_id AND i.contact_id=c.contact_id
+    WHERE c.member_id=a.id AND c.organization_id=$2 AND i.status<>'draft' ORDER BY i.created_at DESC,i.id LIMIT 50
+  ) v),'[]'::jsonb) AS invoices,
+  COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM (
+    SELECT p.id,p.invoice_id,p.amount_cents::text AS amount_cents,p.status,p.created_at
+    FROM oa_private.fixture_member_contacts c JOIN public.oa_invoices i ON i.organization_id=c.organization_id AND i.contact_id=c.contact_id
+    JOIN public.oa_payments p ON p.organization_id=i.organization_id AND p.invoice_id=i.id
+    WHERE c.member_id=a.id AND c.organization_id=$2 AND i.status<>'draft' AND p.status IN ('succeeded','refunded')
+    ORDER BY p.created_at DESC,p.id LIMIT 50
+  ) v),'[]'::jsonb) AS receipts
+ FROM oa_private.fixture_member_accounts a WHERE a.id=$1`;
+ return async function dashboard({user_id,organization_id,localMember}={}){
+  if(localMember!==true||organization_id!==syntheticIds.org||!uuid.test(user_id??''))throw new BusinessError('FORBIDDEN','Registered demo member required');
+  const row=(await db.query(sql,[user_id,organization_id])).rows[0];
+  if(!row)throw new BusinessError('NOT_FOUND','Demo account unavailable');
+  const projection=membershipOverview({member_id:user_id,subscriptions:row.subscriptions,grants:row.grants,redemptions:row.redemptions,now:new Date(now()).toISOString(),expirationApproved:false});
+  const planBySubscription=new Map(row.subscriptions.map(s=>[s.id,s.plan_code]));
+  const subscriptionByGrant=new Map(row.grants.map(g=>[g.id,g.subscription_id]));
+  return {
+   plan_interest:row.plan_interest,plans,
+   enrollment:'pending_enrollment',billing:'disabled',redemption:'disabled',expirationApproved:false,
+   sample_subscriptions:projection.subscriptions.map(s=>({plan:planBySubscription.get(s.id),state:s.state,period_start:s.period_start,period_end:s.period_end,payment_verified:s.payment_verified})),
+   // Historical unused value remains visible even when the current subscription is ineligible.
+   sample_credit_balance:projection.available_credits,
+   sample_grants:projection.credits.map(g=>({id:g.id,plan:planBySubscription.get(subscriptionByGrant.get(g.id)),quantity:g.quantity,redeemed:g.redeemed,remaining:g.remaining,valid_from:g.valid_from,proposed_expiry:g.expires_at,expired:g.expired})),
+   appointments:row.appointments,
+   invoices:row.invoices.map(i=>({...i,total_cents:cents(i.total_cents),balance_cents:cents(i.balance_cents)})),
+   receipts:row.receipts.map(r=>({...r,amount_cents:cents(r.amount_cents)})),
+   history_limit:50,history_complete:false
+  };
+ };
+}

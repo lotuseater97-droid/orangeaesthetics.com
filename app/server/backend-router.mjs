@@ -29,7 +29,8 @@ const routeDefs=Object.freeze([
 const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/demo-member/signup',access:'explicit disposable fixture; fake credentials only'},
  {method:'POST',path:'/api/demo-member/login',access:'explicit disposable fixture; fake credentials only'},
- {method:'POST',path:'/api/demo-member/logout',access:'own synthetic session'}
+ {method:'POST',path:'/api/demo-member/logout',access:'own synthetic session'},
+ {method:'GET',path:'/api/member/dashboard',access:'own registered demo member; read only'}
 ]);
 export const backendRoutes=({memberRegistration=false}={})=>structuredClone(memberRegistration?[...routeDefs,...registrationRoutes]:routeDefs);
 function uniqueHeaders(req){
@@ -144,8 +145,12 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     }
    }
    const token=getToken(req),actor=await identity(token);
-   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member'});}
+   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true});}
    if(path==='/api/member/me'){queryParams(url,[]);if(actor.role!=='member')fail('FORBIDDEN','Member required');return json(200,{account:actor.account??{id:actor.user_id,status:'synthetic',benefits:'unavailable_pending_policy',billing:'disabled'}});}
+   if(path==='/api/member/dashboard'){
+    queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
+    return json(200,{dashboard:await memberAuth.dashboard(actor)});
+   }
    if(path==='/api/owner/records'){
     queryParams(url,['collection','limit']);await workforce(token);
     const collection=url.searchParams.get('collection'),limit=limitValue(url);

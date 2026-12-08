@@ -2,8 +2,10 @@
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
+const memberViews=['account','membership','benefits','memberVisits','receipts'];
+const activeViews=()=>role==='member'&&registeredMember?memberViews:roles[role]??[];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
 const human=value=>String(value??'—').replaceAll('_',' ');
@@ -41,14 +43,41 @@ function collection(name,data){const p=panel(labels[name]),r=data.records;
  if(name==='expenses')table(p,['Date','Category','Amount','Status','Review'],r.map(x=>[textDate(x.incurred_on),human(x.category),money(x.amount_cents),chip(x.status),expenseControls(x)]));
  p.append(el('p','Showing up to 50 records; not a complete register.','fine'));
 }
+function renderMemberDashboard(name,d){
+ const safety=panel('Development preview');
+ safety.append(el('p','Invented records only. Billing, treatment redemption and automatic expiration are disabled. Sample credits are not a treatment authorization.','fine'));
+ if(name==='membership'){
+  const p=panel('Membership options');
+  p.append(el('p','Enrollment: '+human(d.enrollment)),el('p','Plan interest: '+human(d.plan_interest)));
+  const grid=el('div','','metrics');
+  for(const plan of d.plans){const box=el('div','','metric');box.append(el('span',plan.name+(plan.code===d.plan_interest?' · Your preference':'')),el('strong',money(plan.price_cents)+'/mo'),el('p',plan.credits+' included IV entitlement'+(plan.credits===1?'':'s')+' per month'),el('p',plan.discount_percent+'% eligible Orange Aesthetics discount'));grid.append(box);}
+  p.append(grid,el('p','Wellness includes Mini PlenishIV; Performance and Elite include qualifying drips. NAD+ is separate. Terms and eligibility are subject to review. No online activation.','fine'));
+  const h=panel('Simulated subscription history');table(h,['Plan','Status','Period start','Period end','Sample payment'],d.sample_subscriptions.map(x=>[human(x.plan),chip(x.state),textDate(x.period_start),textDate(x.period_end),x.payment_verified?'Verified fixture':'Not verified']));
+ }else if(name==='benefits'){
+  const p=panel('Sample IV benefit balance'),grid=el('div','','metrics');
+  metric(grid,'Current-period sample credits',d.sample_credit_balance);
+  metric(grid,'Historical unused credits',d.sample_grants.reduce((sum,g)=>sum+g.remaining,0));
+  p.append(grid,el('p','The proposed expiration date is informational only. Paid value is retained pending legal review. No credits can be redeemed in this demo.','fine'));
+  table(p,['Plan','Issued','Used','Remaining','Issue date','Proposed expiry'],d.sample_grants.map(g=>[human(g.plan),g.quantity,g.redeemed,g.remaining,textDate(g.valid_from),textDate(g.proposed_expiry)]));
+ }else if(name==='memberVisits'){
+  const p=panel('Your appointment history');table(p,['Requested time','Service','Status'],d.appointments.map(x=>[textDate(x.requested_at),human(x.service_code),chip(x.status)]));
+  p.append(el('p','Read only. No appointment request or treatment is sent.','fine'));
+ }else if(name==='receipts'){
+  const p=panel('Your invoices');table(p,['Invoice','Date','Status','Total','Balance'],d.invoices.map(x=>[x.id.slice(-8),textDate(x.created_at),chip(x.status),money(x.total_cents),money(x.balance_cents)]));
+  const r=panel('Sample payment receipts');table(r,['Receipt','Invoice','Date','Status','Amount'],d.receipts.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),chip(x.status),money(x.amount_cents)]));
+  r.append(el('p','No real charge or payment receipt has been issued.','fine'));
+ }
+ content.append(el('p','History displays up to '+d.history_limit+' records per appointment, invoice and receipt list.','fine'));
+}
 async function show(name,message=''){
- if(!roles[role]?.includes(name)||busy||pending)return;
+ if(!activeViews().includes(name)||busy||pending)return;
  const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=labels[name];for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const opts=name==='expenses'?await api('/api/owner/expense-options'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
-  else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','No active plan, renewal, credit balance or receipts. Enrollment and clinical review are not completed.','fine'));}
+  else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
+  else if(memberViews.includes(name))renderMemberDashboard(name,data.dashboard);
   else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
   else{collection(name,data);if(opts)expenseForm(opts.options);}
   setStatus(message||'Synthetic records loaded.');
@@ -79,10 +108,10 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- token=candidate;role=session.role;registeredMember=member;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
+ token=candidate;role=session.role;registeredMember=session.registeredMember===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
- for(const name of roles[role]){const b=action(labels[name],()=>show(name));b.dataset.view=name;nav.append(b);}
- busy=false;await show(roles[role][0]);
+ for(const name of activeViews()){const b=action(labels[name],()=>show(name));b.dataset.view=name;nav.append(b);}
+ busy=false;await show(activeViews()[0]);
 }
 $('login-form').addEventListener('submit',async event=>{
  event.preventDefault();if(busy)return;const input=$('fixture-token'),candidate=input.value;input.value='';
