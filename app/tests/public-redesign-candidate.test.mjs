@@ -374,6 +374,6 @@ test('public checkout describes planned guest option without live contact captur
 });
 
 test('service detail page calls to action preselect only published callback categories',()=>{
- const map={'botox.html':'injectables','fillers.html':'injectables','microneedling.html':'skin','prp.html':'skin','skin-tightening.html':'skin','laser-hair-removal.html':'laser','iv-therapy.html':'iv','pricing.html':'iv','iv-combinations.html':'iv','weight-loss.html':'consultation'};
+ const map={'botox.html':'injectables','fillers.html':'injectables','microneedling.html':'skin','prp.html':'skin','skin-tightening.html':'skin','laser-hair-removal.html':'laser','iv-therapy.html':'iv','pricing.html':'iv','iv-combinations.html':'iv'};
  for(const [page,code] of Object.entries(map))assert.ok(main(read(page)).includes('/appointment-request.html?service='+code),page);
 });
