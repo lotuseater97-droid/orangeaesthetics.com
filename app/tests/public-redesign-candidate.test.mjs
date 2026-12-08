@@ -15,6 +15,7 @@ test('each public page has visible Shop navigation, a Wellness submenu, consiste
   const shop='<a href="/shop.html"'+current('shop.html')+'>Shop</a>';
   assert.ok(nav.includes(wellness+shop),page);
   assert.match(nav,/Botox, Dysport &amp; Xeomin/,page);
+  assert.match(nav,/class="nav-cta" href="\/appointment-request\.html"[^>]*>Request Service<\/a>/,page);
   assert.doesNotMatch(html,/href="\/provider\.html"/,page);
   assert.match(nav,/\/skin-tightening\.html/,page);
   assert.match(html,/<div class="oa-site-search" role="search" hidden>/,page);
@@ -34,7 +35,7 @@ test('each public page has visible Shop navigation, a Wellness submenu, consiste
  for(const path of targets)assert.ok(pages.includes(path),path);
 });
 test('home contains exactly four main sections, two core service paths, pricing and appointment; no partner promotion',()=>{
- const html=main(read('index.html'));assert.equal((html.match(/<section\b/g)||[]).length,4);assert.equal((html.match(/<h1\b/g)||[]).length,1);for(const value of ['Where beauty','Medical Aesthetics','IV Therapy','$11','$99','Request appointment'])assert.ok(html.includes(value),value);
+ const html=main(read('index.html'));assert.equal((html.match(/<section\b/g)||[]).length,4);assert.equal((html.match(/<h1\b/g)||[]).length,1);for(const value of ['Where beauty','Medical Aesthetics','IV Therapy','$11','$99','Request a service'])assert.ok(html.includes(value),value);
  assert.doesNotMatch(html,/Flourish Longer|Pacific Urgent Care|wellness\.html/);
 });
 test('Wellness is unique and self-canonical with independent partner pathways, no duplicate IV price menu',()=>{
@@ -370,4 +371,9 @@ test('public checkout describes planned guest option without live contact captur
  const html=main(read('checkout.html'));
  assert.match(html,/data-guest-preview href="\/contact\.html">Ask about guest checkout/);
  assert.doesNotMatch(html,/\/guest-checkout|\/api\/demo-guest-retail|<input\b[^>]*type="email"/);
+});
+
+test('service detail page calls to action preselect only published callback categories',()=>{
+ const map={'botox.html':'injectables','fillers.html':'injectables','microneedling.html':'skin','prp.html':'skin','skin-tightening.html':'skin','laser-hair-removal.html':'laser','iv-therapy.html':'iv','pricing.html':'iv','iv-combinations.html':'iv','weight-loss.html':'consultation'};
+ for(const [page,code] of Object.entries(map))assert.ok(main(read(page)).includes('/appointment-request.html?service='+code),page);
 });

@@ -21,7 +21,7 @@
   ['Medical weight management','/weight-loss.html','weight loss weightloss medical consultation medication assisted pacific'],
   ['NEOCUTIS skincare shop','/shop.html','store products skin care bio serum firm bio cream riche lumiere neo firm hyalis neo cleanse exfoliating gentle bio gel neo restore masks aftercare'],
   ['Contact & location','/contact.html','hours address phone directions parking visit clinic'],
-  ['Request an appointment','/appointment-request.html','appointment scheduling consultation book contact'],
+  ['Request a service','/appointment-request.html','appointment scheduling consultation book contact callback request'],
   ['About Orange Aesthetics','/about.html','about clinic medical aesthetics']
  ];
  const normalize=value=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();

@@ -84,7 +84,33 @@ try{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
     assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
    }
-   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true});
+   // The actual public source form must reach the same protected staff queue, without signup.
+   await member.goto(runtime.origin+'/appointment-request.html');
+   await member.getByRole('heading',{name:'Request a service.'}).waitFor();
+   assert.match(await member.locator('main').innerText(),/Fictional details only/);
+   assert.equal(await member.locator('main input[type="date"],main input[type="time"],main input[type="password"]').count(),0);
+   await member.locator('#full-name').fill('Demo Customer Public-'+width);
+   await member.locator('#email').fill('demo-public-'+width+'@example.invalid');
+   await member.locator('#phone').fill('202-555-0103');
+   assert.equal(await member.locator('#phone').evaluate(e=>e.checkValidity()),true);
+   await member.locator('#service').selectOption('Skin rejuvenation');
+   await member.getByRole('button',{name:'Request a callback',exact:true}).click();
+   await member.waitForFunction(()=>document.getElementById('appointment-message').textContent.includes('No appointment has been booked.'));
+   assert.equal(await member.locator('#full-name').inputValue(),'');
+   await member.screenshot({path:join(output,'public-callback-confirmed-'+width+'.png'),fullPage:true});
+   await staff.locator('#refresh').click();await wait(staff,'Synthetic records loaded.');
+   const guest=staff.locator('tbody tr').filter({hasText:'Demo Customer Public-'+width});
+   assert.equal(await guest.count(),1);assert.match(await guest.innerText(),/Guest · public website/);
+   assert.match(await guest.innerText(),/Skin rejuvenation/);assert.ok((await guest.innerText()).includes('demo-public-'+width+'@example.invalid'));
+   await guest.getByRole('button',{name:'Mark contacted',exact:true}).click();await wait(staff,'Demo callback queue updated.');
+   assert.match(await guest.innerText(),/contacted/);
+   assert.equal(await guest.getByRole('button',{name:'Arrange appointment',exact:true}).count(),0);
+   await guest.getByRole('button',{name:'Close request',exact:true}).click();await wait(staff,'Demo callback queue updated.');
+   assert.match(await guest.innerText(),/closed/);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,prior+1);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,prior+1);
+   for(const page of [member,staff])assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true,actualPublicForm:true,sharedQueue:true,noGuestAccount:true});
   }finally{for(const c of contexts)await c.close();}
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
