@@ -1,0 +1,41 @@
+name: Public redesign browser review
+on:
+  push:
+    branches: [public-redesign-candidate, release/public-redesign-20261207, main, orange-completion, review/public-backend-reconciliation-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/public-redesign-candidate' || github.ref == 'refs/heads/release/public-redesign-20261207' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/orange-completion' || github.ref == 'refs/heads/review/public-backend-reconciliation-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/oa-browser" --no-audit --no-fund --ignore-scripts playwright@1.58.2
+          node "$RUNNER_TEMP/oa-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Check actual candidate page layouts and selected asset
+        run: |
+          OA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/oa-browser/node_modules/playwright/index.mjs" OA_BROWSER_OUTPUT="$RUNNER_TEMP/oa-browser-review" OA_OFFLINE_OUTPUT="$RUNNER_TEMP/oa-offline-review" node scripts/check-public-redesign-browser.mjs
+      - name: Save responsive review screenshots and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-redesign-browser-review
+          path: ${{ runner.temp }}/oa-browser-review/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Save verified offline website review package
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-redesign-offline-review
+          path: ${{ runner.temp }}/oa-offline-review/
+          if-no-files-found: error
+          retention-days: 7
