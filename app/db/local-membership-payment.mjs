@@ -97,6 +97,7 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
   if(event.livemode!==false||event.type!=='charge.refunded'||!/^evt_fixture_[a-f0-9]{32}$/.test(event.id)||c.object!=='charge'||!/^in_fixture_[a-f0-9]{32}$/.test(c.invoice??'')||!/^re_fixture_[a-f0-9]{32}$/.test(c.refund_id??'')||c.refunded!==true||c.currency!=='usd'||!Number.isSafeInteger(c.amount_refunded)||c.amount_refunded<=0||c.amount!==c.amount_refunded)fail('VALIDATION','Only verified full synthetic refunds are supported');
   const fingerprint=createHash('sha256').update(JSON.stringify([event.type,c.invoice,c.refund_id,c.amount_refunded,c.currency])).digest('hex');
   return transaction(async({query:q})=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-refund:'+c.refund_id]);
    const initial=(await q('SELECT member_id FROM oa_private.fixture_membership_checkouts WHERE invoice_ref=$1',[c.invoice])).rows[0];
    if(!initial)fail('NOT_FOUND','Test invoice unavailable');
    await lock(q,initial.member_id);
@@ -104,6 +105,7 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
    if(order.amount_cents!==c.amount_refunded||order.state==='pending')fail('CONFLICT','Refund does not match paid test invoice');
    const replay=(await q('SELECT * FROM oa_private.fixture_membership_payment_events WHERE event_id=$1',[event.id])).rows[0];
    if(replay&&(replay.checkout_id!==order.id||replay.fingerprint!==fingerprint))fail('CONFLICT','Payment event identity mismatch');
+   if((await q('SELECT 1 FROM oa_private.fixture_membership_incremental_refunds WHERE checkout_id=$1 OR refund_ref=$2',[order.id,c.refund_id])).rows.length||(await q('SELECT 1 FROM oa_private.fixture_test_purchase_refunds WHERE refund_ref=$1',[c.refund_id])).rows.length)fail('CONFLICT','Incremental refund history requires incremental reconciliation');
    const existing=(await q('SELECT * FROM oa_private.fixture_membership_refunds WHERE checkout_id=$1',[order.id])).rows[0];
    if(existing&&(existing.refund_ref!==c.refund_id||existing.amount_cents!==c.amount_refunded))fail('CONFLICT','Different refund already recorded');
    const at=new Date(time()).toISOString();
