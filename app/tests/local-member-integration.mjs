@@ -14,13 +14,13 @@ test('registered demo member accounts persist, enforce isolation and never activ
  assert.throws(()=>createLocalMemberAuth({db:{mode:'disposable-postgres'}}),/Verified disposable fixture/);
  const db=await startDisposablePostgres();let runtime;
  t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
- let now=Date.now();
+ let now=Date.now(),memberAuth;
  const workforce=randomBytes(32).toString('base64url');
  const manager=randomBytes(32).toString('base64url'),other=randomBytes(32).toString('base64url');
  const ma=randomBytes(32).toString('base64url'),noMfa=randomBytes(32).toString('base64url');
  const sessions=[[workforce,i.owner,i.org],[manager,i.manager,i.org],[other,i.otherOwner,i.otherOrg],[ma,i.ma,i.org]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+86400000}));
  sessions.push({token:noMfa,user_id:i.clinician,organization_id:i.org,active:true,mfaVerified:false,expiresAt:now+86400000});
- const restart=async()=>{if(runtime){await runtime.close();runtime=null;}runtime=await startLocalBackend({sessions,memberAuth:createLocalMemberAuth({db,now:()=>now}),now:()=>now});};
+ const restart=async()=>{if(runtime){await runtime.close();runtime=null;}memberAuth=createLocalMemberAuth({db,now:()=>now});runtime=await startLocalBackend({sessions,memberAuth,now:()=>now});};
  await restart();
  const request=async(path,{body,token,origin,method=body===undefined?'GET':'POST'}={})=>{
   const res=await fetch(runtime.origin+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:origin??runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
@@ -200,6 +200,37 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.equal((await scan(ma,rollback.token)).status,200);
   for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT token_hash FROM oa_private.fixture_checkin_credentials')),{code:'42501'});
  });
+ await t.test('native station has separate revocable arrival-only authorization',async()=>{
+  const key='oas1_'+randomBytes(32).toString('base64url'),station=await memberAuth.checkin.provisionStation(key);
+  assert.equal(Date.parse(station.expires_at)-now,8*60*60*1000);
+  const issue=async token=>(await request('/api/member/check-in/issue',{token,body:{}})).json.credential.token;
+  const send=async (credential,body,headers={})=>{
+   const res=await fetch(runtime.origin+'/api/demo-station/check-in',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+credential,...headers},body:JSON.stringify(body)});
+   return {status:res.status,json:await res.json()};
+  };
+  const code=await issue(tokenA);
+  for(const bad of [workforce,tokenA,'oas1_'+randomBytes(32).toString('base64url')])assert.equal((await send(bad,{token:code})).status,401);
+  assert.equal((await send(key,{token:code},{origin:runtime.origin})).status,403);
+  assert.equal((await send(key,{token:code},{'sec-fetch-site':'same-origin'})).status,403);
+  assert.equal((await send(key,{token:code,role:'owner'})).status,400);
+  assert.equal((await send(key,{token:'not-a-code'})).status,400);
+  for(const path of ['/api/private/session','/api/member/me','/api/member/cart','/api/owner/overview','/api/staff/check-in/history'])assert.equal((await request(path,{token:key})).status,401);
+  const race=await Promise.all([send(key,{token:code}),send(key,{token:code})]);
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,404]);
+  assert.deepEqual(race.find(r=>r.status===200).json,{synthetic:true,arrival:{status:'recorded',identity_verified:false,eligibility_verified:false,clinical_clearance:'not_granted',redemption:'disabled'}});
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_checkin_scans WHERE station_id=$1 AND scanned_by=$1',[station.id])).rows[0].n,1);
+  const queue=(await request('/api/staff/check-in/history',{token:ma})).json.station_arrivals;
+  assert.equal(queue.length,1);assert.equal(queue[0].username,a.username);
+  assert.equal((await request('/api/staff/check-in/history',{token:other})).status,403);
+  const second=await issue(tokenB);
+  await memberAuth.checkin.revokeStation(station.id);
+  assert.equal((await send(key,{token:second})).status,401);
+  assert.equal((await request('/api/staff/check-in/scan',{token:ma,body:{token:second}})).status,200);
+  const expired='oas1_'+randomBytes(32).toString('base64url'),old=await memberAuth.checkin.provisionStation(expired);
+  await db.query('UPDATE oa_private.fixture_checkin_stations SET created_at=$2,expires_at=$3 WHERE id=$1',[old.id,new Date(now-3600000).toISOString(),new Date(now).toISOString()]);
+  assert.equal((await send(expired,{token:await issue(tokenB)})).status,401);
+  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT token_hash FROM oa_private.fixture_checkin_stations')),{code:'42501'});
+ });
  await t.test('persist across local HTTP restart, revoke on logout, expire, preserve workforce isolation',async()=>{
   await restart();
   assert.ok((await request('/api/staff/check-in/history',{token:ma})).json.records.length>=1);
@@ -227,6 +258,8 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
  assert.equal((await fetch(runtime.origin+'/api/member/dashboard')).status,404);
  assert.equal((await fetch(runtime.origin+'/api/member/cart')).status,404);
  assert.equal((await fetch(runtime.origin+'/api/staff/check-in/history')).status,404);
+ assert.equal((await fetch(runtime.origin+'/api/demo-station/check-in',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,404);
+ assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/demo-station/check-in',{method:'POST'}),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,405);
  assert.equal((await fetch(runtime.origin+'/checkin-decoder.mjs')).status,404);
  assert.match((await fetch(runtime.origin+'/portal')).headers.get('permissions-policy'),/camera=\(\)/);
  assert.equal((await fetch(runtime.origin+'/api/member/check-in/issue',{method:'POST',headers:{origin:runtime.origin,'content-type':'application/json'},body:'{}'})).status,404);

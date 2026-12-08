@@ -3,13 +3,18 @@
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../db/local-member-auth.mjs';
 import {startLocalBackend} from './local-backend.mjs';
+import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 let db,runtime;
 try{
  if(process.env.OA_SYNTHETIC_BACKEND!=='1'||(process.env.HOST&&process.env.HOST!=='127.0.0.1'))throw Error('Local synthetic mode required');
  const port=Number(process.env.OA_SYNTHETIC_PORT??8789);
  if(!Number.isInteger(port)||port<0||port>65535)throw Error('Invalid local port');
  db=await startDisposablePostgres();
- runtime=await startLocalBackend({sessions:[],memberAuth:createLocalMemberAuth({db}),port});
+ const memberAuth=createLocalMemberAuth({db});
+ if(process.env.OA_DEMO_STATION_TOKEN)await memberAuth.checkin.provisionStation(process.env.OA_DEMO_STATION_TOKEN);
+ const sessions=[];
+ if(process.env.OA_SYNTHETIC_OWNER_TOKEN)sessions.push({token:process.env.OA_SYNTHETIC_OWNER_TOKEN,user_id:syntheticIds.owner,organization_id:syntheticIds.org,active:true,mfaVerified:true,expiresAt:Date.now()+8*60*60*1000});
+ runtime=await startLocalBackend({sessions,memberAuth,port});
  console.log('Orange Aesthetics demo member access: '+runtime.origin+'/portal (fake credentials only)');
  let closing=false;
  const close=async()=>{if(closing)return;closing=true;try{await runtime.close();}finally{await db.close();}};

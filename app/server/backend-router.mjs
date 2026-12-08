@@ -39,7 +39,8 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/owner/guest-retail/suppress',access:'MFA fixture owner; suppress only'},
  {method:'POST',path:'/api/member/check-in/issue',access:'own registered demo member; opaque short-lived code'},
  {method:'POST',path:'/api/staff/check-in/scan',access:'MFA fixture staff; scan only'},
- {method:'GET',path:'/api/staff/check-in/history',access:'MFA fixture staff; own scan history'}
+ {method:'GET',path:'/api/staff/check-in/history',access:'MFA fixture staff; own scan history and station arrival queue'},
+ {method:'POST',path:'/api/demo-station/check-in',access:'expiring arrival-only station credential; native local client'}
 ]);
 export const backendRoutes=({memberRegistration=false}={})=>structuredClone(memberRegistration?[...routeDefs,...registrationRoutes]:routeDefs);
 function uniqueHeaders(req){
@@ -159,6 +160,14 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
      if(!exact(payload,[]))fail('VALIDATION','Invalid logout fields');
      const token=getToken(req);if(!(await memberAuth.verify(token)))fail('UNAUTHENTICATED','Registered demo session required');await memberAuth.logout(token);return json(200,{signedOut:true});
     }
+   }
+   if(path==='/api/demo-station/check-in'){
+    queryParams(url,[]);
+    if(req.headers.origin!==undefined||req.headers['sec-fetch-site']!==undefined)fail('FORBIDDEN','Native station client required');
+    const match=/^Bearer (oas1_[A-Za-z0-9_-]{43})$/.exec(req.headers.authorization??'');
+    if(!match)fail('UNAUTHENTICATED','Station authorization required');
+    const payload=await readJson(req);if(!exact(payload,['token']))fail('VALIDATION','Invalid station scan fields');
+    return json(200,{arrival:await memberAuth.checkin.scanStation(match[1],payload)});
    }
    const token=getToken(req),actor=await identity(token);
    if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role)});}

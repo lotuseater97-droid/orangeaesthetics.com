@@ -225,7 +225,10 @@ function renderStaffCheckin(data){
  });
  const h=panel('Your recent demo arrivals');
  table(h,['Demo member','Arrival time','Status','Next step'],data.records.map(r=>[r.username,textDate(r.scanned_at),chip(r.status),'Identity verification required']));
- h.append(el('p','Own scan history only. No clinical identity check, treatment clearance, payment confirmation or benefit redemption.','fine'));
+ h.append(el('p','Own staff scan history only. No clinical identity check, treatment clearance, payment confirmation or benefit redemption.','fine'));
+ const arrivals=panel('Reception scanner arrivals');
+ table(arrivals,['Demo member','Arrival time','Status','Next step'],(data.station_arrivals??[]).map(r=>[r.username,textDate(r.scanned_at),chip(r.status),'Identity verification required']));
+ arrivals.append(el('p','Arrival-only scanner records for this organization. Refresh to see new arrivals. The station cannot read this list.','fine'));
 }
 async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;

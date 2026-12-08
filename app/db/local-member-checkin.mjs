@@ -1,4 +1,5 @@
 // Disposable-only credential issuance and staff scan. Scanning is NOT identity verification.
+import {createHash} from 'node:crypto';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {issueOpaqueToken,isWellFormedToken,hashToken,credentialValid} from '../lib/qr-token.mjs';
 import {canResolveQr} from '../lib/checkin-policy.mjs';
@@ -8,6 +9,9 @@ import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 const org=syntheticIds.org;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const stationPattern=/^oas1_[A-Za-z0-9_-]{43}$/;
+const stationDigest=token=>createHash('sha256').update(token).digest('hex');
+const stationUnavailable=()=>fail('UNAUTHENTICATED','Station authorization unavailable');
 const staffRoles=new Set(['owner','manager','clinician','ma']);
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const unavailable=()=>fail('NOT_FOUND','Check-in credential unavailable; request a new code');
@@ -55,11 +59,28 @@ export function createLocalMemberCheckin({db,now=()=>Date.now()}={}){
    return {token,qr_matrix,issued_at:issuedAt,expires_at:expiresAt,identity_verified:false,clinical_clearance:'not_granted'};
   });
  }
- async function scan(actor,{token}){
-  const staff=staffScope(actor);limit();
+ // Local operator only, no HTTP provisioning or revocation route.
+ async function provisionStation(token){
+  if(typeof token!=='string'||!stationPattern.test(token))fail('VALIDATION','Invalid demo station credential');
+  const at=now(),created=new Date(at).toISOString(),expires=new Date(at+8*60*60*1000).toISOString();
+  const row=(await db.query('INSERT INTO oa_private.fixture_checkin_stations(organization_id,token_hash,created_at,expires_at) VALUES($1,$2,$3,$4) RETURNING id,expires_at',[org,stationDigest(token),created,expires])).rows[0];
+  return {id:row.id,expires_at:date(row.expires_at)};
+ }
+ async function revokeStation(id){
+  if(!uuid.test(id??''))fail('VALIDATION','Invalid station');
+  await db.query('UPDATE oa_private.fixture_checkin_stations SET revoked_at=$3 WHERE organization_id=$1 AND id=$2 AND revoked_at IS NULL',[org,id,new Date(now()).toISOString()]);
+ }
+ async function consume({staff,stationToken,token}){
+  limit();
   if(!isWellFormedToken(token))fail('VALIDATION','Invalid check-in code');
   const digest=hashToken(token);
   return run(async({query:q})=>{
+   let stationId=null;
+   if(stationToken!==undefined){
+    const station=(await q('SELECT id,expires_at,revoked_at FROM oa_private.fixture_checkin_stations WHERE organization_id=$1 AND token_hash=$2 FOR UPDATE',[org,stationDigest(stationToken)])).rows[0];
+    if(!station||station.revoked_at!==null||Date.parse(date(station.expires_at))<=now())stationUnavailable();
+    stationId=station.id;
+   }
    const target=(await q('SELECT member_id FROM oa_private.fixture_checkin_credentials WHERE organization_id=$1 AND token_hash=$2',[org,digest])).rows[0];
    if(!target)unavailable();
    const account=await lockAccount(q,target.member_id);
@@ -70,14 +91,20 @@ export function createLocalMemberCheckin({db,now=()=>Date.now()}={}){
    const stamped=new Date(at).toISOString();
    const changed=await q('UPDATE oa_private.fixture_checkin_credentials SET consumed_at=$3 WHERE organization_id=$1 AND id=$2 AND consumed_at IS NULL AND revoked_at IS NULL',[org,row.id,stamped]);
    if(changed.rowCount!==1)unavailable();
-   const inserted=(await q('INSERT INTO oa_private.fixture_checkin_scans(organization_id,member_id,credential_id,scanned_by,scanned_at) VALUES($1,$2,$3,$4,$5) RETURNING id,scanned_at',[org,account.id,row.id,staff,stamped])).rows[0];
-   return safeScan({...inserted,username:account.username});
+   const inserted=(await q('INSERT INTO oa_private.fixture_checkin_scans(organization_id,member_id,credential_id,scanned_by,scanned_at,station_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,scanned_at',[org,account.id,row.id,stationId??staff,stamped,stationId])).rows[0];
+   return stationId?{status:'recorded',identity_verified:false,eligibility_verified:false,clinical_clearance:'not_granted',redemption:'disabled'}:safeScan({...inserted,username:account.username});
   });
+ }
+ async function scan(actor,{token}){return consume({staff:staffScope(actor),token});}
+ async function scanStation(stationToken,{token}){
+  if(typeof stationToken!=='string'||!stationPattern.test(stationToken))stationUnavailable();
+  return consume({stationToken,token});
  }
  async function list(actor){
   const staff=staffScope(actor);
-  const {rows}=await db.query('SELECT s.id,s.scanned_at,a.username FROM oa_private.fixture_checkin_scans s JOIN oa_private.fixture_member_accounts a ON a.id=s.member_id WHERE s.organization_id=$1 AND s.scanned_by=$2 ORDER BY s.scanned_at DESC,s.id LIMIT 50',[org,staff]);
-  return {records:rows.map(safeScan),limit:50,complete:false};
+  const {rows}=await db.query('SELECT s.id,s.scanned_at,a.username FROM oa_private.fixture_checkin_scans s JOIN oa_private.fixture_member_accounts a ON a.id=s.member_id WHERE s.organization_id=$1 AND s.scanned_by=$2 AND s.station_id IS NULL ORDER BY s.scanned_at DESC,s.id LIMIT 50',[org,staff]);
+  const stationRows=(await db.query('SELECT s.id,s.scanned_at,a.username FROM oa_private.fixture_checkin_scans s JOIN oa_private.fixture_member_accounts a ON a.id=s.member_id WHERE s.organization_id=$1 AND s.station_id IS NOT NULL ORDER BY s.scanned_at DESC,s.id LIMIT 50',[org])).rows;
+  return {records:rows.map(safeScan),station_arrivals:stationRows.map(safeScan),limit:50,complete:false};
  }
- return Object.freeze({issue,scan,list});
+ return Object.freeze({issue,scan,list,provisionStation,revokeStation,scanStation});
 }

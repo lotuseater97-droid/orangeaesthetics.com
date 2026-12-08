@@ -1,0 +1,27 @@
+name: Windows check-in companion
+on:
+  push:
+    branches: [build/credential-free-backend-20261208]
+    paths:
+      - 'app/windows-checkin/**'
+      - '.github/workflows/windows-checkin-companion.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-demo:
+    if: github.ref == 'refs/heads/build/credential-free-backend-20261208'
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile unsigned demo executable and run Windows self-tests
+        shell: powershell
+        run: |
+          & app/windows-checkin/build.ps1 -Output "$env:RUNNER_TEMP\oa-checkin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orange-aesthetics-checkin-windows-demo
+          path: ${{ runner.temp }}/oa-checkin/
+          if-no-files-found: error
+          retention-days: 14
