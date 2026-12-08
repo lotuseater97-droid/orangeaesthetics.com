@@ -113,6 +113,7 @@ function validateEvent(e){if(!e||typeof e!=="object"||e.synthetic!==true||!["cal
 function step(state,event,catalog={}){
  validateEvent(event);let s={...fresh(),...state},t=normalize(event.text),l=()=>labels[s.lang],reply=(message,action="reply",request=null)=>({state:s,message,action,request});
  const reset=()=>{let stopped=s.stopped;s={...fresh(s.lang),stopped}};
+ const good=()=>{s.retries=0;};
  const unknown=()=>{s.retries++;if(s.retries>=3){reset();return reply(l().human,"handoff")}return reply(l().unknown)};
  const askPhone=(kind,service=null)=>{s.phase="number";s.kind=kind;s.service=service;s.phone=null;s.retries=0;return reply(l().number)};
  const quote=(key)=>{const p=catalog[key];s.phase="menu";s.retries=0;return reply(p?.approved===true&&typeof p[s.lang]==="string"&&p[s.lang].length<=250?p[s.lang]:l().noquote)};
@@ -128,7 +129,7 @@ function step(state,event,catalog={}){
  if(event.type==="speech"&&event.confidence<0.65)return unknown();
  if(!t)return unknown();
  if(phrase(t,["emergency","911","emergencia","chest pain","dolor de pecho","can t breathe","no puedo respirar"])){reset();return reply(l().emergency,"emergency")}
- if(phrase(t,["side effects","reaction","symptoms","efectos secundarios","reaccion","sintomas","medical advice","medical question","is it safe","contraindication","pregnant","embarazada"])){reset();return reply(l().clinical,"clinical_handoff")}
+ if(phrase(t,["side effects","reaction","symptoms","efectos secundarios","reaccion","sintomas","medical advice","medical question","is it safe","safe","safety","dose","dosage","risk","risks","contraindication","pregnant","pregnancy","embarazada","embarazo","dosis","riesgos"])){reset();return reply(l().clinical,"clinical_handoff")}
  if(["spanish","espanol","2 espanol"].includes(t)){s={...fresh("es"),stopped:s.stopped};return reply(l().welcome)}
  if(["english","ingles"].includes(t)){s={...fresh("en"),stopped:s.stopped};return reply(l().welcome)}
  if(["menu","main menu","back","atras","inicio"].includes(t)){reset();return reply(l().menu)}
@@ -146,16 +147,15 @@ function step(state,event,catalog={}){
  const key=serviceOf(t);
  if(s.phase==="service"){if(key)return askPhone("service",key);if(phrase(t,["callback","call back","general","llamada"]))return askPhone("callback");return unknown()}
  if(s.phase==="price"){if(key)return quote(key);return unknown()}
- s.retries=0;
- if(t==="1"||["services","servicios","treatments","tratamientos"].includes(t))return reply(l().services+" "+l().menu);
- if(t==="2"||phrase(t,["price","prices","cost","how much","pricing","precio","precios","cuanto","costo"])){if(key)return quote(key);s.phase="price";return reply(l().pricing)}
- if(t==="3"||phrase(t,["hours","open","horario","horarios","abierto"]))return reply(l().hours);
- if(phrase(t,["address","location","directions","direccion","ubicacion"]))return reply(l().location);
- if(t==="6"||phrase(t,["membership","memberships","membresia","membresias"]))return reply(l().memberships+" "+l().menu);
+ if(t==="1"||["services","servicios","treatments","tratamientos"].includes(t)){good();return reply(l().services+" "+l().menu)}
+ if(t==="2"||phrase(t,["price","prices","cost","how much","pricing","precio","precios","cuanto","costo"])){if(key)return quote(key);s.phase="price";good();return reply(l().pricing)}
+ if(t==="3"||phrase(t,["hours","open","horario","horarios","abierto"])){good();return reply(l().hours)}
+ if(phrase(t,["address","location","directions","direccion","ubicacion"])){good();return reply(l().location)}
+ if(t==="6"||phrase(t,["membership","memberships","membresia","membresias"])){good();return reply(l().memberships+" "+l().menu)}
  if(phrase(t,["cancel appointment","change appointment","reschedule","cancelar cita","cambiar cita"])){reset();return reply(l().change,"handoff")}
  if(t==="5"||phrase(t,["callback","call back","call me","devolucion de llamada","llamada"]))return askPhone("callback");
- if(t==="4"||phrase(t,["appointment","book","request","cita","reservar","solicitud"])){if(key)return askPhone("service",key);s.phase="service";return reply(l().which)}
- if(key){s.phase="service";return reply(l().which)}
+ if(t==="4"||phrase(t,["appointment","book","request","cita","reservar","solicitud"])){if(key)return askPhone("service",key);s.phase="service";good();return reply(l().which)}
+ if(key){s.phase="service";good();return reply(l().which)}
  return unknown()
 }
 export {fresh,step,normalize,serviceOf,fictionalPhone,validateEvent};

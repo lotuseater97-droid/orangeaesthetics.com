@@ -2,11 +2,13 @@
 import { DatabaseSync } from "node:sqlite";
 import {createHash,randomUUID} from "node:crypto";
 import {fresh,step,validateEvent} from "./engine.mjs";
+import {installStaffTables,transition,simulateNotification} from "./staff.mjs";
 const json=JSON.stringify;
 export class DemoStore {
  constructor(path=":memory:",catalog={}) {
   this.db=new DatabaseSync(path);this.catalog=catalog;
   this.db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,state TEXT NOT NULL,updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,result TEXT NOT NULL); CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,body TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS outbox(request_id TEXT PRIMARY KEY REFERENCES requests(id),status TEXT NOT NULL);");
+  installStaffTables(this.db);
  }
  handle(event,now=Date.now()){
   validateEvent(event);
@@ -34,6 +36,8 @@ export class DemoStore {
    this.db.exec("COMMIT");return result;
   }catch(error){this.db.exec("ROLLBACK");throw error}
  }
- inbox(){return this.db.prepare("SELECT r.id,r.body,r.status,r.created,o.status AS notification FROM requests r JOIN outbox o ON o.request_id=r.id ORDER BY r.created,r.id").all().map(r=>({...r,body:JSON.parse(r.body)}))}
+ transition(action){return transition(this.db,action)}
+ notification(action){return simulateNotification(this.db,action)}
+ inbox(){return this.db.prepare("SELECT r.id,r.body,r.status,r.created,o.status AS notification,a.assignee FROM requests r JOIN outbox o ON o.request_id=r.id LEFT JOIN staff_assignment a ON a.request_id=r.id ORDER BY r.created,r.id").all().map(r=>({...r,body:JSON.parse(r.body)}))}
  close(){this.db.close()}
 }

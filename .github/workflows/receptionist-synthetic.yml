@@ -20,3 +20,7 @@ jobs:
           node-version: '22'
       - run: node --test app/receptionist/tests/*.test.mjs
       - run: node app/receptionist/demo.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s app/receptionist -p 'test_*.py'

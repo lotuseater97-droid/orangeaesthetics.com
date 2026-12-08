@@ -1,0 +1,8 @@
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DemoStore} from "../store.mjs";
+function request(s){let r;for(const [i,text] of ["callback","2025550101","yes"].entries())r=s.handle({synthetic:true,channel:"call",sessionId:"demo-x",eventId:"demo-"+i,type:"text",text},i+1);return r.requestId}
+test("assignment, contact, waiting, resolution, reopening and audit",()=>{const s=new DemoStore();try{const id=request(s);const go=(next,actor="demo-staff-a")=>s.transition({requestId:id,next,actor,now:100});assert.throws(()=>go("RESOLVED"));go("ASSIGNED");assert.equal(s.inbox()[0].assignee,"demo-staff-a");assert.throws(()=>go("CONTACT_ATTEMPTED","demo-staff-b"));go("CONTACT_ATTEMPTED");go("WAITING");go("RESOLVED");go("ASSIGNED","demo-staff-b");assert.equal(s.inbox()[0].assignee,"demo-staff-b");assert.equal(s.db.prepare("SELECT count(*) AS n FROM staff_history").get().n,5)}finally{s.close()}});
+test("notification failure is recoverable and never deletes request",()=>{const s=new DemoStore();try{const id=request(s);const send=(success,now)=>s.notification({requestId:id,success,now});assert.equal(send(false,1).status,"SIMULATED_RETRY");assert.throws(()=>send(true,100),/not due/);assert.equal(send(false,1001).attempts,2);assert.equal(send(false,3001).status,"SIMULATED_FAILED");assert.equal(send(true,9999).replayed,true);assert.equal(s.inbox().length,1);assert.equal(s.inbox()[0].status,"NEW")}finally{s.close()}});
+test("notification success is idempotent",()=>{const s=new DemoStore();try{const id=request(s);assert.equal(s.notification({requestId:id,success:true,now:1}).status,"SIMULATED_DELIVERED");assert.equal(s.notification({requestId:id,success:true,now:2}).replayed,true)}finally{s.close()}});
