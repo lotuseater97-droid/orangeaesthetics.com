@@ -185,6 +185,24 @@ test('laser skin rejuvenation education is separate from RF and hair reduction, 
  assert.match(main(read('aesthetics.html')),/non-ablative laser skin rejuvenation, an option under device-specific and clinical review/);
  assert.match(main(read('laser-hair-removal.html')),/href="\/skin-tightening\.html#laser-rejuvenation"/);
  assert.doesNotMatch(main(read('aesthetic-pricing.html')), /laser skin rejuvenation/i);
- assert.doesNotMatch(skin,/AresLite|DM40|FDA-cleared laser rejuvenation/i);
+ assert.doesNotMatch(skin,/FDA-cleared laser rejuvenation/i);
+ assert.match(skin,/AresLite DM40 Plus brochure lists an SR mode/);
  assert.equal((skin.match(/<img\b/g)||[]).length,1);
+});
+
+
+test('device descriptions name verified reference models without branding the illustrative machine photos',()=>{
+ const laser=main(read('laser-hair-removal.html')),micro=main(read('microneedling.html')),skin=main(read('skin-tightening.html'));
+ assert.match(laser,/AresLite DM40 Plus, a professional diode laser platform/);
+ assert.match(laser,/handpiece display and a cooling system/);
+ assert.match(micro,/MINAS TM50B platform/);
+ assert.match(skin,/MINAS TM50B platform/);
+ assert.match(micro,/pen-style device/);
+ assert.doesNotMatch(micro,/Dr\. Skin Pen|Dr\. Pen/);
+ for(const html of [laser,micro,skin])for(const match of html.matchAll(/<img\b[^>]*alt="([^"]+)"[^>]*>/gi))assert.doesNotMatch(match[1],/AresLite|DM40|MINAS|TM50B|Dr\. Skin Pen/i);
+ const botox=main(read('botox.html'));
+ for(const value of ['Official Botox Cosmetic product information','Official Dysport product information','Official Xeomin product information','Units are not interchangeable','difficulty breathing','Botox $11 per unit'])assert.ok(botox.includes(value),value);
+ assert.match(botox,/href="https:\/\/www\.botoxcosmetic\.com\//);
+ assert.match(botox,/href="https:\/\/www\.galderma\.com\/dysport"/);
+ assert.match(botox,/href="https:\/\/www\.xeominaesthetic\.com\//);
 });
