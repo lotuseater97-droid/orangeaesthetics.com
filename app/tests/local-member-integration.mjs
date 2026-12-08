@@ -88,6 +88,9 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
  const r=await fetch(runtime.origin+'/api/health');assert.equal((await r.json()).memberRegistration,false);
  for(const path of ['/api/demo-member/signup','/api/demo-member/login','/api/demo-member/logout']){
   assert.equal((await fetch(runtime.origin+path,{method:'POST',headers:{origin:runtime.origin,'content-type':'application/json'},body:'{}'})).status,404);
-  const res=await worker.fetch(new Request('https://orangeaesthetics.com'+path,{method:'POST'}),{ASSETS:{fetch:async()=>{throw Error('Must not access assets');}}});assert.equal(res.status,404);
+  for(const [method,expected] of [['GET',404],['HEAD',404],['POST',405]]){
+   let assetHits=0;const res=await worker.fetch(new Request('https://orangeaesthetics.com'+path,{method}),{ASSETS:{fetch:async()=>{assetHits++;throw Error('Must not access assets');}}});
+   assert.equal(res.status,expected,path+' '+method);assert.equal(assetHits,0);
+  }
  }
 });
