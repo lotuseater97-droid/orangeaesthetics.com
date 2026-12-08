@@ -18,3 +18,5 @@ form{display:grid;gap:10px;max-width:600px}label{font-weight:600;font-size:13px}
 .checkin-code canvas{display:block;width:min(100%,287px);height:auto;image-rendering:pixelated;background:#fff;margin:12px auto;border:1px solid #d5ded8}.checkin-camera{margin:16px 0}.checkin-camera button{margin:0 8px 8px 0}.checkin-camera video{display:block;width:min(100%,480px);max-height:360px;object-fit:contain;background:#172526;border-radius:6px}.checkin-camera video[hidden]{display:none}
 
 .appointment-form{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-width:520px;margin:12px 0}.appointment-form label{margin:4px 0 0}.appointment-form input,.appointment-form select,.appointment-actions select{max-width:100%;min-width:0}.appointment-slots{display:grid;gap:8px}.appointment-actions{display:flex;gap:6px;flex-wrap:wrap;min-width:150px}.appointment-actions button{white-space:normal}
+
+.reception-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin:12px 0;background:#e7eee8;border:1px solid #b7cac2;border-radius:8px}.reception-notice p{margin:4px 0 0;color:var(--sea);font-variant-numeric:tabular-nums}

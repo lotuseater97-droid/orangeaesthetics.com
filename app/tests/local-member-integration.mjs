@@ -396,6 +396,12 @@ test('registered demo member accounts persist, enforce isolation and never activ
   const tables=['oa_private.fixture_member_accounts','public.oa_appointments','public.oa_resource_reservations','oa_private.fixture_guest_retail_drafts'];
   const before=await Promise.all(tables.map(count));
   const post=(body,extra={})=>request(path,{body,...extra});
+  const summaryPath=queue+'/summary';
+  const readSummary=async token=>{const response=await request(summaryPath,{token});assert.equal(response.status,200);assert.deepEqual(Object.keys(response.json.summary).sort(),['awaiting','contacted']);return response.json.summary;};
+  const initialSummary=await readSummary(manager);assert.deepEqual(await readSummary(workforce),initialSummary);
+  assert.equal((await request(summaryPath)).status,401);
+  for(const token of [tokenA,ma,noMfa,other])assert.equal((await request(summaryPath,{token})).status,403);
+  assert.equal((await request(summaryPath+'?organization_id='+i.otherOrg,{token:manager})).status,400);
   for(const body of [{...payload,name:'Invalid name'},{...payload,email:'demo-public@example.com'},{...payload,phone:'000'},{...payload,service:'unknown'},{...payload,requested_at:new Date(now).toISOString()},{...payload,email_marketing:true},{...payload,website:true}])assert.equal((await post(body)).status,400);
   assert.equal((await post(payload,{origin:'https://foreign.invalid'})).status,403);
   assert.equal((await post(payload,{token:tokenA})).status,403);
@@ -405,6 +411,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
   const results=await Promise.all([post(payload),post(payload)]);
   assert.deepEqual(results.map(x=>x.status),[200,200]);assert.deepEqual(results[0].json,{synthetic:true,message:'Received'});
   assert.deepEqual(results[0].json,results[1].json);
+  assert.deepEqual(await readSummary(manager),{awaiting:initialSummary.awaiting+1,contacted:initialSummary.contacted});
   const records=(await request(queue,{token:manager})).json.requests.records;
   const guests=records.filter(x=>x.source==='public_guest');
   assert.equal(guests.length,1);
@@ -415,6 +422,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.ok(!(await request('/api/member/service-requests',{token:tokenA})).json.requests.records.some(r=>r.id===row.id));
   const change=(from_status,to_status)=>request(queue+'/change',{token:manager,body:{id:row.id,from_status,to_status}});
   assert.equal((await change('new','contacted')).status,200);
+  assert.deepEqual(await readSummary(manager),{awaiting:initialSummary.awaiting,contacted:initialSummary.contacted+1});
   let date;
   for(let d=3;d<12;d++){const candidate=businessLocalTime(now+d*86400000).slice(0,10);if(new Date(candidate+'T00:00:00Z').getUTCDay()===4){date=candidate;break;}}
   assert.ok(date);
@@ -434,6 +442,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.equal(appointment.status,'confirmed');
   const queued=(await request(queue,{token:manager})).json.requests.records.find(x=>x.id===row.id);
   assert.equal(queued.appointment_id,appointment.id);assert.equal(queued.status,'closed');
+  assert.deepEqual(await readSummary(manager),initialSummary);
   const scheduled=(await request('/api/staff/schedule?'+new URLSearchParams({date}),{token:manager})).json.schedule.records.find(x=>x.id===appointment.id);
   assert.equal(scheduled.username,payload.name);
   assert.equal((await request('/api/member/appointment-cancel',{token:tokenA,body:{appointment_id:appointment.id,from_status:'confirmed'}})).status,404);

@@ -12,7 +12,9 @@ const {chromium}=await import(pathToFileURL(process.env.OA_PLAYWRIGHT_MODULE).hr
 const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-checkin-review';await mkdir(output,{recursive:true});
 const db=await startDisposablePostgres(),staffToken=randomBytes(32).toString('base64url');let runtime,browser;const results=[],errors=[],external=[];
 try{
- runtime=await startLocalBackend({sessions:[{token:staffToken,user_id:i.ma,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db})});
+ const memberAuth=createLocalMemberAuth({db});
+ const stationToken='oas1_'+randomBytes(32).toString('base64url');await memberAuth.checkin.provisionStation(stationToken);
+ runtime=await startLocalBackend({sessions:[{token:staffToken,user_id:i.ma,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth});
  browser=await chromium.launch({headless:true});
  for(const width of [1280,375]){
   const contexts=await Promise.all([0,1].map(()=>browser.newContext({viewport:{width,height:900}})));
@@ -87,13 +89,23 @@ try{
    await staff.locator('#staff-checkin-code').fill(code);await staff.getByRole('button',{name:'Check in demo member'}).click();
    await wait(staff,'Code unavailable. Ask the member to generate a fresh code. Check recent arrivals before retrying.');
    assert.equal(await staff.locator('tbody tr').filter({hasText:username}).count(),1);
+   // A separate reception station writes an arrival while staff is typing, with no manual refresh.
+   await member.getByRole('button',{name:'Generate check-in code',exact:true}).click();await wait(member,'Demo check-in code ready.');
+   const stationCode=await member.locator('#member-checkin-code').innerText();
+   await staff.bringToFront();
+   await staff.locator('#staff-checkin-code').fill('partial-scan');await staff.locator('#staff-checkin-code').focus();
+   await memberAuth.checkin.scanStation(stationToken,{token:stationCode});
+   await staff.locator('#station-arrival-rows tbody tr').filter({hasText:username}).waitFor({timeout:15000});
+   assert.equal(await staff.locator('#staff-checkin-code').inputValue(),'partial-scan');
+   assert.equal(await staff.locator('#staff-checkin-code').evaluate(e=>document.activeElement===e),true);
+   await staff.locator('#staff-checkin-code').fill('');
    await member.getByRole('button',{name:'My account',exact:true}).click();await wait(member,'Synthetic records loaded.');
    assert.equal(await member.locator('#member-checkin-code').count(),0);
    assert.equal(await member.locator('#member-checkin-qr').count(),0);
    for(const page of [member,staff])assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    // Only after code and scan input have been cleared.
    await staff.screenshot({path:join(output,'staff-checkin-'+width+'.png'),fullPage:true});
-   results.push({width,issue:true,qrCanvasRoundtrip:true,cameraVideoDecode:true,cameraPermissionFallback:true,cameraCleanup:true,explicitConfirmation:true,manualReplayDenied:true,staffScan:true,noIdentityClearance:true,noTokenStorage:true});
+   results.push({width,issue:true,qrCanvasRoundtrip:true,cameraVideoDecode:true,cameraPermissionFallback:true,cameraCleanup:true,explicitConfirmation:true,manualReplayDenied:true,staffScan:true,noIdentityClearance:true,noTokenStorage:true,automaticStationArrival:true,manualInputPreserved:true});
   }finally{for(const c of contexts)await c.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);

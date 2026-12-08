@@ -45,6 +45,7 @@ const registrationRoutes=Object.freeze([
  {method:'GET',path:'/api/member/service-requests',access:'own callback requests; no scheduling'},
  {method:'POST',path:'/api/member/service-requests/create',access:'own service interest and callback number'},
  {method:'GET',path:'/api/staff/service-requests',access:'MFA owner/manager callback queue'},
+ {method:'GET',path:'/api/staff/service-requests/summary',access:'MFA owner/manager aggregate active callback counts'},
  {method:'POST',path:'/api/staff/service-requests/change',access:'MFA owner/manager callback lifecycle'},
  {method:'GET',path:'/api/staff/service-requests/slots',access:'MFA owner/manager; contacted callback internal availability'},
  {method:'POST',path:'/api/staff/service-requests/book',access:'MFA owner/manager; agreed callback appointment only'},
@@ -220,6 +221,9 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     const payload=await readJson(req);
     if(!exact(payload,['operation','items','expected_revision']))fail('VALIDATION','Invalid cart fields');
     return json(200,{cart:await memberAuth.cart.change(actor,payload)});
+   }
+   if(path==='/api/staff/service-requests/summary'){
+    queryParams(url,[]);return json(200,{summary:await memberAuth.serviceRequests.summary(actor)});
    }
    if(path==='/api/staff/service-requests/slots'){
     queryParams(url,['id','date']);

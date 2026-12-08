@@ -50,6 +50,8 @@ try{
    await member.screenshot({path:join(output,'member-service-requests-'+width+'.png'),fullPage:true});
    await staff.goto(runtime.origin+'/portal');
    await staff.locator('#fixture-token').fill(staffToken);await staff.getByRole('button',{name:'Open workspace'}).click();await wait(staff,'Synthetic records loaded.');
+   await staff.bringToFront();
+   await staff.waitForFunction(()=>document.getElementById('reception-requests-text').textContent==='1 awaiting callback · 0 contacted');
    await go(staff,'Service requests');
    const row=staff.locator('tbody tr').filter({hasText:username});assert.equal(await row.count(),1);
    assert.match(await row.innerText(),/IV wellness/);assert.ok((await row.innerText()).includes(phone));
@@ -98,7 +100,10 @@ try{
    await member.waitForFunction(()=>document.getElementById('appointment-message').textContent.includes('No appointment has been booked.'));
    assert.equal(await member.locator('#full-name').inputValue(),'');
    await member.screenshot({path:join(output,'public-callback-confirmed-'+width+'.png'),fullPage:true});
-   await staff.locator('#refresh').click();await wait(staff,'Synthetic records loaded.');
+   await staff.bringToFront();
+   // New public submission becomes visible in the manager notification without a manual refresh.
+   await staff.waitForFunction(()=>document.getElementById('reception-requests-text').textContent==='1 awaiting callback · 0 contacted',null,{timeout:15000});
+   await staff.getByRole('button',{name:'Open callback queue',exact:true}).click();await wait(staff,'Synthetic records loaded.');
    const guest=staff.locator('tbody tr').filter({hasText:'Demo Customer Public-'+width});
    assert.equal(await guest.count(),1);assert.match(await guest.innerText(),/Guest · public website/);
    assert.match(await guest.innerText(),/Skin rejuvenation/);assert.ok((await guest.innerText()).includes('demo-public-'+width+'@example.invalid'));
@@ -118,7 +123,7 @@ try{
    await staff.getByRole('button',{name:'View date'}).click();await wait(staff,'Synthetic records loaded.');
    assert.match(await staff.locator('tbody tr').filter({hasText:'Demo Customer Public-'+width}).innerText(),/confirmed/);
    for(const page of [member,staff])assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
-   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true,actualPublicForm:true,sharedQueue:true,noGuestAccount:true,guestStaffBooking:true});
+   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true,actualPublicForm:true,sharedQueue:true,noGuestAccount:true,guestStaffBooking:true,automaticCallbackCounts:true});
   }finally{for(const c of contexts)await c.close();}
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);

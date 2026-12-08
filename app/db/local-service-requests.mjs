@@ -60,6 +60,12 @@ export function createLocalServiceRequests({db,now=()=>Date.now()}={}){
   const id=member(actor),rows=(await db.query('SELECT * FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 50',[org,id])).rows;
   return {services,records:rows.map(view),booking:'disabled',limit:50};
  }
+ async function summary(actor){
+  staff(actor);
+  // Count the entire active queue, not just the first 100 displayed records. No contact details.
+  const row=(await db.query("SELECT count(*) FILTER (WHERE status='new')::int AS awaiting, count(*) FILTER (WHERE status='contacted')::int AS contacted FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND status IN ('new','contacted')",[org])).rows[0];
+  return {awaiting:row.awaiting,contacted:row.contacted};
+ }
  async function queue(actor){
   staff(actor);
   const rows=(await db.query("SELECT r.*,COALESCE(a.username,r.guest_name) AS username,COALESCE(l.appointment_id,f.appointment_id) AS appointment_id,p.status AS appointment_status,p.requested_at AS appointment_at FROM oa_private.fixture_service_requests r LEFT JOIN oa_private.fixture_member_accounts a ON a.id=r.member_id LEFT JOIN oa_private.fixture_callback_appointments l ON l.organization_id=r.organization_id AND l.service_request_id=r.id LEFT JOIN oa_private.fixture_appointment_requests f ON f.organization_id=r.organization_id AND f.guest_service_request_id=r.id LEFT JOIN public.oa_appointments p ON p.organization_id=r.organization_id AND p.id=COALESCE(l.appointment_id,f.appointment_id) WHERE r.organization_id=$1 ORDER BY CASE r.status WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 ELSE 2 END,r.created_at,r.id LIMIT 100",[org])).rows;
@@ -74,5 +80,5 @@ export function createLocalServiceRequests({db,now=()=>Date.now()}={}){
    await event(q,id,actorId,'staff',from_status,to_status);return view(row);
   });
  }
- return Object.freeze({request,guestRequest,own,queue,change});
+ return Object.freeze({request,guestRequest,own,queue,summary,change});
 }

@@ -11,9 +11,17 @@ let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
 let cartMode='edit';
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
+let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
-window.addEventListener('pagehide',()=>stopCheckinCamera());
-document.addEventListener('visibilitychange',()=>{if(document.hidden)checkinScanner?.stop('Camera stopped. Start again when ready.');});
+window.addEventListener('pagehide',()=>{stopCheckinCamera();stopReceptionPolling();});
+window.addEventListener('pageshow',e=>{if(e.persisted&&token)startReceptionPolling();});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){
+  checkinScanner?.stop('Camera stopped. Start again when ready.');
+  clearTimeout(receptionTimer);receptionTimer=null;
+  receptionController?.abort();
+ }else queueReceptionPoll(0);
+});
 const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule']:[])];};
 const viewLabel=name=>name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
@@ -22,18 +30,60 @@ const human=value=>String(value??'—').replaceAll('_',' ');
 const setStatus=message=>{status.textContent=message;};
 const textDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}/.test(value)?value.replace('T',' ').replace('Z',' UTC'):'—';
 class ApiError extends Error{constructor(status){super('Request failed');this.status=status;}}
-async function api(path,{method='GET',body,key,credential=token}={}){
+async function api(path,{method='GET',body,key,credential=token,signal}={}){
  const headers={};if(credential)headers.authorization='Bearer '+credential;
  if(method==='POST'){headers['content-type']='application/json';if(key)headers['idempotency-key']=key;}
- const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+ const response=await fetch(path,{method,headers,signal,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
  if(!response.ok)throw new ApiError(response.status);
  const data=await response.json();if(data?.synthetic!==true)throw Error('Unexpected response');return data;
 }
-function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
+function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;$('reception-open-queue').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
- stopCheckinCamera();
+ stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
  if(registeredMember){planIntent=null;cartMode='edit';}
  guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
+}
+// Read-only, foreground polling. Never refresh the entire workspace or submit a write.
+function stopReceptionPolling(){
+ receptionGeneration++;clearTimeout(receptionTimer);receptionTimer=null;
+ receptionController?.abort();receptionController=null;arrivalSnapshot=null;
+}
+function queueReceptionPoll(delay=5000){
+ if(!token||(!scheduleEnabled&&!staffCheckinEnabled)||document.hidden||receptionTimer!==null||receptionController)return;
+ receptionTimer=setTimeout(()=>{receptionTimer=null;void pollReception();},delay);
+}
+function startReceptionPolling(){
+ stopReceptionPolling();$('reception-requests').hidden=!scheduleEnabled;
+ queueReceptionPoll(0);
+}
+function setReceptionText(id,message){const node=$(id);if(node&&node.textContent!==message)node.textContent=message;}
+async function pollReception(){
+ if(document.hidden||!token)return;
+ if(busy||pending){queueReceptionPoll();return;}
+ const generation=receptionGeneration,credential=token,viewStamp=epoch;
+ const controller=new AbortController();receptionController=controller;
+ const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]);
+ const current=()=>generation===receptionGeneration&&credential===token&&!document.hidden&&!controller.signal.aborted;
+ const arrivalCurrent=()=>current()&&view==='staffCheckin'&&epoch===viewStamp&&!busy&&!pending;
+ try{
+  const jobs=[];
+  if(scheduleEnabled)jobs.push((async()=>{
+   try{
+    const {summary}=await api('/api/staff/service-requests/summary',{credential,signal});
+    if(!Number.isSafeInteger(summary?.awaiting)||summary.awaiting<0||!Number.isSafeInteger(summary?.contacted)||summary.contacted<0)throw Error('Invalid callback counts');
+    if(current())setReceptionText('reception-requests-text',summary.awaiting+' awaiting callback · '+summary.contacted+' contacted');
+   }catch(e){if(current()){if(e.status===401)signout(errorText(e));else setReceptionText('reception-requests-text','Callback counts unavailable. Refresh or open the queue.');}}
+  })());
+  if(staffCheckinEnabled&&view==='staffCheckin')jobs.push((async()=>{
+   try{
+    const data=await api('/api/staff/check-in/history',{credential,signal});
+    if(arrivalCurrent())updateArrivalTables(data);
+   }catch(e){if(arrivalCurrent()){if(e.status===401)signout(errorText(e));else setReceptionText('arrival-refresh-status','Arrival list may be out of date. Refresh to retry.');}}
+  })());
+  await Promise.all(jobs);
+ }finally{
+  if(receptionController===controller){receptionController=null;queueReceptionPoll();}
+ }
 }
 const errorText=e=>e.status===401?'Session expired or invalid. Sign in again.':e.status===403?'This action is not permitted.':e.status===409?'Record changed or request conflicts. Refresh and review.':e.status===400?'Invalid input. Review the fields.':e.status===404?'Record is unavailable.':e.status===429?'Too many demo attempts. Try again shortly.':'The local service could not confirm the request.';
 function panel(title){const p=el('section','','panel');p.append(el('h2',title));content.append(p);return p;}
@@ -350,12 +400,25 @@ function renderStaffCheckin(data){
   finally{if(stamp===epoch)lock(false);}
   if(stamp===epoch)await show('staffCheckin',message);
  });
- const h=panel('Your recent demo arrivals');
- table(h,['Demo member','Arrival time','Status','Next step'],data.records.map(r=>[r.username,textDate(r.scanned_at),chip(r.status),'Identity verification required']));
+ const h=panel('Your recent demo arrivals'),ownRows=el('div');ownRows.id='own-arrival-rows';h.append(ownRows);
  h.append(el('p','Own staff scan history only. No clinical identity check, treatment clearance, payment confirmation or benefit redemption.','fine'));
- const arrivals=panel('Reception scanner arrivals');
- table(arrivals,['Demo member','Arrival time','Status','Next step'],(data.station_arrivals??[]).map(r=>[r.username,textDate(r.scanned_at),chip(r.status),'Identity verification required']));
- arrivals.append(el('p','Arrival-only scanner records for this organization. Refresh to see new arrivals. The station cannot read this list.','fine'));
+ const arrivals=panel('Reception scanner arrivals'),stationRows=el('div');stationRows.id='station-arrival-rows';arrivals.append(stationRows);
+ const freshness=el('p','','fine');freshness.id='arrival-refresh-status';freshness.setAttribute('role','status');arrivals.append(freshness);
+ arrivals.append(el('p','Arrival-only scanner records for this organization. Automatically refreshed while this page is visible. The station cannot read this list.','fine'));
+ arrivalSnapshot=null;updateArrivalTables(data);
+}
+function updateArrivalTables(data){
+ const own=$('own-arrival-rows'),station=$('station-arrival-rows');if(!own||!station)return;
+ const records=data.records,stationRecords=data.station_arrivals??[];
+ if(!Array.isArray(records)||!Array.isArray(stationRecords))throw Error('Invalid arrival records');
+ const snapshot=JSON.stringify([records,stationRecords]);
+ if(snapshot!==arrivalSnapshot){
+  const head=['Demo member','Arrival time','Status','Next step'];
+  const rows=list=>list.map(r=>[r.username,textDate(r.scanned_at),chip(r.status),'Identity verification required']);
+  own.replaceChildren();station.replaceChildren();
+  table(own,head,rows(records));table(station,head,rows(stationRecords));arrivalSnapshot=snapshot;
+ }
+ setReceptionText('arrival-refresh-status','Arrival list is up to date. Automatic refresh is active.');
 }
 async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
@@ -405,7 +468,7 @@ async function openWorkspace(candidate,stamp,member=false){
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
- busy=false;
+ busy=false;startReceptionPolling();
  if(registeredMember&&checkoutIntent){
   checkoutIntent=false;history.replaceState(null,'','/portal');
   const guest=pendingRetail();
@@ -464,6 +527,7 @@ $('sign-out').addEventListener('click',async()=>{
   finally{if(stamp===epoch){busy=false;memberLock(false);}}
  }
 });
+$('reception-open-queue').addEventListener('click',()=>show('callbacks'));
 $('refresh').addEventListener('click',()=>show(view));retry.addEventListener('click',submitWrite);$('sign-in').disabled=false;
 api('/api/health',{credential:''}).then(data=>{
  const members=data.memberRegistration===true,fixtures=data.fixtureTokenAccess===true;
