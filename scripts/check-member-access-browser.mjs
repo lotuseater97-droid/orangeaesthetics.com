@@ -187,7 +187,7 @@ try{
    await page.getByRole('button',{name:'Prepare one-time test payment',exact:true}).click();await wait('Test quote ready. Review the amount before confirming.');
    const orders=(await call('/api/member/test-orders')).data.orders.records;
    const purchase=orders.find(o=>o.kind==='purchase');assert.equal(purchase.amount_cents,27200);assert.equal(purchase.discount_cents,6800);assert.equal(purchase.status,'pending');assert.equal(purchase.clinical_clearance,'not_granted');
-   assert.match(await page.locator('#content').innerText(),/\\$272\\.00/);
+   assert.ok((await page.locator('#content').innerText()).includes('$272.00'));
    await page.getByRole('button',{name:'Confirm simulated one-time payment',exact:true}).click();await wait(success);
    assert.equal((await call('/api/member/cart')).data.cart.one_time_cents,0);
    await go('Receipts');assert.match(await page.locator('#content').innerText(),/Test orders and payment history/);assert.match(await page.locator('#content').innerText(),/one-time purchase/i);
