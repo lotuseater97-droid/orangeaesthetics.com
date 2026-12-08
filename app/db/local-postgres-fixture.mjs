@@ -1,0 +1,68 @@
+// Disposable local PostgreSQL only. Never use production/hosted credentials.
+// Existing review-only SQL is exercised unchanged, with minimal local auth stand-ins.
+import {Pool} from 'pg';
+import {randomBytes} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+const adminUser='oa_fixture_admin',controlDatabase='oa_fixture_control';
+const adminPassword='oa_fixture_ci_only_not_a_secret';
+const providerKeys=['DATABASE_URL','NEON_DEV_DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_TEST_SECRET_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_PUBLISHABLE_KEY','OIDC_ISSUER','OIDC_AUDIENCE','OIDC_JWKS_URL','SESSION_SECRET'];
+const sqlPaths=Object.freeze(['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql']);
+export const localSqlPaths=()=>[...sqlPaths];
+export function requireDisposableConfig(env=process.env){
+ if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');
+ if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');
+ return Object.freeze({host:'127.0.0.1',port:55432,database:controlDatabase,user:adminUser,password:adminPassword,ssl:false,connectionTimeoutMillis:5000,statement_timeout:15000,query_timeout:20000,max:4});
+}
+const safeName=value=>{if(!/^oa_fixture_(?:db|owner)_[a-f0-9]{24}$/.test(value))throw Error('Invalid generated fixture identity');return '"'+value+'"';};
+async function transaction(pool,work){
+ const c=await pool.connect();let discard=false;
+ try{await c.query('BEGIN');const result=await work(c);await c.query('COMMIT');return result;}
+ catch(error){try{await c.query('ROLLBACK');}catch{discard=true;}throw error;}
+ finally{c.release(discard);}
+}
+export async function startDisposablePostgres({env=process.env}={}){
+ const config=requireDisposableConfig(env);
+ const admin=new Pool(config);
+ let database,owner,createdDatabase=false,createdOwner=false,pool,inspectionPool,closed=false;
+ const close=async()=>{
+  if(closed)return;closed=true;
+  const errors=[];
+  for(const p of [pool,inspectionPool])if(p)try{await p.end();}catch(e){errors.push(e);}
+  if(createdDatabase)try{await admin.query('DROP DATABASE '+safeName(database)+' WITH (FORCE)');}catch(e){errors.push(e);}
+  if(createdOwner)try{await admin.query('DROP ROLE '+safeName(owner));}catch(e){errors.push(e);}
+  try{await admin.end();}catch(e){errors.push(e);}
+  if(errors.length)throw new AggregateError(errors,'Disposable PostgreSQL teardown failed');
+ };
+ try{
+  const proof=await admin.query("SELECT current_database() AS db, current_user AS usr, rolsuper FROM pg_roles WHERE rolname=current_user");
+  if(proof.rows.length!==1||proof.rows[0].db!==controlDatabase||proof.rows[0].usr!==adminUser||proof.rows[0].rolsuper!==true)throw Error('Unexpected disposable PostgreSQL control identity');
+  const existing=await admin.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema')");
+  if(existing.rows[0].n!==0)throw Error('Control database is not empty; refusing fixture setup');
+  // Cluster is created by isolated CI. These roles have no login or privileges.
+  await admin.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF; END $$");
+  const roles=await admin.query("SELECT rolname,rolcanlogin,rolsuper,rolcreaterole,rolcreatedb,rolbypassrls FROM pg_roles WHERE rolname IN ('anon','authenticated')");
+  if(roles.rows.length!==2||roles.rows.some(r=>r.rolcanlogin||r.rolsuper||r.rolcreaterole||r.rolcreatedb||r.rolbypassrls))throw Error('Unsafe synthetic browser role');
+  const suffix=randomBytes(12).toString('hex'),password=randomBytes(24).toString('hex');
+  database='oa_fixture_db_'+suffix;owner='oa_fixture_owner_'+suffix;
+  await admin.query("CREATE ROLE "+safeName(owner)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '"+password+"'");createdOwner=true;
+  await admin.query('CREATE DATABASE '+safeName(database)+' OWNER '+safeName(owner));createdDatabase=true;
+  pool=new Pool({...config,database,user:owner,password,max:6});
+  inspectionPool=new Pool({...config,database,max:2});
+  const identity=await pool.query('SELECT current_database() AS db,current_user AS usr,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user');
+  if(identity.rows[0]?.db!==database||identity.rows[0]?.usr!==owner||identity.rows[0]?.rolsuper!==false||identity.rows[0]?.rolbypassrls!==false)throw Error('Unsafe fixture application role');
+  const sources=await Promise.all(sqlPaths.map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')));
+  const migrate=()=>transaction(pool,async client=>{for(const sql of sources)await client.query(sql);});
+  await migrate();
+  // Separate admin connection only for SET LOCAL ROLE negative browser tests.
+  const asBrowserRole=async(role,work)=>{
+   if(!['anon','authenticated'].includes(role)||typeof work!=='function')throw TypeError('Invalid fixture browser role');
+   return transaction(inspectionPool,async client=>{
+    await client.query('SET LOCAL ROLE '+role);
+    const verified=await client.query('SELECT current_user AS usr');
+    if(verified.rows[0].usr!==role)throw Error('Fixture browser role mismatch');
+    return work((sql,values=[])=>client.query(sql,values));
+   });
+  };
+  return Object.freeze({mode:'disposable-postgres',database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close});
+ }catch(error){try{await close();}catch(cleanup){throw new AggregateError([error,cleanup],'Fixture setup and teardown failed');}throw error;}
+}

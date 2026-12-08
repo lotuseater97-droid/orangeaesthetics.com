@@ -5,7 +5,22 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    # Local disposable service; no secrets, hosted database or external accounts.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: oa_fixture_admin
+          POSTGRES_PASSWORD: oa_fixture_ci_only_not_a_secret
+          POSTGRES_DB: oa_fixture_control
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U oa_fixture_admin -d oa_fixture_control"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,9 +32,15 @@ jobs:
         run: node scripts/audit-static-site.mjs
       - name: Verify private files are excluded from static assets
         run: node scripts/check-assetsignore.mjs
-      - name: Install private app test dependencies
-        run: npm install --prefix app --no-package-lock --ignore-scripts --no-audit --no-fund
+      - name: Install locked application and server dependencies
+        run: |
+          npm ci --prefix app --ignore-scripts --no-audit --no-fund
+          npm ci --prefix app/server --ignore-scripts --no-audit --no-fund
       - name: Test appointment intake and Worker security
         run: node scripts/test-worker.mjs
+      - name: Run mandatory disposable PostgreSQL integration
+        env:
+          OA_DISPOSABLE_POSTGRES: '1'
+        run: node --test app/tests/local-postgres-integration.mjs
       - name: Validate Cloudflare Worker deployment bundle (no publishing)
         run: npx --yes wrangler@4.167.0 deploy --dry-run --outdir /tmp/orange-worker-dry-run --config wrangler.toml

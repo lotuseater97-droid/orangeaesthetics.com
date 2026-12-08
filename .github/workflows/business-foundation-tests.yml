@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - 'app/lib/**'
+      - 'app/db/**'
+      - 'app/*.staging.sql'
       - 'app/package*.json'
       - 'app/server/**'
       - 'app/tests/**'
@@ -11,6 +13,8 @@ on:
   pull_request:
     paths:
       - 'app/lib/**'
+      - 'app/db/**'
+      - 'app/*.staging.sql'
       - 'app/package*.json'
       - 'app/server/**'
       - 'app/tests/**'
@@ -18,6 +22,22 @@ on:
 jobs:
   unit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Local disposable service; no secrets, hosted database or external accounts.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: oa_fixture_admin
+          POSTGRES_PASSWORD: oa_fixture_ci_only_not_a_secret
+          POSTGRES_DB: oa_fixture_control
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U oa_fixture_admin -d oa_fixture_control"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,7 +45,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install application dependencies
-        run: npm install --prefix app --ignore-scripts --no-audit --no-fund
+      - name: Install locked application and server dependencies
+        run: |
+          npm ci --prefix app --ignore-scripts --no-audit --no-fund
+          npm ci --prefix app/server --ignore-scripts --no-audit --no-fund
       - name: Run business policy tests
         run: node --test app/tests/*.test.mjs
+      - name: Run mandatory disposable PostgreSQL integration
+        env:
+          OA_DISPOSABLE_POSTGRES: '1'
+        run: node --test app/tests/local-postgres-integration.mjs

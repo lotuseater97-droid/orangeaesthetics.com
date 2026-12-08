@@ -1,0 +1,133 @@
+// Mandatory explicit integration suite in the isolated PostgreSQL CI jobs.
+// No opt-out/skip; requires a disposable service, never a hosted account.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
+import {createPostgresBusinessWriteStack} from '../lib/postgres-business-write-stack.mjs';
+import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
+import {createStaffMembershipSqlLookup} from '../lib/staff-membership-sql.mjs';
+import {createOwnerDashboardBackend} from '../lib/owner-dashboard-backend.mjs';
+import {createPostgresPaymentReconciliation} from '../lib/postgres-payment-reconciliation.mjs';
+import {createStaffReservation} from '../lib/staff-reservation-service.mjs';
+const u=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const i={org:u(1),other:u(2),owner:u(3),otherOwner:u(4),clinician:u(5),ma:u(6),contact:u(10),otherContact:u(11),vendor:u(20),otherVendor:u(21),item:u(30),otherItem:u(31),invoice:u(40),otherInvoice:u(41),a1:u(50),a2:u(51),a3:u(52),a4:u(53),otherAppointment:u(54),room:u(60),otherRoom:u(61)};
+async function seed(q){
+ await q("INSERT INTO public.oa_organizations(id,name) VALUES ($1,'Fixture A'),($2,'Fixture B')",[i.org,i.other]);
+ for(const [user,org,role] of [[i.owner,i.org,'owner'],[i.otherOwner,i.other,'owner'],[i.clinician,i.org,'clinician'],[i.ma,i.org,'ma']]){
+  await q('INSERT INTO auth.users(id) VALUES ($1)',[user]);
+  await q('INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES ($1,$2,$3)',[org,user,role]);
+ }
+ await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES ($1,$2,'Fixture contact A'),($3,$4,'Fixture contact B')",[i.contact,i.org,i.otherContact,i.other]);
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES ($1,$2,'Fixture vendor A'),($3,$4,'Fixture vendor B')",[i.vendor,i.org,i.otherVendor,i.other]);
+ await q("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES ($1,'fixture-service','Fixture service A',5000,true),($1,'fixture-disabled','Disabled fixture',9000,false),($2,'fixture-service','Fixture service B',9900,true)",[i.org,i.other]);
+ await q("INSERT INTO public.oa_inventory_items(id,organization_id,sku,description,reorder_threshold) VALUES ($1,$2,'FIXTURE-A','Fixture stock A',5),($3,$4,'FIXTURE-B','Fixture stock B',5)",[i.item,i.org,i.otherItem,i.other]);
+ await q("INSERT INTO public.oa_inventory_movements(organization_id,item_id,quantity_delta,reason) VALUES ($1,$2,8,'fixture'),($1,$2,-5,'fixture'),($3,$4,12,'fixture')",[i.org,i.item,i.other,i.otherItem]);
+ await q("INSERT INTO public.oa_invoices(id,organization_id,contact_id,status,total_cents,balance_cents) VALUES ($1,$2,$3,'partially_paid',25000,13000),($4,$5,$6,'issued',90000,90000)",[i.invoice,i.org,i.contact,i.otherInvoice,i.other,i.otherContact]);
+ await q("INSERT INTO public.oa_payments(organization_id,invoice_id,amount_cents,method,status) VALUES ($1,$2,12000,'cash','succeeded')",[i.org,i.invoice]);
+ for(const [id,org,contact,assigned] of [[i.a1,i.org,i.contact,i.clinician],[i.a2,i.org,i.contact,i.ma],[i.a3,i.org,i.contact,i.clinician],[i.a4,i.org,i.contact,i.ma],[i.otherAppointment,i.other,i.otherContact,i.otherOwner]]){
+  await q("INSERT INTO public.oa_appointments(id,organization_id,contact_id,service_code,requested_at,assigned_to) VALUES ($1,$2,$3,'fixture-service','2026-12-10T18:00:00Z',$4)",[id,org,contact,assigned]);
+ }
+}
+test('real PostgreSQL business schemas, protected read/write workflows and durable transactions',async t=>{
+ const db=await startDisposablePostgres();t.after(()=>db.close());
+ const q=db.query;
+ const scalar=async(sql,params=[])=>Object.values((await q(sql,params)).rows[0])[0];
+ await seed(q);
+ await t.test('repeat migrations, preserve records and verify denied browser roles',async()=>{
+  await db.migrate();
+  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_organizations'),2);
+  assert.equal(await scalar("SELECT count(*)::int FROM pg_class WHERE relname IN ('oa_expenses','oa_invoices','oa_appointments','oa_idempotency_keys','oa_audit_events','oa_resource_reservations') AND relrowsecurity"),6);
+  for(const role of ['anon','authenticated']){
+   assert.equal(await db.asBrowserRole(role,async run=>(await run("SELECT has_table_privilege(current_user,'public.oa_expenses','SELECT') AS allowed")).rows[0].allowed),false);
+   await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT * FROM public.oa_expenses')),{code:'42501'});
+   await assert.rejects(()=>db.asBrowserRole(role,run=>run("INSERT INTO public.oa_expenses(organization_id,category,amount_cents,incurred_on) VALUES ($1,'fixture',1,CURRENT_DATE)",[i.org])),{code:'42501'});
+  }
+ });
+ const token=()=>randomBytes(32).toString('base64url');
+ const tokens={owner:token(),other:token(),clinician:token(),wrong:token()};
+ const sessions=new Map([[tokens.owner,{user_id:i.owner,organization_id:i.org,active:true}],[tokens.other,{user_id:i.otherOwner,organization_id:i.other,active:true}],[tokens.clinician,{user_id:i.clinician,organization_id:i.org,active:true}],[tokens.wrong,{user_id:i.owner,organization_id:i.other,active:true}]]);
+ const verifySession=async key=>sessions.get(key)??null;
+ const lookupMembership=createStaffMembershipSqlLookup({query:q});
+ const write=createPostgresBusinessWriteStack({pool:db.pool,verifySession,queryMembership:q});
+ const read=createOwnerDashboardBackend({verifySession,lookupMembership,query:q});
+ await t.test('actual protected SQL reads isolate organizations and staff assignments',async()=>{
+  const records=(key,collection)=>read.list({sessionToken:tokens[key],collection});
+  assert.equal((await records('owner','appointments')).length,4);
+  assert.equal((await records('other','appointments')).length,1);
+  assert.deepEqual(new Set((await records('clinician','appointments')).map(x=>x.id)),new Set([i.a1,i.a3]));
+  const inventory=(await records('owner','inventory'))[0];assert.equal(inventory.sku,'FIXTURE-A');assert.equal(Number(inventory.on_hand),3);assert.ok(!('organization_id' in inventory));
+  assert.equal(Number((await records('other','inventory'))[0].on_hand),12);
+  await assert.rejects(()=>records('clinician','invoices'),{code:'FORBIDDEN'});
+  await assert.rejects(()=>records('wrong','expenses'),{code:'FORBIDDEN'});
+ });
+ let expense;
+ await t.test('concurrent expense retry writes exactly one record, one audit and durable receipt',async()=>{
+  const payload={vendor_id:i.vendor,category:'supplies',amount_cents:1234,incurred_on:'2026-12-08'};
+  const input={token:tokens.owner,payload,idempotency_key:'fixture_expense_create_001'};
+  const [a,b]=await Promise.all([write.createExpense(input),write.createExpense(input)]);expense=a.id;
+  assert.equal(a.id,b.id);assert.equal(a.status,'draft');
+  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_expenses WHERE organization_id=$1',[i.org]),1);
+  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_audit_events WHERE entity_id=$1',[expense]),1);
+  assert.equal(await scalar("SELECT status FROM public.oa_idempotency_keys WHERE organization_id=$1 AND key=$2",[i.org,input.idempotency_key]),'committed');
+  await assert.rejects(()=>write.createExpense({...input,payload:{...payload,amount_cents:900}}),{code:'CONFLICT'});
+  await assert.rejects(()=>write.createExpense({...input,token:tokens.clinician,idempotency_key:'fixture_expense_denied_001'}),{code:'FORBIDDEN'});
+  await assert.rejects(()=>write.createExpense({...input,payload:{...payload,vendor_id:i.otherVendor},idempotency_key:'fixture_expense_bad_fk_001'}),{code:'23503'});
+  assert.equal(await scalar("SELECT count(*)::int FROM public.oa_idempotency_keys WHERE key='fixture_expense_bad_fk_001'"),0);
+  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_expenses WHERE organization_id=$1',[i.org]),1);
+ });
+ await t.test('expense review and simulated audit failure roll back actual database writes',async()=>{
+  const input={token:tokens.owner,kind:'expense',id:expense};
+  await assert.rejects(()=>write.transition({...input,token:tokens.other,to:'submitted',idempotency_key:'fixture_expense_wrong_org'}),{code:'NOT_FOUND'});
+  const submitted=await write.transition({...input,to:'submitted',idempotency_key:'fixture_expense_submit_001'});assert.equal(submitted.status,'submitted');
+  // Force the real audit insert to fail; the transactional mutation and claim must disappear.
+  await q("ALTER TABLE public.oa_audit_events ADD CONSTRAINT fixture_block_transition CHECK (action <> 'transition') NOT VALID");
+  try{
+   await assert.rejects(()=>write.transition({...input,to:'approved',idempotency_key:'fixture_expense_audit_fail'}),{code:'23514'});
+   assert.equal(await scalar('SELECT status FROM public.oa_expenses WHERE id=$1',[expense]),'submitted');
+   assert.equal(await scalar("SELECT count(*)::int FROM public.oa_idempotency_keys WHERE key='fixture_expense_audit_fail'"),0);
+  }finally{await q('ALTER TABLE public.oa_audit_events DROP CONSTRAINT fixture_block_transition');}
+  const approved=await write.transition({...input,to:'approved',idempotency_key:'fixture_expense_approve_001'});assert.equal(approved.status,'approved');
+  const replay=await write.transition({...input,to:'approved',idempotency_key:'fixture_expense_approve_001'});assert.deepEqual(replay,approved);
+  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_audit_events WHERE entity_id=$1',[expense]),3);
+ });
+ await t.test('invoice drafts use tenant catalog prices, retain historic line snapshots and roll back invalid orders',async()=>{
+  const payload={customer_id:i.contact,currency:'USD',line_items:[{code:'fixture-service',quantity:2}]};
+  const request={token:tokens.owner,payload,idempotency_key:'fixture_invoice_create_001'};
+  const created=await write.createInvoice(request);assert.equal(created.status,'draft');assert.equal(created.total_cents,10000);
+  await q("UPDATE public.oa_service_prices SET unit_price_cents=7000 WHERE organization_id=$1 AND code='fixture-service'",[i.org]);
+  assert.equal(await scalar('SELECT unit_price_cents FROM public.oa_invoice_lines WHERE invoice_id=$1',[created.id]),'5000');
+  assert.deepEqual(await write.createInvoice(request),created);
+  const next=await write.createInvoice({...request,idempotency_key:'fixture_invoice_create_002'});assert.equal(next.total_cents,14000);
+  await assert.rejects(()=>write.createInvoice({...request,payload:{...payload,customer_id:i.otherContact},idempotency_key:'fixture_invoice_bad_fk_001'}),{code:'23503'});
+  await assert.rejects(()=>write.createInvoice({...request,payload:{...payload,line_items:[{code:'fixture-disabled',quantity:1}]},idempotency_key:'fixture_invoice_disabled_001'}),{code:'VALIDATION'});
+  assert.equal(await scalar("SELECT count(*)::int FROM public.oa_idempotency_keys WHERE key IN ('fixture_invoice_bad_fk_001','fixture_invoice_disabled_001')"),0);
+  const reconciler=createPostgresPaymentReconciliation({query:q});
+  const balance=await reconciler.inspectInvoice({organization_id:i.org,invoice_id:i.invoice});
+  assert.equal(balance.stored_balance_cents,13000);assert.equal(balance.undeposited_cents,12000);assert.equal(balance.balanced,true);
+  await assert.rejects(()=>reconciler.inspectInvoice({organization_id:i.other,invoice_id:i.invoice}),{code:'NOT_FOUND'});
+ });
+ await t.test('real reservation exclusion prevents concurrent overlapping provider/room bookings',async()=>{
+  const transaction=createPostgresTransactionRunner({pool:db.pool});
+  const authorize=async({actor,organization_id,query=q})=>!!(await query("SELECT 1 FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2 AND active AND role='owner'",[organization_id,actor.id])).rows.length;
+  const validateBooking=async({query,organization_id,appointment_id})=>!!(await query('SELECT 1 FROM public.oa_appointments WHERE organization_id=$1 AND id=$2',[organization_id,appointment_id])).rows.length;
+  const request={actor:{id:i.owner},organization_id:i.org,provider_id:i.clinician,room_id:i.room,starts_at:'2026-12-10T18:00:00Z',ends_at:'2026-12-10T19:00:00Z',authorize,validateBooking,transaction};
+  const competing=await Promise.allSettled([createStaffReservation({...request,appointment_id:i.a1}),createStaffReservation({...request,appointment_id:i.a2})]);
+  assert.equal(competing.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_resource_reservations WHERE organization_id=$1',[i.org]),1);
+  const winner=(await q('SELECT appointment_id FROM public.oa_resource_reservations WHERE organization_id=$1',[i.org])).rows[0].appointment_id;
+  const loser=winner===i.a1?i.a2:i.a1;
+  await assert.rejects(()=>createStaffReservation({...request,appointment_id:loser,provider_id:i.ma}));
+  await assert.rejects(()=>createStaffReservation({...request,appointment_id:loser,room_id:i.otherRoom}));
+  await createStaffReservation({...request,appointment_id:i.a3,starts_at:'2026-12-10T19:00:00Z',ends_at:'2026-12-10T20:00:00Z'});
+  await assert.rejects(()=>createStaffReservation({...request,appointment_id:i.otherAppointment}));
+  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_resource_reservations'),2);
+ });
+ await t.test('transaction runner rolls back and durable records survive a new connection',async()=>{
+  const run=createPostgresTransactionRunner({pool:db.pool});
+  await assert.rejects(()=>run(async({query})=>{await query("INSERT INTO public.oa_tasks(organization_id,title) VALUES ($1,'rollback fixture')",[i.org]);throw Error('intentional fixture rollback');}),/intentional fixture rollback/);
+  assert.equal(await scalar("SELECT count(*)::int FROM public.oa_tasks WHERE title='rollback fixture'"),0);
+  const newClient=await db.pool.connect();try{assert.equal((await newClient.query('SELECT status FROM public.oa_expenses WHERE id=$1',[expense])).rows[0].status,'approved');}finally{newClient.release();}
+ });
+ console.log('Disposable PostgreSQL verified: staged business schema reapply, browser role denial, tenant/assignment isolation, concurrent financial idempotency, atomic audit rollback, price snapshots, reconciliation, reservation exclusion, and durable records.');
+});
