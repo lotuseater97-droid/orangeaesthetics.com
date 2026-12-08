@@ -72,8 +72,17 @@ ALTER TABLE oa_private.fixture_service_request_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_service_requests,oa_private.fixture_service_request_events FROM PUBLIC,anon,authenticated;
 
 -- Guest bookings must link to an actual guest request in the same organization.
-ALTER TABLE oa_private.fixture_appointment_requests ADD CONSTRAINT fixture_guest_appointment_source
- FOREIGN KEY(organization_id,guest_service_request_id,is_guest) REFERENCES oa_private.fixture_service_requests(organization_id,id,is_guest);
+DO $
+BEGIN
+ IF NOT EXISTS (
+  SELECT 1 FROM pg_constraint
+  WHERE conrelid='oa_private.fixture_appointment_requests'::regclass
+   AND conname='fixture_guest_appointment_source'
+ ) THEN
+  ALTER TABLE oa_private.fixture_appointment_requests ADD CONSTRAINT fixture_guest_appointment_source
+   FOREIGN KEY(organization_id,guest_service_request_id,is_guest) REFERENCES oa_private.fixture_service_requests(organization_id,id,is_guest);
+ END IF;
+END $;
 
 -- One contacted member callback can produce at most one staff-arranged appointment.
 -- Composite ownership prevents cross-member/organization linkage.
