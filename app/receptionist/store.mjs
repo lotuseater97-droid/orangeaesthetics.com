@@ -36,7 +36,7 @@ export class DemoStore {
     this.db.prepare("INSERT INTO outbox VALUES (?,?)").run(requestId,"SIMULATED_PENDING");
    }
    this.db.prepare("INSERT INTO sessions VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,updated=excluded.updated").run(sid,json(r.state),now);
-   const result={message:r.message,action:r.action,requestId,synthetic:true};
+   const result={message:r.message,action:r.action,requestId,phase:r.state.phase,lang:r.state.lang,synthetic:true};
    this.db.prepare("INSERT INTO events VALUES (?,?,?)").run(key,fp,json(result));
    this.db.exec("COMMIT");return result;
   }catch(error){this.db.exec("ROLLBACK");throw error}

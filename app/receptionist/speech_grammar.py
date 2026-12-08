@@ -4,25 +4,25 @@ import json
 PHRASES = {
     "en": [
         "services", "treatments", "pricing", "prices", "how much", "price of", "cost",
-        "office hours", "hours", "when are you open", "location", "directions",
+        "office hours", "hours", "when are you open", "tell me your hours", "please tell me your hours", "location", "directions",
         "call me", "call me back", "call back", "callback", "request a callback",
         "request an appointment", "appointment", "request", "book appointment",
         "staff", "human", "speak to staff", "operator", "help",
         "membership", "memberships", "cancel appointment", "change appointment",
         "emergency", "chest pain", "cannot breathe", "side effects", "medical advice",
         "repeat", "menu", "yes", "no", "english", "spanish",
-        "botox", "dysport", "xeomin", "microneedling", "micro needling", "fillers",
+        "botox", "dysport", "xeomin", "microneedling", "micro needling", "fillers", "how much is botox", "price of botox", "price of dysport",
         "iv therapy", "intravenous therapy", "laser hair removal", "prp"
     ],
     "es": [
         "servicios", "tratamientos", "precio", "precios", "cuánto cuesta", "costo",
-        "horario", "horarios", "cuándo abren", "ubicación", "dirección",
+        "horario", "horarios", "cuándo abren", "quiero saber el horario", "ubicación", "dirección",
         "llamada", "devolución de llamada", "llamar", "solicitud de cita", "cita", "solicitud",
         "personal", "persona", "hablar con personal", "ayuda",
         "membresía", "membresías", "cancelar cita", "cambiar cita",
         "emergencia", "dolor de pecho", "no puedo respirar", "efectos secundarios",
         "repetir", "menú", "sí", "no", "inglés", "español",
-        "botox", "dysport", "xeomin", "microagujas", "rellenos",
+        "botox", "dysport", "xeomin", "microagujas", "micro agujas", "rellenos",
         "terapia intravenosa", "depilación láser"
     ]
 }

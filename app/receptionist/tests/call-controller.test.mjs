@@ -1,0 +1,34 @@
+
+import test from "node:test";import assert from "node:assert/strict";
+import {DemoCall} from "../call-controller.mjs";import {DemoStore} from "../store.mjs";import {encodeFrame} from "../audiosocket.mjs";
+const frame=d=>encodeFrame(3,Buffer.from(d));
+const start=encodeFrame(1,Buffer.alloc(16,1));
+const pcm=encodeFrame(16,Buffer.alloc(320,1));
+const make=(recognize=async()=>({synthetic:true,text:"call me back",confidence:.99}),synthesize=async()=>Buffer.alloc(640),maxTurns=40)=>{
+ const store=new DemoStore(":memory:",{botox:{approved:true,en:"DEMO price 12",es:"DEMO precio 12"}});
+ return {store,call:new DemoCall({synthetic:true,store,recognize,synthesize,maxTurns})}
+};
+async function number(call,n="2025550101"){let result;for(const d of n+"#")result=await call.feed(frame(d));return result[0]}
+test("keypad only Spanish service request, explicit digit entry and confirmation",async()=>{const {store,call}=make();try{
+ assert.equal((await call.feed(start))[0].frames.length,2);
+ await call.feed(frame("9"));assert.equal(call.lang,"es");
+ await call.feed(frame("4"));await call.feed(frame("5"));assert.equal(call.phase,"number");
+ const r=await number(call);assert.match(r.message,/microagujas/);assert.equal(store.inbox().length,0);
+ const done=(await call.feed(frame("1")))[0];assert.ok(done.requestId);assert.equal(store.inbox()[0].body.service,"microneedling");assert.equal(store.inbox()[0].body.lang,"es");assert.equal(store.inbox()[0].notification,"SIMULATED_PENDING");
+}finally{store.close()}});
+test("speech pricing readback requires keypad; no incorrect price before confirmation",async()=>{const {store,call}=make(async()=>({synthetic:true,text:"how much is botox",confidence:.95}));try{await call.feed(start);await call.feed(pcm);
+ const r=await call.finishSpeech();assert.equal(call.phase,"price_confirm");assert.match(r.message,/Price for Botox/);assert.doesNotMatch(r.message,/12/);
+ await call.feed(frame("#"));assert.equal(call.phase,"price_confirm");
+ const q=(await call.feed(frame("1")))[0];assert.equal(q.message,"DEMO price 12");assert.equal(store.inbox().length,0);
+}finally{store.close()}});
+test("spoken callback then keypad confirmation, voice yes cannot submit",async()=>{let spoken="call me back";const {store,call}=make(async()=>({synthetic:true,text:spoken,confidence:.99}));try{
+ await call.feed(start);await call.feed(pcm);await call.finishSpeech();assert.equal(call.phase,"number");
+ await number(call);spoken="yes";await call.feed(pcm);assert.equal((await call.finishSpeech()).requestId,null);
+ assert.equal(store.inbox().length,0);assert.ok((await call.feed(frame("1")))[0].requestId);assert.equal(store.inbox().length,1)
+}finally{store.close()}});
+test("partial digits, star menu and hangup never submit",async()=>{const {store,call}=make();try{await call.feed(start);await call.feed(frame("5"));await call.feed(frame("2"));await call.feed(frame("0"));await call.feed(frame("*"));assert.equal(call.phase,"menu");assert.equal(call.digits,"");await call.feed(encodeFrame(0));assert.equal(call.closed,true);assert.equal(store.inbox().length,0)}finally{store.close()}});
+test("ASR failure goes to bounded fallback; no false success",async()=>{const {store,call}=make(async()=>{throw Error("offline")});try{await call.feed(start);for(let i=0;i<3;i++){await call.feed(pcm);const r=await call.finishSpeech();if(i===2)assert.equal(r.action,"handoff")}assert.equal(call.closed,true);assert.equal(store.inbox().length,0)}finally{store.close()}});
+test("failed storage transaction gives explicit failure, no acknowledgement",async()=>{const {store,call}=make();try{await call.feed(start);await call.feed(frame("5"));await number(call);store.db.exec("CREATE TRIGGER deny_request BEFORE INSERT ON requests BEGIN SELECT RAISE(ABORT,'fixture failure'); END");const r=(await call.feed(frame("1")))[0];assert.equal(r.action,"failure");assert.equal(r.requestId,null);assert.equal(store.inbox().length,0)}finally{store.close()}});
+test("audio failure terminates with no claimed spoken confirmation",async()=>{const {store,call}=make(undefined,async()=>{throw Error("tts")});try{const r=(await call.feed(start))[0];assert.equal(r.action,"audio_failure");assert.equal(r.message,null);assert.equal(call.closed,true);assert.equal(store.inbox().length,0)}finally{store.close()}});
+test("unsupported rate and timeout never create requests",async()=>{const {store,call}=make();try{await call.feed(start);await call.feed(encodeFrame(21,Buffer.alloc(320)));const r=await call.timeout();assert.equal(r.action,"end");assert.equal(store.inbox().length,0);assert.equal(call.closed,true)}finally{store.close()}});
+test("turn limit closes a call",async()=>{const {store,call}=make(undefined,undefined,1);try{await call.feed(start);assert.equal((await call.feed(frame("5")))[0].action,"limit");assert.equal(call.closed,true)}finally{store.close()}});

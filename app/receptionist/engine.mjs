@@ -1,8 +1,8 @@
 /* Synthetic-only deterministic receptionist. No carrier, LLM or network dependency. */
 const labels = {
   "en": {
-    "welcome": "DEMO only. Thank you for calling Orange Aesthetics. For emergencies call 911. Say or press 1 for services, 2 for pricing, 3 for hours, 4 for a service request, 5 for a callback, 6 for memberships, 0 for staff. Say Spanish for Spanish.",
-    "menu": "Say or press 1 services, 2 pricing, 3 hours, 4 request, 5 callback, 6 memberships, 0 staff.",
+    "welcome": "DEMO only. Thank you for calling Orange Aesthetics. For emergencies call 911. Say or press 1 for services, 2 for pricing, 3 for hours, 4 for a service request, 5 for a callback, 6 for memberships, 0 for staff. Press 9 or say Spanish for Spanish.",
+    "menu": "Say or press 1 services, 2 pricing, 3 hours, 4 request, 5 callback, 6 memberships, 0 staff, 9 Spanish.",
     "services": "Demo services: Botox, Dysport, Xeomin, fillers, microneedling, PRP, laser hair removal and IV therapy.",
     "which": "Which service? Say its name or say general callback.",
     "pricing": "Which service price would you like? Say the service name.",
@@ -26,8 +26,8 @@ const labels = {
     "expired": "This conversation expired. Please start a new request."
   },
   "es": {
-    "welcome": "Solo demostración. Gracias por llamar a Orange Aesthetics. Para emergencias llame al 911. Diga o marque 1 servicios, 2 precios, 3 horario, 4 solicitud, 5 devolución de llamada, 6 membresías, 0 personal.",
-    "menu": "Diga o marque 1 servicios, 2 precios, 3 horario, 4 solicitud, 5 devolución de llamada, 6 membresías, 0 personal.",
+    "welcome": "Solo demostración. Gracias por llamar a Orange Aesthetics. Para emergencias llame al 911. Diga o marque 1 servicios, 2 precios, 3 horario, 4 solicitud, 5 devolución de llamada, 6 membresías, 0 personal, 9 inglés.",
+    "menu": "Diga o marque 1 servicios, 2 precios, 3 horario, 4 solicitud, 5 devolución de llamada, 6 membresías, 0 personal, 9 inglés.",
     "services": "Servicios de demostración: Botox, Dysport, Xeomin, rellenos, microneedling, PRP, depilación láser y terapia intravenosa.",
     "which": "¿Qué servicio? Diga su nombre o pida una devolución de llamada.",
     "pricing": "¿De qué servicio quiere conocer el precio?",
@@ -74,6 +74,8 @@ const services = {
   "microneedling": [
     "microneedling",
     "microneedle",
+    "micro needling",
+    "micro agujas",
     "microagujas"
   ],
   "prp": [
@@ -98,6 +100,10 @@ const services = {
     "nad plus"
   ]
 };
+const keypadServices = ["botox","dysport","xeomin","fillers","microneedling","prp","laser","iv","nad"];
+const serviceLabels = {en:["Botox","Dysport","Xeomin","fillers","microneedling","PRP","laser hair removal","IV therapy","NAD plus"],es:["Botox","Dysport","Xeomin","rellenos","microagujas","PRP","depilación láser","terapia intravenosa","NAD plus"]};
+function serviceLabel(key,lang){const i=keypadServices.indexOf(key);return i>=0?serviceLabels[lang][i]:lang==="es"?"llamada general":"general callback"}
+function selectionPrompt(lang){return serviceLabels[lang].map((name,i)=>(i+1)+", "+name).join("; ")+ (lang==="es"?"; 0, personal.":"; 0, staff.")}
 function normalize(value){return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
 
 function phrase(text,words){return words.some(w=>(" "+text+" ").includes(" "+w+" "))}
@@ -116,7 +122,10 @@ function step(state,event,catalog={}){
  const good=()=>{s.retries=0;};
  const unknown=()=>{s.retries++;if(s.retries>=3){reset();return reply(l().human,"handoff")}return reply(l().unknown)};
  const askPhone=(kind,service=null)=>{s.phase="number";s.kind=kind;s.service=service;s.phone=null;s.retries=0;return reply(l().number)};
- const quote=(key)=>{const p=catalog[key];s.phase="menu";s.retries=0;return reply(p?.approved===true&&typeof p[s.lang]==="string"&&p[s.lang].length<=250?p[s.lang]:l().noquote)};
+ const priceAnswer=(key)=>{const p=catalog[key];s.phase="menu";s.service=null;s.retries=0;return reply(p?.approved===true&&typeof p[s.lang]==="string"&&p[s.lang].length<=250?p[s.lang]:l().noquote)};
+ const priceConfirm=()=>reply(s.lang==="es"?"¿Precio de "+serviceLabel(s.service,s.lang)+"? Marque 1 para confirmar o 2 para elegir otro servicio.":"Price for "+serviceLabel(s.service,s.lang)+"? Press 1 to confirm or 2 to choose another service.");
+ const quote=(key)=>{if(event.channel==="call"&&event.type==="speech"){s.phase="price_confirm";s.service=key;s.retries=0;return priceConfirm()}return priceAnswer(key)};
+ const choosePrompt=(kind)=>l()[kind]+" "+selectionPrompt(s.lang);
  if(event.channel==="sms"){
   if(["stop","unsubscribe","cancel","end","quit","stopall","baja","salir","cancelar","no mas","detener"].includes(t)){reset();s.stopped=true;return reply(l().stopped,"opt_out")}
   if(["start","unstop","alta","iniciar"].includes(t)&&event.type==="text"){reset();s.stopped=false;return reply(l().started+" "+l().menu,"opt_in")}
@@ -130,32 +139,37 @@ function step(state,event,catalog={}){
  if(!t)return unknown();
  if(phrase(t,["emergency","911","emergencia","chest pain","dolor de pecho","can t breathe","no puedo respirar"])){reset();return reply(l().emergency,"emergency")}
  if(phrase(t,["side effects","reaction","symptoms","efectos secundarios","reaccion","sintomas","medical advice","medical question","is it safe","safe","safety","dose","dosage","risk","risks","contraindication","pregnant","pregnancy","embarazada","embarazo","dosis","riesgos"])){reset();return reply(l().clinical,"clinical_handoff")}
+ if(s.phase==="menu"&&event.type==="keypad"&&t==="9"){s={...fresh(s.lang==="en"?"es":"en"),stopped:s.stopped};return reply(l().welcome)}
  if(["spanish","espanol","2 espanol"].includes(t)){s={...fresh("es"),stopped:s.stopped};return reply(l().welcome)}
  if(["english","ingles"].includes(t)){s={...fresh("en"),stopped:s.stopped};return reply(l().welcome)}
  if(["menu","main menu","back","atras","inicio"].includes(t)){reset();return reply(l().menu)}
  if(["0","staff","human","operator","personal","persona","recepcionista","speak to staff","hablar con personal"].includes(t)){reset();return reply(l().human,"handoff")}
  if(["bye","goodbye","adios","exit"].includes(t)){reset();return reply(l().end,"end")}
- if(["repeat","repetir"].includes(t)){const k={number:"number",confirm:"confirm",service:"which",price:"pricing"}[s.phase]??"menu";return reply(l()[k])}
+ if(["repeat","repetir"].includes(t)){const k={number:"number",confirm:"confirm",service:"which",price:"pricing"}[s.phase]??"menu";if(s.phase==="price_confirm")return priceConfirm();return reply(["service","price"].includes(s.phase)?choosePrompt(k):l()[k])}
+ if(s.phase==="price_confirm"){
+  if(event.type==="keypad"&&t==="1")return priceAnswer(s.service);
+  if(event.type==="keypad"&&t==="2"){s.service=null;s.phase="price";good();return reply(choosePrompt("pricing"))}return unknown()
+ }
  if(s.phase==="number"){
   const p=fictionalPhone(event.text);if(!p)return unknown();
-  s.phone=p;s.phase="confirm";s.retries=0;return reply((s.lang==="es"?"Número: ":"Number: ")+p+". "+l().confirm)
+  s.phone=p;s.phase="confirm";s.retries=0;return reply((s.lang==="es"?"Servicio: ":"Service: ")+serviceLabel(s.service,s.lang)+". "+(s.lang==="es"?"Número: ":"Number: ")+p+". "+l().confirm)
  }
  if(s.phase==="confirm"){
   if(["yes","1","si","confirm","confirmar"].includes(t)){const req={kind:s.kind,service:s.service,phone:s.phone,lang:s.lang,source:event.channel,status:"NEW",synthetic:true};reset();return reply(l().saved,"create_request",req)}
   if(["no","2","correct","corregir"].includes(t)){s.phase="number";s.phone=null;s.retries=0;return reply(l().number)}return unknown()
  }
- const key=serviceOf(t);
+ const key=(event.type==="keypad"&&["service","price"].includes(s.phase)&&/^[1-9]$/.test(t))?keypadServices[Number(t)-1]:serviceOf(t);
  if(s.phase==="service"){if(key)return askPhone("service",key);if(phrase(t,["callback","call back","general","llamada"]))return askPhone("callback");return unknown()}
  if(s.phase==="price"){if(key)return quote(key);return unknown()}
  if(t==="1"||["services","servicios","treatments","tratamientos"].includes(t)){good();return reply(l().services+" "+l().menu)}
- if(t==="2"||phrase(t,["price","prices","cost","how much","pricing","precio","precios","cuanto","costo"])){if(key)return quote(key);s.phase="price";good();return reply(l().pricing)}
+ if(t==="2"||phrase(t,["price","prices","cost","how much","pricing","precio","precios","cuanto","costo"])){if(key)return quote(key);s.phase="price";good();return reply(choosePrompt("pricing"))}
  if(t==="3"||phrase(t,["hours","open","horario","horarios","abierto"])){good();return reply(l().hours)}
  if(phrase(t,["address","location","directions","direccion","ubicacion"])){good();return reply(l().location)}
  if(t==="6"||phrase(t,["membership","memberships","membresia","membresias"])){good();return reply(l().memberships+" "+l().menu)}
  if(phrase(t,["cancel appointment","change appointment","reschedule","cancelar cita","cambiar cita"])){reset();return reply(l().change,"handoff")}
  if(t==="5"||phrase(t,["callback","call back","call me","devolucion de llamada","llamada"]))return askPhone("callback");
- if(t==="4"||phrase(t,["appointment","book","request","cita","reservar","solicitud"])){if(key)return askPhone("service",key);s.phase="service";good();return reply(l().which)}
- if(key){s.phase="service";good();return reply(l().which)}
+ if(t==="4"||phrase(t,["appointment","book","request","cita","reservar","solicitud"])){if(key)return askPhone("service",key);s.phase="service";good();return reply(choosePrompt("which"))}
+ if(key){s.phase="service";good();return reply(choosePrompt("which"))}
  return unknown()
 }
 export {fresh,step,normalize,serviceOf,fictionalPhone,validateEvent};
