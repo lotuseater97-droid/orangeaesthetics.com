@@ -642,8 +642,14 @@ test('disposable signed membership invoice activates one period and grant atomic
  token=(await post('/api/demo-member/login',a)).json.token;
  const renewal=(await reserve(token,3)).json.checkout;
  assert.equal(renewal.state,'pending');
+ const failure={id:eventId(),type:'invoice.payment_failed',livemode:false,data:{object:{object:'invoice',id:renewal.invoice_ref,status:'open',paid:false,currency:'usd',amount_due:renewal.amount_cents,amount_paid:0}}};
+ const failures=await Promise.all([auth.membershipPayment.reconcileFailed(signed(failure)),auth.membershipPayment.reconcileFailed(signed(failure))]);
+ assert.deepEqual(failures[0],failures[1]);assert.equal(failures[0].applied,true);
+ assert.equal(await count('fixture_member_grants'),1);
+ const pastDue=(await get('/api/member/dashboard',token)).dashboard;assert.equal(pastDue.sample_subscriptions[0].state,'past_due');assert.equal(pastDue.sample_credit_balance,0);
  await assert.rejects(()=>auth.membershipPayment.reconcile(signed(paid(renewal,evt.id))),{code:'CONFLICT'});
  const renewed=await auth.membershipPayment.reconcile(signed(paid(renewal)));
+ assert.equal((await auth.membershipPayment.reconcileFailed(signed({...failure,id:eventId()}))).applied,false);
  assert.equal(renewed.state,'paid');assert.equal(await count('fixture_member_subscriptions'),1);assert.equal(await count('fixture_member_grants'),2);
  assert.equal((await get('/api/member/dashboard',token)).dashboard.sample_credit_balance,4);
  // One-time checkout uses the existing signed checkout-session classifier.
@@ -761,6 +767,14 @@ test('explicit checkout confirmation, owner accounting and incremental refund re
  assert.equal((await call(confirm,{kind:'purchase',order_id:p.id,expected_amount_cents:27200},a)).status,200);
  const dash=()=>call('/api/member/dashboard',undefined,a).then(x=>x.json.dashboard);
  assert.equal((await dash()).sample_credit_balance,1);
+ const subscription=(await call(history,undefined,a)).json.orders.records.find(o=>o.kind==='membership').subscription_id;
+ const cancellation='/api/member/test-membership-cancel';
+ assert.equal((await call(cancellation,{subscription_id:subscription},b)).status,404);
+ assert.equal((await call(cancellation,{subscription_id:subscription},owner)).status,403);
+ const stopped=await Promise.all([call(cancellation,{subscription_id:subscription},a),call(cancellation,{subscription_id:subscription},a)]);
+ assert.deepEqual(stopped.map(x=>x.status),[200,200]);assert.deepEqual(stopped[0].json,stopped[1].json);
+ assert.equal((await dash()).sample_credit_balance,1);
+ assert.ok((await call(history,undefined,a)).json.orders.records.find(o=>o.kind==='membership').cancellation_effective_at);
  const summary=()=>call(review,undefined,owner).then(x=>x.json.commerce);
  assert.equal((await summary()).totals.net_cents,47100);
  assert.deepEqual((await call(history,undefined,b)).json.orders.records,[]);
@@ -785,4 +799,25 @@ test('explicit checkout confirmation, owner accounting and incremental refund re
  assert.equal((await dash()).sample_grants[0].status,'refunded');assert.equal((await dash()).sample_grants[0].remaining,1);assert.equal((await dash()).sample_credit_balance,0);
  assert.equal((await call(confirm,{kind:'purchase',order_id:p.id,expected_amount_cents:27200},a)).status,409);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_test_purchase_refunds')),{code:'42501'});
+});
+
+test('own cancellation cancels pending renewal without deleting an already paid period',async t=>{
+ const db=await startDisposablePostgres();t.after(()=>db.close());
+ let now=Date.parse('2026-01-31T12:00:00Z');
+ const secret='fixture_'+randomBytes(32).toString('hex'),auth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:secret,enableCheckoutSimulationForTests:true});
+ const username=name(),password=fakePassword();await auth.register({username,password,plan_interest:'wellness'});
+ const actor=await auth.verify((await auth.login({username,password})).token),ledger=auth.membershipPayment;
+ const set=(revision)=>auth.cart.change(actor,{operation:'replace',items:[['membership_wellness',1]],expected_revision:revision});
+ const reserve=revision=>ledger.reserve(actor,{expected_revision:revision});
+ await set(0);const first=await reserve(1);
+ await auth.checkoutReview.confirm(actor,{kind:'membership',order_id:first.id,expected_amount_cents:9900});
+ const own=()=>auth.checkoutReview.own(actor);
+ const paid=(await own()).records[0];assert.equal(paid.state,'paid');
+ now=Date.parse('2026-02-28T12:00:00Z');await set(2);const renewal=await reserve(3);
+ await ledger.cancel(actor,{subscription_id:paid.subscription_id});
+ const history=await own();assert.equal(history.records.find(r=>r.id===renewal.id).status,'cancelled');
+ await assert.rejects(()=>auth.checkoutReview.confirm(actor,{kind:'membership',order_id:renewal.id,expected_amount_cents:9900}),{code:'CONFLICT'});
+ await auth.cart.change(actor,{operation:'replace',items:[],expected_revision:3});await set(4);
+ await assert.rejects(()=>reserve(5),{code:'CONFLICT'});
+ const dashboard=await auth.dashboard(actor);assert.equal(dashboard.sample_credit_balance,0);assert.equal(dashboard.sample_grants.length,1);assert.equal(dashboard.sample_grants[0].remaining,1);assert.equal(dashboard.expirationApproved,false);
 });
