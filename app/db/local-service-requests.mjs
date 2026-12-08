@@ -41,8 +41,8 @@ export function createLocalServiceRequests({db,now=()=>Date.now()}={}){
  }
  async function queue(actor){
   staff(actor);
-  const rows=(await db.query("SELECT r.*,a.username FROM oa_private.fixture_service_requests r JOIN oa_private.fixture_member_accounts a ON a.id=r.member_id WHERE r.organization_id=$1 ORDER BY CASE r.status WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 ELSE 2 END,r.created_at,r.id LIMIT 100",[org])).rows;
-  return {services,records:rows.map(r=>({...view(r),username:r.username})),limit:100};
+  const rows=(await db.query("SELECT r.*,a.username,l.appointment_id,p.status AS appointment_status,p.requested_at AS appointment_at FROM oa_private.fixture_service_requests r JOIN oa_private.fixture_member_accounts a ON a.id=r.member_id LEFT JOIN oa_private.fixture_callback_appointments l ON l.organization_id=r.organization_id AND l.service_request_id=r.id LEFT JOIN public.oa_appointments p ON p.organization_id=l.organization_id AND p.id=l.appointment_id WHERE r.organization_id=$1 ORDER BY CASE r.status WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 ELSE 2 END,r.created_at,r.id LIMIT 100",[org])).rows;
+  return {services,records:rows.map(r=>({...view(r),username:r.username,appointment_id:r.appointment_id??null,appointment_status:r.appointment_status??null,appointment_at:r.appointment_at?.toISOString()??null})),limit:100};
  }
  async function change(actor,{id,from_status,to_status}){
   const actorId=staff(actor);

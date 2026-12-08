@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_appointment_requests (
  request_id uuid NOT NULL,
  PRIMARY KEY(organization_id,appointment_id),
  UNIQUE(member_id,request_id),
+ UNIQUE(organization_id,appointment_id,member_id),
  FOREIGN KEY(organization_id,appointment_id) REFERENCES public.oa_appointments(organization_id,id)
 );
 CREATE TABLE IF NOT EXISTS oa_private.fixture_appointment_events (
@@ -35,7 +36,8 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_service_requests (
  status text NOT NULL DEFAULT 'new' CHECK(status IN ('new','contacted','closed')),
  created_at timestamptz NOT NULL,
  UNIQUE(organization_id,id),
- UNIQUE(organization_id,member_id,request_id)
+ UNIQUE(organization_id,member_id,request_id),
+ UNIQUE(organization_id,id,member_id)
 );
 CREATE TABLE IF NOT EXISTS oa_private.fixture_service_request_events (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -52,3 +54,18 @@ CREATE INDEX IF NOT EXISTS fixture_service_request_queue_idx ON oa_private.fixtu
 ALTER TABLE oa_private.fixture_service_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_service_request_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_service_requests,oa_private.fixture_service_request_events FROM PUBLIC,anon,authenticated;
+
+-- One contacted callback can produce at most one staff-arranged appointment.
+-- Composite ownership prevents cross-member/organization linkage.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_callback_appointments (
+ organization_id uuid NOT NULL,
+ service_request_id uuid NOT NULL,
+ appointment_id uuid NOT NULL,
+ member_id uuid NOT NULL,
+ PRIMARY KEY(organization_id,service_request_id),
+ UNIQUE(organization_id,appointment_id),
+ FOREIGN KEY(organization_id,service_request_id,member_id) REFERENCES oa_private.fixture_service_requests(organization_id,id,member_id),
+ FOREIGN KEY(organization_id,appointment_id,member_id) REFERENCES oa_private.fixture_appointment_requests(organization_id,appointment_id,member_id)
+);
+ALTER TABLE oa_private.fixture_callback_appointments ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_callback_appointments FROM PUBLIC,anon,authenticated;

@@ -45,6 +45,8 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/member/service-requests/create',access:'own service interest and callback number'},
  {method:'GET',path:'/api/staff/service-requests',access:'MFA owner/manager callback queue'},
  {method:'POST',path:'/api/staff/service-requests/change',access:'MFA owner/manager callback lifecycle'},
+ {method:'GET',path:'/api/staff/service-requests/slots',access:'MFA owner/manager; contacted callback internal availability'},
+ {method:'POST',path:'/api/staff/service-requests/book',access:'MFA owner/manager; agreed callback appointment only'},
  {method:'GET',path:'/api/member/appointment-options',access:'test opt-in only; future time selection'},
  {method:'POST',path:'/api/member/appointment-request',access:'own demo account; administrative request'},
  {method:'POST',path:'/api/member/appointment-cancel',access:'own demo appointment; cancel only'},
@@ -209,6 +211,16 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     const payload=await readJson(req);
     if(!exact(payload,['operation','items','expected_revision']))fail('VALIDATION','Invalid cart fields');
     return json(200,{cart:await memberAuth.cart.change(actor,payload)});
+   }
+   if(path==='/api/staff/service-requests/slots'){
+    queryParams(url,['id','date']);
+    return json(200,{options:await memberAuth.appointments.callbackSlots(actor,{id:url.searchParams.get('id'),date:url.searchParams.get('date')})});
+   }
+   if(path==='/api/staff/service-requests/book'){
+    queryParams(url,[]);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);
+    if(!exact(payload,['id','starts_at','resource','agreed']))fail('VALIDATION','Invalid staff booking fields');
+    return json(200,{appointment:await memberAuth.appointments.bookCallback(actor,payload)});
    }
    if(path==='/api/member/service-requests'||path==='/api/staff/service-requests'||path==='/api/member/service-requests/create'||path==='/api/staff/service-requests/change'){
     queryParams(url,[]);

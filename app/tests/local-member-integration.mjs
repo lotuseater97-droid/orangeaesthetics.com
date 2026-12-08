@@ -266,6 +266,65 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.deepEqual([await count('public.oa_appointments'),await count('public.oa_resource_reservations')],before);
   for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_service_requests')),{code:'42501'});
  });
+ await t.test('only staff may convert contacted callbacks to a confirmed appointment, atomically and without duplicate bookings',async()=>{
+  assert.equal((await request('/api/private/session',{token:tokenA})).json.memberTimeSelection,false);
+  const path='/api/staff/service-requests',memberPath='/api/member/service-requests';
+  let date;
+  for(let d=13;d<=20;d++){const local=businessLocalTime(now+d*86400000).slice(0,10);if(new Date(local+'T00:00:00Z').getUTCDay()===3){date=local;break;}}
+  assert.ok(date);
+  const make=async(token,code,phone)=>{
+   const result=await request(memberPath+'/create',{token,body:{service_code:code,callback_phone:phone,request_id:randomUUID()}});
+   assert.equal(result.status,200);return result.json.request.id;
+  };
+  const aa=await make(tokenA,'iv_wellness','202-555-0101'),bb=await make(tokenB,'iv_wellness','202-555-0102');
+  const mark=(id)=>request(path+'/change',{token:manager,body:{id,from_status:'new',to_status:'contacted'}});
+  const slots=(id,token=manager)=>request(path+'/slots?'+new URLSearchParams({id,date}),{token});
+  const book=(id,slot,token=manager,agreed=true)=>request(path+'/book',{token,body:{id,starts_at:slot.start_at,resource:slot.resource,agreed}});
+  const tally=async(name)=>(await db.query('SELECT count(*)::int AS n FROM '+name)).rows[0].n;
+  const before=[await tally('public.oa_appointments'),await tally('public.oa_resource_reservations')];
+  assert.equal((await slots(aa)).status,409);
+  assert.equal((await mark(aa)).status,200);assert.equal((await mark(bb)).status,200);
+  for(const token of [tokenA,ma,noMfa,other])assert.equal((await slots(aa,token)).status,403);
+  const list=(await slots(aa)).json.options;
+  assert.equal(list.service.code,'demo_iv_visit');assert.equal(list.service.duration_minutes,60);
+  const first=list.slots.find(s=>s.resource==='pair_a');
+  const alternate=list.slots.find(s=>s.resource==='pair_b'&&s.start_at===first.start_at);
+  assert.ok(first&&alternate);
+  for(const token of [tokenA,ma,noMfa,other])assert.equal((await book(aa,first,token)).status,403);
+  assert.equal((await book(aa,first,manager,false)).status,400);
+  assert.deepEqual([await tally('public.oa_appointments'),await tally('public.oa_resource_reservations')],before);
+  const race=await Promise.all([book(aa,first),book(bb,first)]);
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+  const winIndex=race[0].status===200?0:1,winner=[aa,bb][winIndex],loser=[bb,aa][winIndex],winToken=[tokenA,tokenB][winIndex],loseToken=[tokenB,tokenA][winIndex];
+  const appointment=race[winIndex].json.appointment;
+  assert.equal(appointment.status,'confirmed');assert.equal(appointment.resource,'pair_a');
+  assert.equal((await book(winner,first)).json.appointment.id,appointment.id);
+  assert.equal((await book(winner,alternate)).status,409);
+  // Force final callback audit failure: all writes including confirmed reservation must roll back.
+  await db.query("ALTER TABLE oa_private.fixture_service_request_events ADD CONSTRAINT fixture_block_close CHECK (to_status <> 'closed') NOT VALID");
+  try{
+   assert.equal((await book(loser,alternate)).status,503);
+   assert.equal((await db.query('SELECT status FROM oa_private.fixture_service_requests WHERE id=$1',[loser])).rows[0].status,'contacted');
+   assert.deepEqual([await tally('public.oa_appointments'),await tally('public.oa_resource_reservations')],before.map(n=>n+1));
+  }finally{await db.query('ALTER TABLE oa_private.fixture_service_request_events DROP CONSTRAINT fixture_block_close');}
+  const next=await book(loser,alternate);assert.equal(next.status,200);
+  assert.deepEqual([await tally('public.oa_appointments'),await tally('public.oa_resource_reservations')],before.map(n=>n+2));
+  const queue=(await request(path,{token:manager})).json.requests.records;
+  assert.equal(queue.find(r=>r.id===winner).appointment_id,appointment.id);
+  assert.equal(queue.find(r=>r.id===winner).appointment_status,'confirmed');
+  assert.equal(queue.find(r=>r.id===winner).status,'closed');
+  assert.equal((await request('/api/member/dashboard',{token:winToken})).json.dashboard.appointments.find(x=>x.id===appointment.id).status,'confirmed');
+  assert.ok(!(await request('/api/member/dashboard',{token:loseToken})).json.dashboard.appointments.some(x=>x.id===appointment.id));
+  assert.equal((await request('/api/member/appointment-options',{token:winToken})).status,403);
+  const overlapRequest=await make(winToken,'laser','202-555-0101');assert.equal((await mark(overlapRequest)).status,200);
+  // Cancel the other booking to free a different resource. The member's own overlap still blocks.
+  assert.equal((await request('/api/staff/schedule/change',{token:manager,body:{appointment_id:next.json.appointment.id,from_status:'confirmed',to_status:'cancelled',resource:null}})).status,200);
+  assert.equal((await book(overlapRequest,alternate)).status,409);
+  assert.equal((await request('/api/staff/schedule/change',{token:manager,body:{appointment_id:appointment.id,from_status:'confirmed',to_status:'cancelled',resource:null}})).status,200);
+  assert.equal((await book(winner,first)).json.appointment.status,'cancelled');
+  assert.equal(await tally('oa_private.fixture_callback_appointments'),2);
+  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_callback_appointments')),{code:'42501'});
+ });
  await t.test('member appointment requests and staff resource reservation use actual PostgreSQL capacity and audit',async()=>{
   // Future self-service time selection is only exercised by explicit disposable test opt-in.
   await restart(true);
@@ -334,7 +393,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
  await t.test('persist across local HTTP restart, revoke on logout, expire, preserve workforce isolation',async()=>{
   await restart();
   assert.equal((await request('/api/private/session',{token:tokenA})).json.memberTimeSelection,false);
-  assert.equal((await request('/api/member/service-requests',{token:tokenA})).json.requests.records[0].status,'closed');
+  assert.ok((await request('/api/member/service-requests',{token:tokenA})).json.requests.records.some(r=>r.status==='closed'));
   assert.ok((await request('/api/staff/check-in/history',{token:ma})).json.records.length>=1);
   assert.equal((await request('/api/owner/guest-retail',{token:workforce})).json.records.length,3);
   assert.equal((await account(tokenA)).json.account.id,idA);

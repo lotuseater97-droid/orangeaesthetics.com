@@ -8,6 +8,7 @@ import {startDisposablePostgres} from '../app/db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../app/db/local-member-auth.mjs';
 import {startLocalBackend} from '../app/server/local-backend.mjs';
 import {syntheticIds as i} from '../app/lib/synthetic-business-store.mjs';
+import {businessLocalTime} from '../app/lib/business-local-time.mjs';
 const {chromium}=await import(pathToFileURL(process.env.OA_PLAYWRIGHT_MODULE).href);
 const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-callback-review';
 await mkdir(output,{recursive:true});
@@ -55,16 +56,35 @@ try{
    await row.getByRole('button',{name:'Mark contacted',exact:true}).click();await wait(staff,'Demo callback queue updated.');
    assert.match(await row.innerText(),/contacted/);
    await staff.screenshot({path:join(output,'staff-callback-queue-'+width+'.png'),fullPage:true});
-   await row.getByRole('button',{name:'Close request',exact:true}).click();await wait(staff,'Demo callback queue updated.');
+   const prior=width===1280?0:1;
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,prior);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,prior);
+   await row.getByRole('button',{name:'Arrange appointment',exact:true}).click();
+   let date;
+   for(let d=3;d<12;d++){const local=businessLocalTime(Date.now()+d*86400000).slice(0,10);if(new Date(local+'T00:00:00Z').getUTCDay()===(width===1280?1:2)){date=local;break;}}
+   assert.ok(date);
+   await staff.locator('#callback-booking-date').fill(date);
+   await staff.getByRole('button',{name:'Find staff appointment times',exact:true}).click();await wait(staff,'Staff appointment times loaded.');
+   assert.ok(await staff.locator('#callback-booking-time option').count()>0);
+   assert.equal(await staff.locator('#callback-booking-agreed').isChecked(),false);
+   await staff.getByRole('button',{name:'Confirm staff appointment',exact:true}).click();
+   assert.equal(await staff.locator('#callback-booking-agreed').evaluate(e=>e.checkValidity()),false);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,prior);
+   await staff.locator('#callback-booking-agreed').check();
+   await staff.getByRole('button',{name:'Confirm staff appointment',exact:true}).click();await wait(staff,'Demo appointment confirmed by staff.');
+   assert.match(await row.innerText(),/Appointment confirmed/);
+   await staff.screenshot({path:join(output,'staff-confirmed-callback-'+width+'.png'),fullPage:true});
    await member.locator('#refresh').click();await wait(member,'Synthetic records loaded.');
-   assert.match(await member.locator('tbody tr').innerText(),/closed/);
-   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,0);
-   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,0);
+   assert.match(await member.locator('tbody tr').filter({hasText:'IV wellness'}).innerText(),/closed/);
+   assert.match(await member.locator('tbody tr').filter({hasText:'demo iv visit'}).innerText(),/confirmed/);
+   assert.equal(await member.locator('#content input[type="date"],#appointment-time,#callback-booking-date').count(),0);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,prior+1);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,prior+1);
    for(const page of [member,staff]){
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
     assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
    }
-   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,closed:true,noReservation:true});
+   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true});
   }finally{for(const c of contexts)await c.close();}
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);

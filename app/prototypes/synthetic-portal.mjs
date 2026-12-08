@@ -73,7 +73,7 @@ function renderServiceRequests(data){
  const form=el('form','','appointment-form'),service=appointmentField(form,'select','callback-service','Service of interest');
  const placeholder=el('option','Choose a service');placeholder.value='';service.append(placeholder);
  for(const item of data.services){const option=el('option',item.label);option.value=item.code;service.append(option);}
- const phone=appointmentField(form,'input','callback-phone','Demo callback number');phone.type='tel';phone.placeholder='202-555-0100';phone.maxLength=12;phone.autocomplete='off';phone.pattern='202-555-01[0-9]{2}'.replaceAll('-','\\x2d');
+ const phone=appointmentField(form,'input','callback-phone','Demo callback number');phone.type='tel';phone.placeholder='202-555-0100';phone.maxLength=12;phone.autocomplete='off';phone.pattern='202\\x2d555\\x2d01[0-9]{2}';
  const submit=el('button','Request a callback');submit.type='submit';form.append(submit);
  form.addEventListener('submit',e=>{e.preventDefault();if(busy||!form.reportValidity())return;appointmentWrite('/api/member/service-requests/create',{service_code:service.value,callback_phone:phone.value,request_id:crypto.randomUUID()},'memberVisits','Demo service request received. Staff callback pending.');});
  p.append(form);
@@ -81,16 +81,51 @@ function renderServiceRequests(data){
  table(list,['Service','Requested on','Callback status'],data.records.map(r=>[names.get(r.service_code),clinicDate(r.created_at),chip(r.status==='new'?'awaiting_callback':r.status)]));
  list.append(el('p','A service request does not create an appointment, reserve a room, authorize treatment, or grant marketing permission.','fine'));
 }
+function callbackBooking(row){
+ const p=panel('Arrange a visit for '+row.username);
+ p.append(el('p','Staff only. Call the customer and agree on a time before confirming. The sample clinic time, visit type and resources are validated by the server.','fine'));
+ const form=el('form','','appointment-form'),date=appointmentField(form,'input','callback-booking-date','Agreed visit date (Pacific time)');date.type='date';
+ const area=el('div','','appointment-slots');
+ const find=action('Find staff appointment times',async()=>{
+  if(busy||!date.reportValidity())return;
+  const stamp=++epoch;area.replaceChildren();lock(true);setStatus('Checking staff availability…');
+  try{
+   const {options}=await api('/api/staff/service-requests/slots?'+new URLSearchParams({id:row.id,date:date.value}));
+   if(stamp!==epoch)return;
+   area.append(el('p',options.service.label+' · '+options.service.duration_minutes+' minutes','fine'));
+   if(!options.slots.length){area.append(el('p','No sample times available. Choose another date.'));setStatus('No staff times available.');return;}
+   const select=appointmentField(area,'select','callback-booking-time','Agreed time and resources');
+   for(const [i,slot] of options.slots.entries()){
+    const label=slot.resource==='pair_a'?'Sample provider A / Room A':'Sample provider B / Room B';
+    const opt=el('option',clinicDate(slot.start_at)+' · '+label);opt.value=String(i);select.append(opt);
+   }
+   const agreed=el('input');agreed.type='checkbox';agreed.id='callback-booking-agreed';agreed.required=true;
+   const label=el('label','I have discussed this time with the customer and they agreed.');label.htmlFor=agreed.id;
+   const confirm=action('Confirm staff appointment',()=>{
+    if(!agreed.reportValidity()||!select.reportValidity())return;
+    const slot=options.slots[Number(select.value)];if(!slot)return;
+    appointmentWrite('/api/staff/service-requests/book',{id:row.id,starts_at:slot.start_at,resource:slot.resource,agreed:agreed.checked},'callbacks','Demo appointment confirmed by staff.');
+   });
+   const assent=el('div','','guest-optin');assent.append(agreed,label);area.append(assent,confirm);
+   setStatus('Staff appointment times loaded.');
+  }catch(e){if(stamp===epoch){if(e.status===401)signout(errorText(e));else setStatus(errorText(e));}}
+  finally{if(stamp===epoch)lock(false);}
+ });
+ date.addEventListener('change',()=>area.replaceChildren());
+ form.append(find,area,action('Back to callback queue',()=>show('callbacks')));
+ form.addEventListener('submit',e=>e.preventDefault());p.append(form);
+}
 function renderCallbackQueue(data){
  const p=panel('Service requests — callback queue'),summary=el('div','','metrics'),names=new Map(data.services.map(s=>[s.code,s.label]));
  metric(summary,'Awaiting callback',data.records.filter(r=>r.status==='new').length);metric(summary,'Contacted',data.records.filter(r=>r.status==='contacted').length);p.append(summary,el('p','Call the customer to discuss available times. Record contact only after it occurs; a status change is not an appointment or automated notification.','fine'));
  table(p,['Received','Demo customer','Requested service','Callback number','Status','Actions'],data.records.map(r=>{
   const actions=el('div','','appointment-actions'),change=to_status=>appointmentWrite('/api/staff/service-requests/change',{id:r.id,from_status:r.status,to_status},'callbacks','Demo callback queue updated.');
   if(r.status==='new')actions.append(action('Mark contacted',()=>change('contacted')));
+  if(r.status==='contacted')actions.append(action('Arrange appointment',()=>{if(busy)return;content.replaceChildren();callbackBooking(r);}));
   if(r.status!=='closed')actions.append(action('Close request',()=>change('closed')));
-  return [clinicDate(r.created_at),r.username,names.get(r.service_code),r.callback_phone,chip(r.status==='new'?'awaiting_callback':r.status),actions];
+  return [clinicDate(r.created_at),r.username,names.get(r.service_code),r.callback_phone,r.appointment_id?el('div','Appointment '+human(r.appointment_status)+' · '+clinicDate(r.appointment_at)):chip(r.status==='new'?'awaiting_callback':r.status),actions];
  }));
- p.append(el('p','Sample requests only. No calls are placed. Internal appointment scheduling is separate; converting a callback into a staff-booked appointment is a later integration.','fine'));
+ p.append(el('p','Sample requests only. No calls are placed. After contacting a customer and agreeing on a time, authorized staff can arrange a sample appointment here. The customer cannot select a time.','fine'));
 }
 function renderAppointmentRequest(options){
  const p=panel('Request an appointment');
