@@ -120,12 +120,12 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_member_test_purchases (
  discount_cents integer NOT NULL CHECK(discount_cents>=0),
  amount_cents integer NOT NULL CHECK(amount_cents>0 AND amount_cents=subtotal_cents-discount_cents),
  discount_plan text CHECK(discount_plan IN ('wellness','performance','elite')),
- state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','paid')),
+ state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','paid','refunded')),
  created_at timestamptz NOT NULL,
  expires_at timestamptz NOT NULL CHECK(expires_at>created_at),
  paid_at timestamptz,
  UNIQUE(member_id,cart_revision),
- CHECK((state='pending' AND paid_at IS NULL) OR (state='paid' AND paid_at IS NOT NULL))
+ CHECK((state='pending' AND paid_at IS NULL) OR (state IN ('paid','refunded') AND paid_at IS NOT NULL))
 );
 CREATE TABLE IF NOT EXISTS oa_private.fixture_test_purchase_events (
  event_id text PRIMARY KEY CHECK(event_id ~ '^evt_fixture[a-f0-9]{32}$'),
@@ -136,3 +136,22 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_test_purchase_events (
 ALTER TABLE oa_private.fixture_member_test_purchases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_test_purchase_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_member_test_purchases,oa_private.fixture_test_purchase_events FROM PUBLIC,anon,authenticated;
+
+-- Incremental refunds, retained individually. Local simulated event records only.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_incremental_refunds (
+ refund_ref text PRIMARY KEY CHECK(refund_ref ~ '^re_fixture_[a-f0-9]{32}$'),
+ checkout_id uuid NOT NULL REFERENCES oa_private.fixture_membership_checkouts(id),
+ event_id text NOT NULL UNIQUE REFERENCES oa_private.fixture_membership_payment_events(event_id),
+ amount_cents integer NOT NULL CHECK(amount_cents>0),
+ refunded_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_test_purchase_refunds (
+ refund_ref text PRIMARY KEY CHECK(refund_ref ~ '^re_fixture_[a-f0-9]{32}$'),
+ purchase_id uuid NOT NULL REFERENCES oa_private.fixture_member_test_purchases(id),
+ event_id text NOT NULL UNIQUE REFERENCES oa_private.fixture_test_purchase_events(event_id),
+ amount_cents integer NOT NULL CHECK(amount_cents>0),
+ refunded_at timestamptz NOT NULL
+);
+ALTER TABLE oa_private.fixture_membership_incremental_refunds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_test_purchase_refunds ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_membership_incremental_refunds,oa_private.fixture_test_purchase_refunds FROM PUBLIC,anon,authenticated;
