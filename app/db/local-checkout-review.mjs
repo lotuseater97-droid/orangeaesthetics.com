@@ -7,16 +7,16 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const orders=`
  SELECT c.id,c.member_id,'membership' AS kind,c.plan_code AS label,c.state,c.amount_cents,c.amount_cents AS subtotal_cents,0 AS discount_cents,
-  COALESCE(r.amount_cents,0) AS refunded_cents,c.created_at,c.expires_at,c.period_start,c.period_end,c.credit_quantity,
-  '[]'::jsonb AS lines,COALESCE(r.consumed_credits,0) AS refunded_consumed_credits,
+  COALESCE(r.amount_cents,(SELECT sum(x.amount_cents)::int FROM oa_private.fixture_membership_incremental_refunds x WHERE x.checkout_id=c.id),0) AS refunded_cents,c.created_at,c.expires_at,c.period_start,c.period_end,c.credit_quantity,
+  '[]'::jsonb AS lines,COALESCE(r.consumed_credits,(SELECT max(x.consumed_credits) FROM oa_private.fixture_membership_incremental_refunds x WHERE x.checkout_id=c.id),0) AS refunded_consumed_credits,
   (SELECT count(*)::int FROM oa_private.fixture_membership_payment_events e WHERE e.checkout_id=c.id) AS event_count
  FROM oa_private.fixture_membership_checkouts c LEFT JOIN oa_private.fixture_membership_refunds r ON r.checkout_id=c.id
  UNION ALL
  SELECT p.id,p.member_id,'purchase',COALESCE(p.discount_plan,'one-time'),p.state,p.amount_cents,p.subtotal_cents,p.discount_cents,
-  0,p.created_at,p.expires_at,NULL::timestamptz,NULL::timestamptz,0,p.lines,0,
+  COALESCE((SELECT sum(x.amount_cents)::int FROM oa_private.fixture_test_purchase_refunds x WHERE x.purchase_id=p.id),0),p.created_at,p.expires_at,NULL::timestamptz,NULL::timestamptz,0,p.lines,0,
   (SELECT count(*)::int FROM oa_private.fixture_test_purchase_events e WHERE e.purchase_id=p.id)
  FROM oa_private.fixture_member_test_purchases p`;
-const decorate=(o,at)=>({...o,status:o.state==='pending'&&Date.parse(o.expires_at)<=at?'expired':o.state,clinical_clearance:'not_granted',fulfillment:'disabled'});
+const decorate=(o,at)=>({...o,status:o.state==='pending'&&new Date(o.expires_at).getTime()<=at?'expired':o.state==='paid'&&o.refunded_cents>0?'partially_refunded':o.state,clinical_clearance:'not_granted',fulfillment:'disabled'});
 export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseCheckout,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||!/^fixture_[a-f0-9]{64}$/.test(secret??'')||!membershipPayment||!purchaseCheckout||typeof now!=='function')throw TypeError('Explicit disposable checkout configuration required');
  const member=actor=>{
