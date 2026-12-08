@@ -1,0 +1,65 @@
+// Disposable checkout presentation and owner reconciliation. No real merchant transport.
+import {createHmac} from 'node:crypto';
+import {isDisposablePostgres} from './local-postgres-fixture.mjs';
+import {BusinessError} from '../lib/business-api.mjs';
+import {syntheticIds} from '../lib/synthetic-business-store.mjs';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const fail=(code,message)=>{throw new BusinessError(code,message);};
+const orders=`
+ SELECT c.id,c.member_id,'membership' AS kind,c.plan_code AS label,c.state,c.amount_cents,c.amount_cents AS subtotal_cents,0 AS discount_cents,
+  COALESCE(r.amount_cents,0) AS refunded_cents,c.created_at,c.expires_at,c.period_start,c.period_end,c.credit_quantity,
+  '[]'::jsonb AS lines,COALESCE(r.consumed_credits,0) AS refunded_consumed_credits,
+  (SELECT count(*)::int FROM oa_private.fixture_membership_payment_events e WHERE e.checkout_id=c.id) AS event_count
+ FROM oa_private.fixture_membership_checkouts c LEFT JOIN oa_private.fixture_membership_refunds r ON r.checkout_id=c.id
+ UNION ALL
+ SELECT p.id,p.member_id,'purchase',COALESCE(p.discount_plan,'one-time'),p.state,p.amount_cents,p.subtotal_cents,p.discount_cents,
+  0,p.created_at,p.expires_at,NULL::timestamptz,NULL::timestamptz,0,p.lines,0,
+  (SELECT count(*)::int FROM oa_private.fixture_test_purchase_events e WHERE e.purchase_id=p.id)
+ FROM oa_private.fixture_member_test_purchases p`;
+const decorate=(o,at)=>({...o,status:o.state==='pending'&&Date.parse(o.expires_at)<=at?'expired':o.state,clinical_clearance:'not_granted',fulfillment:'disabled'});
+export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseCheckout,now=()=>Date.now()}={}){
+ if(!isDisposablePostgres(db)||!/^fixture_[a-f0-9]{64}$/.test(secret??'')||!membershipPayment||!purchaseCheckout||typeof now!=='function')throw TypeError('Explicit disposable checkout configuration required');
+ const member=actor=>{
+  if(actor?.localMember!==true||actor.organization_id!==syntheticIds.org||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Registered demo member required');
+  return actor.user_id;
+ };
+ async function own(actor){
+  const id=member(actor),at=now();
+  const rows=(await db.query('WITH orders AS ('+orders+') SELECT id,kind,label,state,amount_cents,subtotal_cents,discount_cents,refunded_cents,created_at,expires_at,period_start,period_end,credit_quantity,lines FROM orders WHERE member_id=$1 ORDER BY created_at DESC,id LIMIT 51',[id])).rows;
+  return {records:rows.slice(0,50).map(o=>decorate(o,at)),complete:rows.length<=50,mode:'synthetic_test'};
+ }
+ // A fixture-only simulator. Clients can confirm only a stored own-account quote, never supply a payment event.
+ async function confirm(actor,{kind,order_id,expected_amount_cents}={}){
+  const id=member(actor);
+  if(!['membership','purchase'].includes(kind)||!uuid.test(order_id??'')||!Number.isSafeInteger(expected_amount_cents)||expected_amount_cents<1)fail('VALIDATION','Invalid synthetic checkout confirmation');
+  const membership=kind==='membership';
+  const sql=membership?'SELECT id,invoice_ref AS reference,state,amount_cents FROM oa_private.fixture_membership_checkouts WHERE id=$1 AND member_id=$2':'SELECT id,checkout_ref AS reference,state,amount_cents FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND member_id=$2';
+  const order=(await db.query(sql,[order_id,id])).rows[0];
+  if(!order)fail('NOT_FOUND','Own test checkout unavailable');
+  if(order.amount_cents!==expected_amount_cents||!['pending','paid'].includes(order.state))fail('CONFLICT','Test checkout changed');
+  const suffix=order.id.replaceAll('-','');
+  const event=membership?{id:'evt_fixture_'+suffix,type:'invoice.paid',livemode:false,data:{object:{object:'invoice',id:order.reference,status:'paid',paid:true,currency:'usd',amount_paid:order.amount_cents,amount_due:order.amount_cents}}}:{id:'evt_fixture'+suffix,type:'checkout.session.completed',livemode:false,data:{object:{object:'checkout.session',id:order.reference,mode:'payment',payment_status:'paid',status:'complete',currency:'usd',amount_total:order.amount_cents}}};
+  const rawBody=JSON.stringify(event),ts=Math.floor(now()/1000),signature='t='+ts+',v1='+createHmac('sha256',secret).update(ts+'.'+rawBody).digest('hex');
+  const settled=await (membership?membershipPayment:purchaseCheckout).reconcile({rawBody,signature});
+  return {id:settled.id,state:settled.state,amount_cents:settled.amount_cents,clinical_clearance:'not_granted',mode:'synthetic_test'};
+ }
+ async function owner(actor){
+  if(actor?.role!=='owner'||actor.user_id!==syntheticIds.owner||actor.organization_id!==syntheticIds.org||actor.active!==true||actor.mfaVerified!==true)fail('FORBIDDEN','Verified demo owner required');
+  const at=now(),date=new Date(at).toISOString();
+  const sql=`WITH orders AS (${orders}), listing AS (
+   SELECT o.*,a.username FROM orders o JOIN oa_private.fixture_member_accounts a ON a.id=o.member_id ORDER BY o.created_at DESC,o.id LIMIT 101
+  ), credit_actions AS (
+   SELECT a.username,x.kind,x.reason,x.occurred_at,x.actor_id,r.id AS redemption_id,r.grant_id,r.status
+   FROM oa_private.fixture_credit_actions x JOIN oa_private.fixture_member_redemptions r ON r.id=x.redemption_id
+   JOIN oa_private.fixture_member_accounts a ON a.id=r.member_id ORDER BY x.occurred_at DESC,x.id LIMIT 101
+  )
+  SELECT
+   (SELECT jsonb_build_object('gross_cents',COALESCE(sum(amount_cents) FILTER(WHERE state IN ('paid','refunded')),0),'refund_cents',COALESCE(sum(refunded_cents),0),'net_cents',COALESCE(sum(amount_cents-refunded_cents) FILTER(WHERE state IN ('paid','refunded')),0),'pending_cents',COALESCE(sum(amount_cents) FILTER(WHERE state='pending' AND expires_at>$1),0),'expired_count',count(*) FILTER(WHERE state='pending' AND expires_at<=$1),'order_count',count(*)) FROM orders) AS totals,
+   COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l.created_at DESC,l.id) FROM listing l),'[]'::jsonb) AS records,
+   COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.occurred_at DESC,a.redemption_id) FROM credit_actions a),'[]'::jsonb) AS credit_actions`;
+  const r=(await db.query(sql,[date])).rows[0];
+  for(const n of Object.values(r.totals))if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid fixture accounting totals');
+  return {totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
+ }
+ return Object.freeze({own,confirm,owner});
+}
