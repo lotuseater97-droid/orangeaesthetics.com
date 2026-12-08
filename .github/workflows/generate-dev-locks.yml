@@ -1,0 +1,36 @@
+name: Generate verified development lockfiles
+on:
+  push:
+    branches: [review/credential-free-lock-generation-20261208]
+permissions:
+  contents: read
+jobs:
+  locks:
+    if: github.ref == 'refs/heads/review/credential-free-lock-generation-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate and verify actual npm lockfiles
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          node --version
+          npm --version
+          npm install --prefix app --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --prefix app/server --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm ci --prefix app --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm ci --prefix app/server --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          node --input-type=module -e 'import {readFileSync} from "node:fs";import {createHash} from "node:crypto";for(const p of ["app/package-lock.json","app/server/package-lock.json"]){const b=readFileSync(p),s=b.toString("base64");console.log("OA_LOCK_SHA256 "+p+" "+createHash("sha256").update(b).digest("hex"));for(let i=0;i<s.length;i+=700)console.log("OA_LOCK_BYTES "+p+" "+(i/700)+" "+s.slice(i,i+700));}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated-npm-lockfiles
+          path: |
+            app/package-lock.json
+            app/server/package-lock.json
+          retention-days: 7
