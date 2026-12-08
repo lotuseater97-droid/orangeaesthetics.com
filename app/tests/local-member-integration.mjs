@@ -7,6 +7,7 @@ import {createLocalMemberAuth} from '../db/local-member-auth.mjs';
 import {startLocalBackend} from '../server/local-backend.mjs';
 import {syntheticIds as i} from '../lib/synthetic-business-store.mjs';
 import worker from '../../worker.mjs';
+import {seedMemberDashboard} from './fixtures/member-dashboard-fixture.mjs';
 const fakePassword=()=>randomBytes(20).toString('base64url');
 const name=()=> 'demo-'+randomBytes(8).toString('hex');
 test('registered demo member accounts persist, enforce isolation and never activate billing',async t=>{
@@ -67,11 +68,38 @@ test('registered demo member accounts persist, enforce isolation and never activ
   const rotated=await login(a);assert.equal(rotated.status,200);assert.notEqual(rotated.json.token,tokenA);
   assert.equal((await account(tokenA)).status,401);tokenA=rotated.json.token;
  });
+ await t.test('member dashboard reads own database records and retains historical paid value',async()=>{
+  const dashboard=token=>request('/api/member/dashboard',{token});
+  const empty=await dashboard(tokenA);assert.equal(empty.status,200);
+  assert.equal(empty.json.dashboard.sample_credit_balance,0);
+  assert.equal(empty.json.dashboard.sample_paid_remaining,0);
+  for(const key of ['sample_subscriptions','sample_grants','appointments','invoices','receipts'])assert.deepEqual(empty.json.dashboard[key],[]);
+  assert.deepEqual(empty.json.dashboard.plans.map(p=>[p.code,p.price_cents,p.credits,p.discount_percent]),[['wellness',9900,1,15],['performance',19900,1,20],['elite',39900,2,25]]);
+  const idB=(await account(tokenB)).json.account.id;
+  const a=await seedMemberDashboard(db,{memberId:idA,now,variant:'a'}),b=await seedMemberDashboard(db,{memberId:idB,now,variant:'b'});
+  const av=(await dashboard(tokenA)).json.dashboard,bv=(await dashboard(tokenB)).json.dashboard;
+  assert.equal(av.billing,'disabled');assert.equal(av.redemption,'disabled');assert.equal(av.enrollment,'pending_enrollment');assert.equal(av.expirationApproved,false);
+  assert.equal(av.sample_credit_balance,1);assert.equal(av.sample_paid_remaining,2);
+  const old=av.sample_grants.find(g=>g.id===a.historical);
+  assert.equal(old.remaining,1);assert.equal(old.redeemed,1);assert.equal(old.expired,false);assert.ok(Date.parse(old.proposed_expiry)<now);
+  assert.deepEqual(av.appointments.map(v=>v.id),[a.appointment]);assert.deepEqual(bv.appointments.map(v=>v.id),[b.appointment]);
+  assert.deepEqual(av.invoices.map(v=>v.id),[a.invoice]);assert.deepEqual(bv.invoices.map(v=>v.id),[b.invoice]);
+  assert.deepEqual(av.receipts.map(v=>v.id),[a.receipt]);assert.deepEqual(bv.receipts.map(v=>v.id),[b.receipt]);assert.equal(av.receipts[0].amount_cents,19900);assert.equal(bv.receipts[0].amount_cents,9900);
+  assert.ok(!JSON.stringify(av).includes('private-fixture-reference'));assert.ok(!JSON.stringify(av).includes(b.historical));assert.ok(!JSON.stringify(av).includes(b.contact));assert.ok(!JSON.stringify(av).includes('rollover_days'));
+  assert.equal((await dashboard()).status,401);assert.equal((await dashboard(workforce)).status,403);
+  assert.equal((await request('/api/member/dashboard?member_id='+idB,{token:tokenA})).status,400);
+  assert.equal((await request('/api/member/dashboard',{token:tokenA,body:{plan:'elite'}})).status,405);
+  await assert.rejects(()=>db.query("INSERT INTO oa_private.fixture_member_grants(member_id,subscription_id,quantity,status,valid_from,expires_at) VALUES($1,$2,1,'paid',now(),now()+interval '1 day')",[idA,b.current]),{code:'23503'});
+  await assert.rejects(()=>db.query("INSERT INTO oa_private.fixture_member_redemptions(member_id,grant_id,status,occurred_at) VALUES($1,$2,'confirmed',now())",[idA,b.historical]),{code:'23503'});
+  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_member_grants')),{code:'42501'});
+ });
  await t.test('persist across local HTTP restart, revoke on logout, expire, preserve workforce isolation',async()=>{
   await restart();
   assert.equal((await account(tokenA)).json.account.id,idA);
+  assert.equal((await request('/api/member/dashboard',{token:tokenA})).json.dashboard.sample_paid_remaining,2);
   const revoked=await request('/api/demo-member/logout',{token:tokenA,body:{}});assert.equal(revoked.status,200);
   assert.equal((await account(tokenA)).status,401);
+  assert.equal((await request('/api/member/dashboard',{token:tokenA})).status,401);
   assert.equal((await account(tokenB)).status,200);
   assert.equal((await request('/api/demo-member/logout',{token:workforce,body:{}})).status,401);
   assert.equal((await request('/api/private/session',{token:workforce})).json.role,'owner');
@@ -86,6 +114,8 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
  const runtime=await startLocalBackend({sessions:[{token:randomBytes(32).toString('base64url'),user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+60000}]});
  t.after(()=>runtime.close());
  const r=await fetch(runtime.origin+'/api/health');assert.equal((await r.json()).memberRegistration,false);
+ assert.equal((await fetch(runtime.origin+'/api/member/dashboard')).status,404);
+ assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/dashboard'),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,404);
  for(const path of ['/api/demo-member/signup','/api/demo-member/login','/api/demo-member/logout']){
   assert.equal((await fetch(runtime.origin+path,{method:'POST',headers:{origin:runtime.origin,'content-type':'application/json'},body:'{}'})).status,404);
   for(const [method,expected] of [['GET',404],['HEAD',404],['POST',405]]){

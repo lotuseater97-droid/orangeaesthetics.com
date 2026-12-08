@@ -56,9 +56,9 @@ function renderMemberDashboard(name,d){
  }else if(name==='benefits'){
   const p=panel('Sample IV benefit balance'),grid=el('div','','metrics');
   metric(grid,'Current-period sample credits',d.sample_credit_balance);
-  metric(grid,'Historical unused credits',d.sample_grants.reduce((sum,g)=>sum+g.remaining,0));
+  metric(grid,'Unused paid sample credits',d.sample_paid_remaining);
   p.append(grid,el('p','The proposed expiration date is informational only. Paid value is retained pending legal review. No credits can be redeemed in this demo.','fine'));
-  table(p,['Plan','Issued','Used','Remaining','Issue date','Proposed expiry'],d.sample_grants.map(g=>[human(g.plan),g.quantity,g.redeemed,g.remaining,textDate(g.valid_from),textDate(g.proposed_expiry)]));
+  table(p,['Plan','Grant status','Issued','Used','Ledger remaining','Issue date','Proposed expiry'],d.sample_grants.map(g=>[human(g.plan),chip(g.status),g.quantity,g.redeemed,g.remaining,textDate(g.valid_from),textDate(g.proposed_expiry)]));
  }else if(name==='memberVisits'){
   const p=panel('Your appointment history');table(p,['Requested time','Service','Status'],d.appointments.map(x=>[textDate(x.requested_at),human(x.service_code),chip(x.status)]));
   p.append(el('p','Read only. No appointment request or treatment is sent.','fine'));

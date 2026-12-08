@@ -45,13 +45,15 @@ export function createLocalMemberDashboard({db,now=()=>Date.now()}={}){
   const projection=membershipOverview({member_id:user_id,subscriptions:row.subscriptions,grants:row.grants,redemptions:row.redemptions,now:new Date(now()).toISOString(),expirationApproved:false});
   const planBySubscription=new Map(row.subscriptions.map(s=>[s.id,s.plan_code]));
   const subscriptionByGrant=new Map(row.grants.map(g=>[g.id,g.subscription_id]));
+  const grantStatus=new Map(row.grants.map(g=>[g.id,g.status]));
   return {
    plan_interest:row.plan_interest,plans,
    enrollment:'pending_enrollment',billing:'disabled',redemption:'disabled',expirationApproved:false,
    sample_subscriptions:projection.subscriptions.map(s=>({plan:planBySubscription.get(s.id),state:s.state,period_start:s.period_start,period_end:s.period_end,payment_verified:s.payment_verified})),
    // Historical unused value remains visible even when the current subscription is ineligible.
    sample_credit_balance:projection.available_credits,
-   sample_grants:projection.credits.map(g=>({id:g.id,plan:planBySubscription.get(subscriptionByGrant.get(g.id)),quantity:g.quantity,redeemed:g.redeemed,remaining:g.remaining,valid_from:g.valid_from,proposed_expiry:g.expires_at,expired:g.expired})),
+   sample_paid_remaining:projection.credits.filter(g=>grantStatus.get(g.id)==='paid').reduce((sum,g)=>sum+g.remaining,0),
+   sample_grants:projection.credits.map(g=>({id:g.id,plan:planBySubscription.get(subscriptionByGrant.get(g.id)),status:grantStatus.get(g.id),quantity:g.quantity,redeemed:g.redeemed,remaining:g.remaining,valid_from:g.valid_from,proposed_expiry:g.expires_at,expired:g.expired})),
    appointments:row.appointments,
    invoices:row.invoices.map(i=>({...i,total_cents:cents(i.total_cents),balance_cents:cents(i.balance_cents)})),
    receipts:row.receipts.map(r=>({...r,amount_cents:cents(r.amount_cents)})),

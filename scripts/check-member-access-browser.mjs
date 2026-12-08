@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {startDisposablePostgres} from '../app/db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../app/db/local-member-auth.mjs';
 import {startLocalBackend} from '../app/server/local-backend.mjs';
+import {seedMemberDashboard} from '../app/tests/fixtures/member-dashboard-fixture.mjs';
 const modulePath=process.env.OA_PLAYWRIGHT_MODULE;if(!modulePath)throw Error('Playwright module required');
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-member-review';
@@ -46,9 +47,20 @@ try{
   assert.match(await page.locator('#content').innerText(),/Membership: pending enrollment/);
   assert.match(await page.locator('#content').innerText(),/Plan interest: performance/);
   assert.match(await page.locator('#content').innerText(),/Billing: disabled/);
-  assert.equal(await page.locator('#workspace-nav button').count(),1);
+  assert.equal(await page.locator('#workspace-nav button').count(),5);
   assert.ok(await fit());
   await page.screenshot({path:join(output,'member-account-'+width+'.png'),fullPage:true});
+  const go=async name=>{await page.locator('#workspace-nav').getByRole('button',{name,exact:true}).click();await wait('Synthetic records loaded.');assert.ok(await fit());};
+  await go('Membership');assert.match(await page.locator('#content').innerText(),/\$199\.00\/mo/);assert.match(await page.locator('#content').innerText(),/Your preference/);
+  await go('IV benefits');assert.match(await page.locator('#content').innerText(),/Current-period sample credits/);assert.equal(await page.locator('tbody tr').count(),0);
+  await go('Appointments');assert.match(await page.locator('#content').innerText(),/No records/);
+  await go('Receipts');assert.match(await page.locator('#content').innerText(),/No records/);
+  const me=await fetch(runtime.origin+'/api/member/me',{headers:{authorization:'Bearer '+token}});
+  await seedMemberDashboard(db,{memberId:(await me.json()).account.id});
+  await go('Membership');assert.equal(await page.locator('tbody tr').count(),2);await page.screenshot({path:join(output,'member-membership-'+width+'.png'),fullPage:true});
+  await go('IV benefits');assert.equal(await page.locator('tbody tr').count(),3);assert.match(await page.locator('#content').innerText(),/Unused paid sample credits/);await page.screenshot({path:join(output,'member-benefits-'+width+'.png'),fullPage:true});
+  await go('Appointments');assert.match(await page.locator('#content').innerText(),/fixture visit a/);assert.equal(await page.locator('tbody tr').count(),1);
+  await go('Receipts');assert.equal(await page.locator('tbody tr').count(),2);assert.match(await page.locator('#content').innerText(),/\$199\.00/);await page.screenshot({path:join(output,'member-receipts-'+width+'.png'),fullPage:true});
   const storage=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length}));assert.deepEqual(storage,{local:0,session:0});assert.deepEqual(await context.cookies(),[]);
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
   assert.equal(await page.locator('#content').innerText(),'');
@@ -58,7 +70,7 @@ try{
   await page.getByRole('button',{name:'Sign in as member',exact:true}).click();await wait('Synthetic records loaded.');
   assert.match(await page.locator('#content').innerText(),new RegExp(username));
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
-  results.push({width,signup:true,invalidLoginDenied:true,login:true,scope:true,persistedAccount:true,logoutRevoked:true,noStorage:true});
+  results.push({width,signup:true,invalidLoginDenied:true,login:true,scope:true,persistedAccount:true,memberDashboard:true,logoutRevoked:true,noStorage:true});
   await context.close();
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
