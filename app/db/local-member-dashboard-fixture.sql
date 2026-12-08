@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_checkouts (
  plan_code text NOT NULL CHECK(plan_code IN ('wellness','performance','elite')),
  amount_cents integer NOT NULL CHECK(amount_cents>0),
  credit_quantity integer NOT NULL CHECK(credit_quantity BETWEEN 1 AND 100),
- state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','paid','refunded')),
+ state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','paid','refunded','cancelled')),
  created_at timestamptz NOT NULL,
  expires_at timestamptz NOT NULL CHECK(expires_at>created_at),
  subscription_id uuid,
@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_checkouts (
  UNIQUE(member_id,cart_revision),
  FOREIGN KEY(member_id,subscription_id) REFERENCES oa_private.fixture_member_subscriptions(member_id,id),
  FOREIGN KEY(member_id,grant_id) REFERENCES oa_private.fixture_member_grants(member_id,id),
- CHECK((state='pending' AND subscription_id IS NULL AND grant_id IS NULL AND period_start IS NULL AND period_end IS NULL)
+ CHECK((state IN ('pending','cancelled') AND subscription_id IS NULL AND grant_id IS NULL AND period_start IS NULL AND period_end IS NULL)
  OR (state IN ('paid','refunded') AND subscription_id IS NOT NULL AND grant_id IS NOT NULL AND period_start IS NOT NULL AND period_end IS NOT NULL AND period_end>period_start))
 );
 CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_payment_events (
@@ -156,3 +156,22 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_test_purchase_refunds (
 ALTER TABLE oa_private.fixture_membership_incremental_refunds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_test_purchase_refunds ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_membership_incremental_refunds,oa_private.fixture_test_purchase_refunds FROM PUBLIC,anon,authenticated;
+
+-- Local-only cancellation intent and failed invoice evidence; no provider subscription mutation.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_cancellations (
+ subscription_id uuid PRIMARY KEY,
+ member_id uuid NOT NULL,
+ requested_at timestamptz NOT NULL,
+ effective_at timestamptz NOT NULL,
+ FOREIGN KEY(member_id,subscription_id) REFERENCES oa_private.fixture_member_subscriptions(member_id,id)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_payment_failures (
+ event_id text PRIMARY KEY REFERENCES oa_private.fixture_membership_payment_events(event_id),
+ checkout_id uuid NOT NULL REFERENCES oa_private.fixture_membership_checkouts(id),
+ subscription_id uuid REFERENCES oa_private.fixture_member_subscriptions(id),
+ applied boolean NOT NULL,
+ failed_at timestamptz NOT NULL
+);
+ALTER TABLE oa_private.fixture_membership_cancellations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_membership_payment_failures ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_membership_cancellations,oa_private.fixture_membership_payment_failures FROM PUBLIC,anon,authenticated;
