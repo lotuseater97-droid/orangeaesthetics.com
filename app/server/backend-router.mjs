@@ -36,6 +36,7 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/member/cart/update',access:'own registered demo member; draft only'},
  {method:'POST',path:'/api/demo-guest-retail/checkout',access:'same-origin disposable retail-only draft'},
  {method:'GET',path:'/api/owner/guest-retail',access:'MFA fixture owner; demo contacts only'},
+ {method:'GET',path:'/api/owner/membership-review',access:'MFA fixture owner; disposable plan and retained ledger review'},
  {method:'POST',path:'/api/owner/guest-retail/suppress',access:'MFA fixture owner; suppress only'},
  {method:'POST',path:'/api/member/check-in/issue',access:'own registered demo member; opaque short-lived code'},
  {method:'POST',path:'/api/staff/check-in/scan',access:'MFA fixture staff; scan only'},
@@ -194,6 +195,9 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    }
    const token=getToken(req),actor=await identity(token);
    if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role),memberTimeSelection:actor.localMember===true&&memberAuth?.memberTimeSelection===true});}
+   if(path==='/api/owner/membership-review'){
+    queryParams(url,[]);await owner(token);return json(200,{review:await memberAuth.membershipReview(actor)});
+   }
    if(path==='/api/owner/guest-retail'||path==='/api/owner/guest-retail/suppress'){
     queryParams(url,[]);await owner(token);
     if(path==='/api/owner/guest-retail')return json(200,await memberAuth.guestRetail.list(actor));

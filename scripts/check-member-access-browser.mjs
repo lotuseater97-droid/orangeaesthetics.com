@@ -8,6 +8,7 @@ import {startDisposablePostgres} from '../app/db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../app/db/local-member-auth.mjs';
 import {startLocalBackend} from '../app/server/local-backend.mjs';
 import {seedMemberDashboard} from '../app/tests/fixtures/member-dashboard-fixture.mjs';
+import {syntheticIds as i} from '../app/lib/synthetic-business-store.mjs';
 const modulePath=process.env.OA_PLAYWRIGHT_MODULE;if(!modulePath)throw Error('Playwright module required');
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-member-review';
@@ -127,6 +128,28 @@ try{
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
   results.push({width,signup:true,invalidLoginDenied:true,login:true,scope:true,persistedAccount:true,memberDashboard:true,unifiedCart:true,guestHandoff:true,checkoutReview:true,publicPlanIntent:true,logoutRevoked:true,noStorage:true});
   await context.close();
+ }
+ // Same disposable accounts, now inspected by a separate MFA owner session.
+ await runtime.close();runtime=null;
+ const ownerToken=randomBytes(32).toString('base64url');
+ runtime=await startLocalBackend({sessions:[{token:ownerToken,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db})});
+ for(const width of [1280,375]){
+  const context=await browser.newContext({viewport:{width,height:900}});
+  try{
+   await context.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+   const wait=()=>page.waitForFunction(()=>document.getElementById('status').textContent==='Synthetic records loaded.');
+   await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(ownerToken);await page.getByRole('button',{name:'Open workspace'}).click();await wait();
+   await page.locator('#workspace-nav').getByRole('button',{name:'Membership administration',exact:true}).click();await wait();
+   assert.equal(await page.locator('summary').filter({hasText:'Review sample history'}).count(),2);
+   assert.match(await page.locator('#content').innerText(),/Unused paid credits retained/);
+   assert.equal(await page.locator('tbody tr').filter({hasText:'elite'}).count()>=2,true);
+   await page.locator('summary').filter({hasText:'Review sample history'}).first().click();
+   assert.match(await page.locator('details[open]').innerText(),/Retained IV grants/);
+   assert.match(await page.locator('details[open]').innerText(),/No automatic forfeiture/);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'owner-membership-review-'+width+'.png'),fullPage:true});
+  }finally{await context.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'member-access-results.json'),JSON.stringify({synthetic:true,externalRequests:external.length,results},null,2));

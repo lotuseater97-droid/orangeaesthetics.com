@@ -4,7 +4,7 @@ import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
@@ -22,7 +22,7 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
+const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers','membershipReview']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
 const viewLabel=name=>name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -372,6 +372,26 @@ async function importCart(cart,guest){
  finally{if(stamp===epoch)lock(false);}
  if(stamp===epoch)await show('cart',message);
 }
+function renderMembershipReview(data){
+ const p=panel('Membership administration');
+ p.append(el('p','Free account, draft membership choice and verified sample subscription are separate. This is a read-only disposable ledger; real billing, enrollment, redemption and automatic expiry are disabled.','fine'));
+ const grid=el('div','','metrics'),rows=data.records;
+ for(const [label,value] of [['Accounts shown',rows.length],['Accounts with current sample plan',rows.filter(r=>r.eligible_plans.length>0).length],['Unused paid credits retained',rows.reduce((n,r)=>n+r.retained_paid_credits,0)],['Payment or overlap review',rows.filter(r=>r.payment_review).length]])metric(grid,label,value);
+ p.append(grid);
+ if(!data.complete)p.append(el('p','Showing the first 50 accounts only; totals are not clinic-wide.','fine'));
+ function history(r){
+  const details=el('details'),summary=el('summary','Review sample history');details.append(summary);
+  details.append(el('h3','Subscriptions'));
+  table(details,['Plan','State','Period ends','Payment'],r.subscriptions.map(s=>[human(s.plan),chip(s.state),clinicDate(s.period_end),s.payment_verified?'Verified fixture':'Not verified']));
+  details.append(el('h3','Retained IV grants'));
+  table(details,['Plan','Status','Issued','Used','Remaining','Proposed expiry'],r.grants.map(g=>[human(g.plan),chip(g.status),g.quantity,g.used,g.remaining,clinicDate(g.proposed_expiry)]));
+  details.append(el('p','Proposed expiry is informational. No automatic forfeiture has been applied.','fine'));
+  return details;
+ }
+ table(p,['Demo member','Plan interest','Draft cart plan','Current sample plan','Current-period sample credits','Retained paid credits','Review','History'],rows.map(r=>[
+  r.username,human(r.plan_interest),r.draft_plan?human(r.draft_plan):'None',r.eligible_plans.map(human).join(', ')||'None',r.current_sample_credits,r.retained_paid_credits,r.payment_review?'Review required':'—',history(r)
+ ]));
+}
 function renderCustomers(data){
  const p=panel('Guest retail contacts');
  const grid=el('div','','metrics');metric(grid,'Displayed draft contacts',data.records.length);metric(grid,'Marketing-ready recipients',data.eligible_recipients);p.append(grid);
@@ -460,11 +480,12 @@ async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const opts=name==='expenses'?await api('/api/owner/expense-options'):name==='memberVisits'?await api(memberTimeSelection?'/api/member/appointment-options':'/api/member/service-requests'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
   else if(name==='cart')renderCart(data.cart);
+  else if(name==='membershipReview')renderMembershipReview(data.review);
   else if(name==='customers')renderCustomers(data);
   else if(name==='memberCheckin')renderMemberCheckin();
   else if(name==='staffCheckin')renderStaffCheckin(data);

@@ -63,3 +63,31 @@ export function createLocalMemberDashboard({db,now=()=>Date.now()}={}){
   };
  };
 }
+
+ // Owner-only administrative review. Existing disposable ledger remains authoritative; no write or billing capability.
+ export function createLocalMembershipReview({db,now=()=>Date.now()}={}){
+  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
+  const sql=`SELECT a.username,a.id,a.plan_interest,
+   (SELECT replace(item->>0,'membership_','') FROM jsonb_array_elements(COALESCE(c.items,'[]'::jsonb)) item WHERE item->>0 IN ('membership_wellness','membership_performance','membership_elite') LIMIT 1) AS draft_plan,
+   COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.period_start DESC,s.id) FROM oa_private.fixture_member_subscriptions s WHERE s.member_id=a.id),'[]'::jsonb) AS subscriptions,
+   COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.valid_from,g.id) FROM oa_private.fixture_member_grants g WHERE g.member_id=a.id),'[]'::jsonb) AS grants,
+   COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.occurred_at,r.id) FROM oa_private.fixture_member_redemptions r WHERE r.member_id=a.id),'[]'::jsonb) AS redemptions
+   FROM oa_private.fixture_member_accounts a LEFT JOIN oa_private.fixture_member_carts c ON c.member_id=a.id ORDER BY a.username,a.id LIMIT 51`;
+  return async function review(actor){
+   if(actor?.role!=='owner'||actor.active!==true||actor.mfaVerified!==true||actor.organization_id!==syntheticIds.org||!uuid.test(actor.user_id??''))throw new BusinessError('FORBIDDEN','Verified demo owner required');
+   const rows=(await db.query(sql)).rows,at=new Date(now()).toISOString();
+   const records=rows.slice(0,50).map(row=>{
+    const projection=membershipOverview({member_id:row.id,subscriptions:row.subscriptions,grants:row.grants,redemptions:row.redemptions,now:at,expirationApproved:false});
+    const subscription=new Map(row.subscriptions.map(s=>[s.id,s.plan_code])),grant=new Map(row.grants.map(g=>[g.id,g]));
+    const active=projection.subscriptions.filter(s=>s.eligible);
+    return {username:row.username,plan_interest:row.plan_interest,draft_plan:row.draft_plan??null,
+     eligible_plans:active.map(s=>subscription.get(s.id)),
+     payment_review:projection.requires_payment_review||active.length>1,
+     current_sample_credits:projection.available_credits,
+     retained_paid_credits:projection.credits.filter(g=>grant.get(g.id).status==='paid').reduce((sum,g)=>sum+g.remaining,0),
+     subscriptions:projection.subscriptions.map(s=>({plan:subscription.get(s.id),state:s.state,period_start:s.period_start,period_end:s.period_end,payment_verified:s.payment_verified})),
+     grants:projection.credits.map(g=>({plan:subscription.get(grant.get(g.id).subscription_id),status:grant.get(g.id).status,quantity:g.quantity,used:g.redeemed,remaining:g.remaining,valid_from:g.valid_from,proposed_expiry:g.expires_at,expired:g.expired}))};
+   });
+   return {records,complete:rows.length<=50,limit:50,expirationApproved:false,billing:'disabled',redemption:'disabled'};
+  };
+ }

@@ -79,7 +79,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.equal(empty.json.dashboard.sample_paid_remaining,0);
   for(const key of ['sample_subscriptions','sample_grants','appointments','invoices','receipts'])assert.deepEqual(empty.json.dashboard[key],[]);
   assert.deepEqual(empty.json.dashboard.plans.map(p=>[p.code,p.price_cents,p.credits,p.discount_percent]),[['wellness',9900,1,15],['performance',19900,1,20],['elite',39900,2,25]]);
-  const idB=(await account(tokenB)).json.account.id;
+  const idB=(await account(tokenB)).json.account.id,aUsername=(await account(tokenA)).json.account.username;
   const a=await seedMemberDashboard(db,{memberId:idA,now,variant:'a'}),b=await seedMemberDashboard(db,{memberId:idB,now,variant:'b'});
   const av=(await dashboard(tokenA)).json.dashboard,bv=(await dashboard(tokenB)).json.dashboard;
   assert.equal(av.billing,'disabled');assert.equal(av.redemption,'disabled');assert.equal(av.enrollment,'pending_enrollment');assert.equal(av.expirationApproved,false);
@@ -90,6 +90,18 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.deepEqual(av.invoices.map(v=>v.id),[a.invoice]);assert.deepEqual(bv.invoices.map(v=>v.id),[b.invoice]);
   assert.deepEqual(av.receipts.map(v=>v.id),[a.receipt]);assert.deepEqual(bv.receipts.map(v=>v.id),[b.receipt]);assert.equal(av.receipts[0].amount_cents,19900);assert.equal(bv.receipts[0].amount_cents,9900);
   assert.ok(!JSON.stringify(av).includes('private-fixture-reference'));assert.ok(!JSON.stringify(av).includes(b.historical));assert.ok(!JSON.stringify(av).includes(b.contact));assert.ok(!JSON.stringify(av).includes('rollover_days'));
+  const reviewPath='/api/owner/membership-review',review=await request(reviewPath,{token:workforce});
+  assert.equal(review.status,200);assert.equal(review.json.review.expirationApproved,false);
+  assert.equal(review.json.review.records.length,2);
+  const ownerRow=review.json.review.records.find(r=>r.username===aUsername);
+  assert.equal(ownerRow.current_sample_credits,1);assert.equal(ownerRow.retained_paid_credits,2);
+  assert.deepEqual(ownerRow.eligible_plans,['performance']);
+  assert.equal(ownerRow.grants.filter(g=>g.status==='paid').length,2);
+  assert.ok(ownerRow.grants.every(g=>g.expired===false));
+  assert.ok(!JSON.stringify(review.json).includes('password_hash'));assert.ok(!JSON.stringify(review.json).includes('private-fixture-reference'));
+  for(const token of [tokenA,tokenB,manager,ma,noMfa,other])assert.equal((await request(reviewPath,{token})).status,403);
+  assert.equal((await request(reviewPath)).status,401);
+  assert.equal((await request(reviewPath+'?organization_id='+i.otherOrg,{token:workforce})).status,400);
   assert.equal((await dashboard()).status,401);assert.equal((await dashboard(workforce)).status,403);
   assert.equal((await request('/api/member/dashboard?member_id='+idB,{token:tokenA})).status,400);
   assert.equal((await request('/api/member/dashboard',{token:tokenA,body:{plan:'elite'}})).status,405);
@@ -118,6 +130,8 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.equal(merged.status,200);assert.equal(merged.json.cart.one_time_cents,81800);assert.equal(merged.json.cart.recurring_monthly_cents,19900);
   assert.equal((await change(tokenB,[[second,1]],0)).json.cart.one_time_cents,18800);
   assert.equal((await read(tokenA)).json.cart.one_time_cents,81800);
+  const ownerReview=(await request('/api/owner/membership-review',{token:workforce})).json.review.records.find(r=>r.username===a.username);
+  assert.equal(ownerReview.draft_plan,'performance');assert.equal(ownerReview.current_sample_credits,1);assert.equal(ownerReview.retained_paid_credits,2);
   assert.equal((await request('/api/member/cart?member_id='+idA,{token:tokenB})).status,400);
   assert.equal((await request('/api/member/cart/update',{token:tokenA,body:{operation:'replace',items:[],expected_revision:3},origin:'https://foreign.invalid'})).status,403);
   const race=await Promise.all([change(tokenB,[[sku,1]],1),change(tokenB,[[second,2]],1)]);

@@ -3,7 +3,7 @@
 import {randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
-import {createLocalMemberDashboard} from './local-member-dashboard.mjs';
+import {createLocalMemberDashboard,createLocalMembershipReview} from './local-member-dashboard.mjs';
 import {createLocalMemberCart} from './local-member-cart.mjs';
 import {createLocalGuestRetail} from './local-guest-retail.mjs';
 import {createLocalMemberCheckin} from './local-member-checkin.mjs';
@@ -23,7 +23,7 @@ const valid=(name,password)=>typeof name==='string'&&usernamePattern.test(name)&
 import {brandLocalMemberAuth} from './local-member-auth-brand.mjs';
 export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSelectionForTests=false}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
- const query=db.query,dashboard=createLocalMemberDashboard({db,now}),cart=createLocalMemberCart({db}),guestRetail=createLocalGuestRetail({db,now}),checkin=createLocalMemberCheckin({db,now}),appointments=createLocalAppointments({db,now,enableMemberTimeSelectionForTests}),serviceRequests=createLocalServiceRequests({db,now});
+ const query=db.query,dashboard=createLocalMemberDashboard({db,now}),cart=createLocalMemberCart({db}),guestRetail=createLocalGuestRetail({db,now}),checkin=createLocalMemberCheckin({db,now}),appointments=createLocalAppointments({db,now,enableMemberTimeSelectionForTests}),serviceRequests=createLocalServiceRequests({db,now}),membershipReview=createLocalMembershipReview({db,now});
  const dummySalt=randomBytes(16),dummyHash=randomBytes(32);
  const started=[];
  let running=0;
@@ -70,6 +70,6 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  async function logout(token){
   if(typeof token==='string'&&tokenPattern.test(token))await query("DELETE FROM oa_private.fixture_member_sessions WHERE token_hash=$1",[digest(token)]);
  }
- const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,memberTimeSelection:enableMemberTimeSelectionForTests===true});
+ const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,memberTimeSelection:enableMemberTimeSelectionForTests===true});
  return brandLocalMemberAuth(api);
 }
