@@ -7,7 +7,9 @@ import {setTimeout as delay} from 'node:timers/promises';
 const adminUser='oa_fixture_admin',controlDatabase='oa_fixture_control';
 const adminPassword='oa_fixture_ci_only_not_a_secret';
 const providerKeys=['DATABASE_URL','NEON_DEV_DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_TEST_SECRET_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_PUBLISHABLE_KEY','OIDC_ISSUER','OIDC_AUDIENCE','OIDC_JWKS_URL','SESSION_SECRET'];
-const sqlPaths=Object.freeze(['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql']);
+const localFixtures=new WeakSet();
+export const isDisposablePostgres=value=>localFixtures.has(value);
+const sqlPaths=Object.freeze(['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql','db/local-member-fixture.sql']);
 export const localSqlPaths=()=>[...sqlPaths];
 export function requireDisposableConfig(env=process.env){
  if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');
@@ -77,6 +79,7 @@ export async function startDisposablePostgres({env=process.env}={}){
     return work((sql,values=[])=>client.query(sql,values));
    });
   };
-  return Object.freeze({mode:'disposable-postgres',database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close});
+  const fixture=Object.freeze({mode:'disposable-postgres',database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close});
+  localFixtures.add(fixture);return fixture;
  }catch(error){try{await close();}catch(cleanup){throw new AggregateError([error,cleanup],'Fixture setup and teardown failed');}throw error;}
 }

@@ -6,9 +6,9 @@ import {fileURLToPath} from 'node:url';
 import {createSyntheticBusinessStore,syntheticIds} from '../lib/synthetic-business-store.mjs';
 import {createSyntheticRouter} from './backend-router.mjs';
 import {createPortalAssetHandler} from './synthetic-portal-assets.mjs';
-export async function startLocalBackend({sessions,port=0,now}={}){
+export async function startLocalBackend({sessions,port=0,now,memberAuth=null}={}){
  if(!Number.isInteger(port)||port<0||port>65535)throw TypeError('Invalid local port');
- const store=createSyntheticBusinessStore(),handle=createSyntheticRouter({store,sessions,now});
+ const store=createSyntheticBusinessStore(),handle=createSyntheticRouter({store,sessions,now,memberAuth});
  const portal=await createPortalAssetHandler();
  let origin;
  const server=createServer({requestTimeout:8000,headersTimeout:4000,keepAliveTimeout:1000,maxHeaderSize:8192},async(req,res)=>{

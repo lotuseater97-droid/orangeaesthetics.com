@@ -315,3 +315,13 @@ test('public stylesheet uses local editorial imagery and readable brand text tok
  assert.doesNotMatch(css,/\.nav-group:(?:hover|focus-within)>\.nav-submenu/);
  for(const name of pages)assert.doesNotMatch(read(name),/images\.unsplash\.com/i,name);
 });
+
+test('public member entry points link to inquiry and clearly gated access, never credential entry',()=>{
+ const html=read('memberships.html');
+ assert.match(html,/<a class="btn" href="#membership-plans">Member sign-up<\/a>/);
+ assert.match(html,/<a class="text-link" href="#member-login-info">Member login<\/a>/);
+ assert.match(html,/id="membership-plans"/);
+ assert.match(html,/id="member-login-info"/);
+ assert.match(html,/Login and online billing are not currently available/);
+ assert.doesNotMatch(html,/<input\b[^>]*type="password"|\/api\/demo-member\//i);
+});

@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
 const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account'};
-let token='',role='',view='',epoch=0,busy=false,pending=null;
+let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
 const human=value=>String(value??'—').replaceAll('_',' ');
@@ -11,17 +11,17 @@ const setStatus=message=>{status.textContent=message;};
 const textDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}/.test(value)?value.replace('T',' ').replace('Z',' UTC'):'—';
 class ApiError extends Error{constructor(status){super('Request failed');this.status=status;}}
 async function api(path,{method='GET',body,key,credential=token}={}){
- const headers={authorization:'Bearer '+credential};
- if(method==='POST'){headers['content-type']='application/json';headers['idempotency-key']=key;}
+ const headers={};if(credential)headers.authorization='Bearer '+credential;
+ if(method==='POST'){headers['content-type']='application/json';if(key)headers['idempotency-key']=key;}
  const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
  if(!response.ok)throw new ApiError(response.status);
  const data=await response.json();if(data?.synthetic!==true)throw Error('Unexpected response');return data;
 }
 function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select'))control.disabled=value||!!pending;retry.disabled=value;}
 function signout(message='Signed out.'){
- epoch++;token='';role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;setStatus(message);
+ epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
-const errorText=e=>e.status===401?'Session expired or invalid. Sign in again.':e.status===403?'This action is not permitted.':e.status===409?'Record changed or request conflicts. Refresh and review.':e.status===400?'Invalid input. Review the fields.':e.status===404?'Record is unavailable.':'The local service could not confirm the request.';
+const errorText=e=>e.status===401?'Session expired or invalid. Sign in again.':e.status===403?'This action is not permitted.':e.status===409?'Record changed or request conflicts. Refresh and review.':e.status===400?'Invalid input. Review the fields.':e.status===404?'Record is unavailable.':e.status===429?'Too many demo attempts. Try again shortly.':'The local service could not confirm the request.';
 function panel(title){const p=el('section','','panel');p.append(el('h2',title));content.append(p);return p;}
 function table(parent,head,rows){if(!rows.length){parent.append(el('p','No records in this synthetic view.','empty'));return;}const wrap=el('div','','table-scroll'),t=el('table'),thead=el('thead'),tr=el('tr');for(const label of head){const th=el('th',label);th.scope='col';tr.append(th);}thead.append(tr);t.append(thead);const tbody=el('tbody');for(const row of rows){const r=el('tr');for(const item of row){const td=el('td');if(item instanceof Node)td.append(item);else td.textContent=String(item??'—');r.append(td);}tbody.append(r);}t.append(tbody);wrap.append(t);parent.append(wrap);}
 const chip=value=>el('span',human(value),'status-chip');
@@ -48,7 +48,7 @@ async function show(name,message=''){
   const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):await api('/api/owner/records?collection='+name+'&limit=50');
   const opts=name==='expenses'?await api('/api/owner/expense-options'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
-  else if(name==='account'){const p=panel('Your synthetic account');p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));}
+  else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','No active plan, renewal, credit balance or receipts. Enrollment and clinical review are not completed.','fine'));}
   else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
   else{collection(name,data);if(opts)expenseForm(opts.options);}
   setStatus(message||'Synthetic records loaded.');
@@ -66,12 +66,58 @@ async function submitWrite(){
  }finally{if(stamp===epoch)lock(false);}
  if(stamp===epoch&&!pending)await show(view,message);
 }
+function memberLock(value){
+ for(const c of $('member-access').querySelectorAll('button,input,select'))c.disabled=value;
+ $('sign-in').disabled=value;
+}
+function memberTab(signup){
+ $('member-login-form').hidden=signup;$('member-signup-form').hidden=!signup;
+ for(const [id,active] of [['member-login-tab',!signup],['member-signup-tab',signup]]){
+  $(id).setAttribute('aria-pressed',String(active));$(id).classList.toggle('secondary',!active);
+ }
+}
+async function openWorkspace(candidate,stamp,member=false){
+ const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
+ if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
+ token=candidate;role=session.role;registeredMember=member;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
+ $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
+ for(const name of roles[role]){const b=action(labels[name],()=>show(name));b.dataset.view=name;nav.append(b);}
+ busy=false;await show(roles[role][0]);
+}
 $('login-form').addEventListener('submit',async event=>{
  event.preventDefault();if(busy)return;const input=$('fixture-token'),candidate=input.value;input.value='';
  if(!/^[A-Za-z0-9_-]{43,128}$/.test(candidate)){setStatus('Enter a valid local fixture token.');return;}
- const stamp=++epoch;busy=true;$('sign-in').disabled=true;setStatus('Checking synthetic session…');
- try{const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;if(!Object.hasOwn(roles,session.role))throw Error('Unknown role');token=candidate;role=session.role;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;$('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();for(const name of roles[role]){const b=action(labels[name],()=>show(name));b.dataset.view=name;nav.append(b);}busy=false;await show(roles[role][0]);}
- catch(e){if(stamp===epoch)signout(errorText(e));}
- finally{if(stamp===epoch){busy=false;$('sign-in').disabled=false;}}
+ const stamp=++epoch;busy=true;memberLock(true);setStatus('Checking synthetic session…');
+ try{await openWorkspace(candidate,stamp);}catch(e){if(stamp===epoch)signout(errorText(e));}
+ finally{memberLock(false);if(stamp===epoch)busy=false;}
 });
-$('sign-out').addEventListener('click',()=>signout());$('refresh').addEventListener('click',()=>show(view));retry.addEventListener('click',submitWrite);$('sign-in').disabled=false;
+$('member-login-tab').addEventListener('click',()=>memberTab(false));
+$('member-signup-tab').addEventListener('click',()=>memberTab(true));
+$('member-signup-form').addEventListener('submit',async event=>{
+ event.preventDefault();if(busy||$('member-access').hidden)return;
+ const username=$('member-signup-username').value,password=$('member-signup-password').value,plan_interest=$('member-plan-interest').value;
+ $('member-signup-password').value='';const stamp=++epoch;busy=true;memberLock(true);setStatus('Creating demo account…');
+ try{await api('/api/demo-member/signup',{method:'POST',credential:'',body:{username,password,plan_interest}});if(stamp!==epoch)return;$('member-login-username').value=username;$('member-signup-username').value='';memberTab(false);setStatus('Demo account created. Sign in to continue. No membership or payment was activated.');}
+ catch(e){if(stamp===epoch)setStatus(e.status===409?'Unable to create demo account. Try another demo username or sign in.':errorText(e));}
+ finally{if(stamp===epoch){busy=false;memberLock(false);}}
+});
+$('member-login-form').addEventListener('submit',async event=>{
+ event.preventDefault();if(busy||$('member-access').hidden)return;
+ const username=$('member-login-username').value,password=$('member-login-password').value;$('member-login-password').value='';
+ const stamp=++epoch;busy=true;memberLock(true);setStatus('Checking demo credentials…');let candidate='';
+ try{const response=await api('/api/demo-member/login',{method:'POST',credential:'',body:{username,password}});candidate=response.token;if(!/^[A-Za-z0-9_-]{43}$/.test(candidate))throw Error('Invalid demo session');if(stamp!==epoch)return;await openWorkspace(candidate,stamp,true);}
+ catch(e){if(candidate)try{await api('/api/demo-member/logout',{method:'POST',credential:candidate,body:{}});}catch{}if(stamp===epoch)signout(errorText(e));}
+ finally{memberLock(false);if(stamp===epoch)busy=false;}
+});
+$('sign-out').addEventListener('click',async()=>{
+ const revoke=registeredMember?token:'';
+ signout(revoke?'Signing out…':'Signed out.');
+ if(revoke){
+  const stamp=epoch;busy=true;memberLock(true);
+  try{await api('/api/demo-member/logout',{method:'POST',credential:revoke,body:{}});if(stamp===epoch)setStatus('Signed out. Demo session revoked.');}
+  catch{if(stamp===epoch)setStatus('Local session cleared. Server revocation could not be confirmed; session expires automatically.');}
+  finally{if(stamp===epoch){busy=false;memberLock(false);}}
+ }
+});
+$('refresh').addEventListener('click',()=>show(view));retry.addEventListener('click',submitWrite);$('sign-in').disabled=false;
+api('/api/health',{credential:''}).then(data=>{$('member-access').hidden=data.memberRegistration!==true;}).catch(()=>{});

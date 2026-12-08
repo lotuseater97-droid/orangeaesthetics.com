@@ -54,4 +54,6 @@ jobs:
       - name: Run mandatory disposable PostgreSQL integration
         env:
           OA_DISPOSABLE_POSTGRES: '1'
-        run: node --test app/tests/local-postgres-integration.mjs
+        run: |
+          node --test app/tests/local-postgres-integration.mjs
+          node --test app/tests/local-member-integration.mjs

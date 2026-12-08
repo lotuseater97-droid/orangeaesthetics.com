@@ -1,0 +1,66 @@
+// Actual Chromium journeys for the isolated SQL-backed demo member portal.
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+import {startDisposablePostgres} from '../app/db/local-postgres-fixture.mjs';
+import {createLocalMemberAuth} from '../app/db/local-member-auth.mjs';
+import {startLocalBackend} from '../app/server/local-backend.mjs';
+const modulePath=process.env.OA_PLAYWRIGHT_MODULE;if(!modulePath)throw Error('Playwright module required');
+const {chromium}=await import(pathToFileURL(modulePath).href);
+const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-member-review';
+await mkdir(output,{recursive:true});
+const db=await startDisposablePostgres();let runtime,browser;
+const results=[],external=[],errors=[];
+try{
+ runtime=await startLocalBackend({sessions:[],memberAuth:createLocalMemberAuth({db})});
+ browser=await chromium.launch({headless:true});
+ for(const width of [1280,375]){
+  const context=await browser.newContext({viewport:{width,height:900}});
+  await context.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+  const wait=message=>page.waitForFunction(value=>document.getElementById('status').textContent===value,message);
+  const fit=()=>page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2);
+  await page.goto(runtime.origin+'/portal');
+  await page.locator('#member-access').waitFor({state:'visible'});
+  assert.ok(await fit());await page.getByRole('button',{name:'Member sign-up',exact:true}).click();
+  await page.screenshot({path:join(output,'member-signup-'+width+'.png'),fullPage:true});
+  const username='demo-'+randomBytes(8).toString('hex'),password=randomBytes(20).toString('base64url');
+  await page.locator('#member-signup-username').fill(username);await page.locator('#member-signup-password').fill(password);
+  await page.locator('#member-plan-interest').selectOption('performance');
+  await page.getByRole('button',{name:'Create demo account',exact:true}).click();
+  await wait('Demo account created. Sign in to continue. No membership or payment was activated.');
+  assert.equal(await page.locator('#member-signup-password').inputValue(),'');
+  assert.equal(await page.locator('#member-login-username').inputValue(),username);
+  await page.screenshot({path:join(output,'member-login-'+width+'.png'),fullPage:true});
+  await page.locator('#member-login-password').fill(randomBytes(20).toString('base64url'));
+  await page.getByRole('button',{name:'Sign in as member',exact:true}).click();
+  await wait('Session expired or invalid. Sign in again.');
+  await page.locator('#member-login-password').fill(password);
+  let response=page.waitForResponse(r=>r.url().endsWith('/api/demo-member/login')&&r.status()===200);
+  await page.getByRole('button',{name:'Sign in as member',exact:true}).click();
+  const token=(await (await response).json()).token;
+  await wait('Synthetic records loaded.');
+  assert.match(await page.locator('#content').innerText(),/Membership: pending enrollment/);
+  assert.match(await page.locator('#content').innerText(),/Plan interest: performance/);
+  assert.match(await page.locator('#content').innerText(),/Billing: disabled/);
+  assert.equal(await page.locator('#workspace-nav button').count(),1);
+  assert.ok(await fit());
+  await page.screenshot({path:join(output,'member-account-'+width+'.png'),fullPage:true});
+  const storage=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length}));assert.deepEqual(storage,{local:0,session:0});assert.deepEqual(await context.cookies(),[]);
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
+  assert.equal(await page.locator('#content').innerText(),'');
+  const revoked=await fetch(runtime.origin+'/api/member/me',{headers:{authorization:'Bearer '+token}});assert.equal(revoked.status,401);
+  await page.reload();await page.locator('#member-access').waitFor({state:'visible'});assert.equal(await page.locator('#workspace').isVisible(),false);
+  await page.locator('#member-login-username').fill(username);await page.locator('#member-login-password').fill(password);
+  await page.getByRole('button',{name:'Sign in as member',exact:true}).click();await wait('Synthetic records loaded.');
+  assert.match(await page.locator('#content').innerText(),new RegExp(username));
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
+  results.push({width,signup:true,invalidLoginDenied:true,login:true,scope:true,persistedAccount:true,logoutRevoked:true,noStorage:true});
+  await context.close();
+ }
+ assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+ await writeFile(join(output,'member-access-results.json'),JSON.stringify({synthetic:true,externalRequests:external.length,results},null,2));
+ console.log('Demo member browser passed: signup, login, wrong-password denial, plan interest, member-only workspace, logout revocation, reload and mobile layout.');
+}finally{try{if(browser)await browser.close();}finally{try{if(runtime)await runtime.close();}finally{await db.close();}}}

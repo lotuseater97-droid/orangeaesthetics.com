@@ -9,7 +9,21 @@ jobs:
   portal:
     if: github.ref == 'refs/heads/build/credential-free-backend-20261208'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: oa_fixture_admin
+          POSTGRES_PASSWORD: oa_fixture_ci_only_not_a_secret
+          POSTGRES_DB: oa_fixture_control
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U oa_fixture_admin -d oa_fixture_control"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,6 +36,11 @@ jobs:
       - name: Test credential-free portal on actual loopback backend
         run: |
           OA_PLAYWRIGHT_MODULE="$GITHUB_WORKSPACE/app/node_modules/playwright/index.mjs" OA_PORTAL_OUTPUT="$RUNNER_TEMP/oa-portal-review" node scripts/check-synthetic-portal-browser.mjs
+      - name: Test local member sign-up, login and logout in Chromium
+        env:
+          OA_DISPOSABLE_POSTGRES: '1'
+        run: |
+          OA_PLAYWRIGHT_MODULE="$GITHUB_WORKSPACE/app/node_modules/playwright/index.mjs" OA_PORTAL_OUTPUT="$RUNNER_TEMP/oa-portal-review" node scripts/check-member-access-browser.mjs
       - name: Save synthetic screenshots and checks
         if: always()
         uses: actions/upload-artifact@v4

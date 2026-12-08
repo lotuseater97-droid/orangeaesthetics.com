@@ -183,3 +183,7 @@ header .oa-site-search{position:relative;min-width:0;color:var(--sea)}
 @media(min-width:601px){header .oa-wellness-nav .nav-submenu{left:auto;right:0;min-width:245px}}
 @media(max-width:950px){header.oa-site-header>.wrap{grid-template-columns:minmax(0,1fr) minmax(0,250px)}header.oa-site-header .primary-nav{justify-content:flex-start!important}.oa-site-footer .oa-footer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}}
 @media(max-width:600px){header.oa-site-header>.wrap{grid-template-columns:minmax(0,1fr);gap:5px}header.oa-site-header .primary-nav{gap:5px 13px!important}header.oa-site-header .primary-nav>a,header.oa-site-header .nav-group>summary{min-height:44px}.oa-search-results{width:100%;max-height:45vh}.oa-site-footer{padding:30px 5% 22px}.oa-site-footer .oa-footer-grid{gap:22px 18px}.oa-site-footer .oa-footer-brand{grid-column:1/-1}.oa-site-footer .oa-footer-column:last-child{grid-column:1/-1}}
+
+/* Visible membership entry points; live sign-in remains gated. */
+.oa-member-entry{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px}.oa-member-entry .text-link{padding:10px 0;min-height:44px;display:inline-flex;align-items:center}
+#membership-plans,#member-login-info{scroll-margin-top:160px}

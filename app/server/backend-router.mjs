@@ -5,12 +5,13 @@ import {createOwnerReadService} from '../lib/owner-read-service.mjs';
 import {createTransactionalBusinessService} from '../lib/transactional-business-service.mjs';
 import {visibleWorkspaces} from '../lib/business-navigation.mjs';
 import {allowedNext,requireIdempotencyKey} from '../lib/workflow-rules.mjs';
+import {isLocalMemberAuth} from '../db/local-member-auth-brand.mjs';
 
 const tokenPattern=/^[A-Za-z0-9_-]{43,128}$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const exact=(obj,keys)=>obj&&Object.getPrototypeOf(obj)===Object.prototype&&Object.keys(obj).sort().join('|')===keys.slice().sort().join('|');
 const hash=token=>createHash('sha256').update(token).digest();
-const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,TOO_LARGE:413,MEDIA_TYPE:415,METHOD:405,INTERNAL:503};
+const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,TOO_LARGE:413,MEDIA_TYPE:415,METHOD:405,RATE_LIMIT:429,INTERNAL:503};
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const json=(status,value,headers={})=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; frame-ancestors 'none'",...headers},body:JSON.stringify({synthetic:true,...value})});
 const singleHeaders=['host','authorization','origin','sec-fetch-site','content-type','content-length','transfer-encoding','idempotency-key'];
@@ -25,7 +26,12 @@ const routeDefs=Object.freeze([
  {method:'POST',path:'/api/business/expenses',access:'MFA owner; synthetic draft only'},
  {method:'POST',path:'/api/business/expenses/:id/transition',access:'MFA owner; draft review only'}
 ]);
-export const backendRoutes=()=>structuredClone(routeDefs);
+const registrationRoutes=Object.freeze([
+ {method:'POST',path:'/api/demo-member/signup',access:'explicit disposable fixture; fake credentials only'},
+ {method:'POST',path:'/api/demo-member/login',access:'explicit disposable fixture; fake credentials only'},
+ {method:'POST',path:'/api/demo-member/logout',access:'own synthetic session'}
+]);
+export const backendRoutes=({memberRegistration=false}={})=>structuredClone(memberRegistration?[...routeDefs,...registrationRoutes]:routeDefs);
 function uniqueHeaders(req){
  const seen=new Set();
  for(let k=0;k<req.rawHeaders.length;k+=2){const name=req.rawHeaders[k].toLowerCase();if(singleHeaders.includes(name)){if(seen.has(name))fail('VALIDATION','Duplicate header');seen.add(name);}}
@@ -67,8 +73,9 @@ function limitValue(url){
  if(!/^[1-9]\d{0,2}$/.test(v)||Number(v)>100)fail('VALIDATION','Invalid limit');
  return Number(v);
 }
-export function createSyntheticRouter({store,sessions,now=()=>Date.now()}){
- if(store?.mode!=='synthetic'||!Array.isArray(sessions)||!sessions.length||typeof now!=='function')throw TypeError('Explicit synthetic adapters required');
+export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Date.now()}){
+ if(store?.mode!=='synthetic'||!Array.isArray(sessions)||(!sessions.length&&!memberAuth)||typeof now!=='function'||(memberAuth!==null&&!isLocalMemberAuth(memberAuth)))throw TypeError('Explicit synthetic adapters required');
+ const routes=backendRoutes({memberRegistration:!!memberAuth});
  const trusted=sessions.map(s=>{
   if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
   return {digest:hash(s.token),user_id:s.user_id,organization_id:s.organization_id,expiresAt:s.expiresAt,mfaVerified:s.mfaVerified,active:s.active};
@@ -77,12 +84,18 @@ export function createSyntheticRouter({store,sessions,now=()=>Date.now()}){
  async function verify(token){
   if(typeof token!=='string'||!tokenPattern.test(token))return null;
   const digest=hash(token),s=trusted.find(x=>timingSafeEqual(x.digest,digest));
-  if(!s||!s.active||s.expiresAt<=now())return null;
+  if(!s)return memberAuth?memberAuth.verify(token):null;
+  if(!s.active||s.expiresAt<=now())return null;
   return {user_id:s.user_id,organization_id:s.organization_id,mfaVerified:s.mfaVerified,active:true};
  }
  async function identity(token){
   const s=await verify(token);
   if(!s)fail('UNAUTHENTICATED','Verified session required');
+  if(s.localMember===true){
+   const account=await memberAuth.accountFor(s);
+   if(!account)fail('FORBIDDEN','Active demo account required');
+   return {...s,role:'member',permissions:[],account};
+  }
   const staff=await store.findStaff(s);
   if(staff?.active===true){
    if(s.mfaVerified!==true)fail('FORBIDDEN','Verified workforce MFA required');
@@ -108,14 +121,31 @@ export function createSyntheticRouter({store,sessions,now=()=>Date.now()}){
   try{
    const url=parseTarget(req,origin),path=url.pathname,method=req.method;
    const transition=/^\/api\/business\/expenses\/([0-9a-f-]{36})\/transition$/i.exec(path);
-   const route=routeDefs.find(r=>r.path===path||(transition&&r.path.endsWith('/:id/transition')));
+   const route=routes.find(r=>r.path===path||(transition&&r.path.endsWith('/:id/transition')));
    if(!route)fail('NOT_FOUND','Route unavailable');
    if(method!==route.method)return json(405,{error:'METHOD'},{allow:route.method});
    if(method==='GET'&&((req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||req.headers['transfer-encoding']!==undefined))fail('VALIDATION','GET body prohibited');
-   if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false});}
+   if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false,memberRegistration:!!memberAuth});}
+   if(path.startsWith('/api/demo-member/')){
+    queryParams(url,[]);
+    if(!memberAuth||req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);
+    if(path==='/api/demo-member/signup'){
+     if(!exact(payload,['username','password','plan_interest']))fail('VALIDATION','Invalid registration fields');
+     return json(201,{account:await memberAuth.register(payload)});
+    }
+    if(path==='/api/demo-member/login'){
+     if(!exact(payload,['username','password']))fail('VALIDATION','Invalid login fields');
+     return json(200,await memberAuth.login(payload));
+    }
+    if(path==='/api/demo-member/logout'){
+     if(!exact(payload,[]))fail('VALIDATION','Invalid logout fields');
+     const token=getToken(req);await memberAuth.logout(token);return json(200,{signedOut:true});
+    }
+   }
    const token=getToken(req),actor=await identity(token);
    if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member'});}
-   if(path==='/api/member/me'){queryParams(url,[]);if(actor.role!=='member')fail('FORBIDDEN','Member required');return json(200,{account:{id:actor.user_id,status:'synthetic',benefits:'unavailable_pending_policy',billing:'disabled'}});}
+   if(path==='/api/member/me'){queryParams(url,[]);if(actor.role!=='member')fail('FORBIDDEN','Member required');return json(200,{account:actor.account??{id:actor.user_id,status:'synthetic',benefits:'unavailable_pending_policy',billing:'disabled'}});}
    if(path==='/api/owner/records'){
     queryParams(url,['collection','limit']);await workforce(token);
     const collection=url.searchParams.get('collection'),limit=limitValue(url);
