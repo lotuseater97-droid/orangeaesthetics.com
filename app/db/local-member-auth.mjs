@@ -8,6 +8,7 @@ import {createLocalMemberCart} from './local-member-cart.mjs';
 import {createLocalGuestRetail} from './local-guest-retail.mjs';
 import {createLocalMemberCheckin} from './local-member-checkin.mjs';
 import {createLocalAppointments} from './local-appointments.mjs';
+import {createLocalServiceRequests} from './local-service-requests.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 const derive=promisify(scrypt);
@@ -20,9 +21,9 @@ const bad=()=>new BusinessError('VALIDATION','Use a demo username and a new test
 const failLogin=()=>new BusinessError('UNAUTHENTICATED','Invalid demo credentials');
 const valid=(name,password)=>typeof name==='string'&&usernamePattern.test(name)&&typeof password==='string'&&password.length>=12&&Buffer.byteLength(password,'utf8')<=128&&!/[\x00-\x1f\x7f]/.test(password);
 import {brandLocalMemberAuth} from './local-member-auth-brand.mjs';
-export function createLocalMemberAuth({db,now=()=>Date.now()}={}){
+export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSelectionForTests=false}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
- const query=db.query,dashboard=createLocalMemberDashboard({db,now}),cart=createLocalMemberCart({db}),guestRetail=createLocalGuestRetail({db,now}),checkin=createLocalMemberCheckin({db,now}),appointments=createLocalAppointments({db,now});
+ const query=db.query,dashboard=createLocalMemberDashboard({db,now}),cart=createLocalMemberCart({db}),guestRetail=createLocalGuestRetail({db,now}),checkin=createLocalMemberCheckin({db,now}),appointments=createLocalAppointments({db,now,enableMemberTimeSelectionForTests}),serviceRequests=createLocalServiceRequests({db,now});
  const dummySalt=randomBytes(16),dummyHash=randomBytes(32);
  const started=[];
  let running=0;
@@ -69,6 +70,6 @@ export function createLocalMemberAuth({db,now=()=>Date.now()}={}){
  async function logout(token){
   if(typeof token==='string'&&tokenPattern.test(token))await query("DELETE FROM oa_private.fixture_member_sessions WHERE token_hash=$1",[digest(token)]);
  }
- const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments});
+ const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,memberTimeSelection:enableMemberTimeSelectionForTests===true});
  return brandLocalMemberAuth(api);
 }

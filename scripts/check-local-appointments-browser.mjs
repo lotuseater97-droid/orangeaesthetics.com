@@ -14,7 +14,7 @@ const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-appointment-review';await mk
 const db=await startDisposablePostgres(),staffToken=randomBytes(32).toString('base64url');
 let browser,runtime;const results=[],errors=[],external=[];
 try{
- runtime=await startLocalBackend({sessions:[{token:staffToken,user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db})});
+ runtime=await startLocalBackend({sessions:[{token:staffToken,user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db,enableMemberTimeSelectionForTests:true})});
  browser=await chromium.launch({headless:true});
  for(const width of [1280,375]){
   const contexts=await Promise.all([0,1].map(()=>browser.newContext({viewport:{width,height:900}})));

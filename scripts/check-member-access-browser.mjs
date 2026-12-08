@@ -77,13 +77,13 @@ try{
   await page.screenshot({path:join(output,'member-account-'+width+'.png'),fullPage:true});
   await go('Membership');assert.match(await page.locator('#content').innerText(),/\$199\.00\/mo/);
   await go('IV benefits');assert.match(await page.locator('#content').innerText(),/Current-period sample credits/);assert.equal(await page.locator('tbody tr').count(),0);
-  await go('Appointments');assert.match(await page.locator('#content').innerText(),/No records/);
+  await go('Service requests');assert.match(await page.locator('#content').innerText(),/No records/);
   await go('Receipts');assert.match(await page.locator('#content').innerText(),/No records/);
   const me=await fetch(runtime.origin+'/api/member/me',{headers:{authorization:'Bearer '+token}});
   await seedMemberDashboard(db,{memberId:(await me.json()).account.id});
   await go('Membership');assert.equal(await page.locator('tbody tr').count(),2);await page.screenshot({path:join(output,'member-membership-'+width+'.png'),fullPage:true});
   await go('IV benefits');assert.equal(await page.locator('tbody tr').count(),3);assert.match(await page.locator('#content').innerText(),/Unused paid sample credits/);await page.screenshot({path:join(output,'member-benefits-'+width+'.png'),fullPage:true});
-  await go('Appointments');assert.match(await page.locator('#content').innerText(),/fixture visit a/);assert.equal(await page.locator('tbody tr').count(),1);
+  await go('Service requests');assert.match(await page.locator('#content').innerText(),/fixture visit a/);assert.equal(await page.locator('tbody tr').count(),1);
   await go('Receipts');assert.equal(await page.locator('tbody tr').count(),2);assert.match(await page.locator('#content').innerText(),/\$199\.00/);await page.screenshot({path:join(output,'member-receipts-'+width+'.png'),fullPage:true});
   const storage=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length}));assert.deepEqual(storage,{local:0,session:0});assert.deepEqual(await context.cookies(),[]);
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');

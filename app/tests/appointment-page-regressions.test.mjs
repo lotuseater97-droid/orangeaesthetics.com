@@ -33,3 +33,12 @@ test('appointment form prevents overlapping submissions and exposes pending stat
   assert.match(html,/button\.setAttribute\("aria-busy","true"\)/);
   assert.match(html,/button\.removeAttribute\("aria-busy"\)/);
 });
+
+test('public launch intake is explicitly callback only and does not offer time or date selection',()=>{
+  const main=html.match(/<main\b[\s\S]*?<\/main>/i)[0];
+  assert.match(main,/<h1>Request a service\.<\/h1>/);
+  assert.match(main,/Our staff will call you to discuss availability/);
+  assert.match(main,/No online booking or time selection is offered/);
+  assert.doesNotMatch(main,/<input\b[^>]*type="(?:date|time|datetime-local)"/i);
+  assert.match(html,/No appointment has been booked\./);
+});

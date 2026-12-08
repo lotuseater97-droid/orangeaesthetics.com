@@ -23,3 +23,32 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_appointment_events (
 ALTER TABLE oa_private.fixture_appointment_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_appointment_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_appointment_requests,oa_private.fixture_appointment_events FROM PUBLIC,anon,authenticated;
+
+-- Service interest and callback queue, deliberately separate from appointment reservations.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_service_requests (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ organization_id uuid NOT NULL,
+ member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
+ request_id uuid NOT NULL,
+ service_code text NOT NULL CHECK(service_code IN ('injectables','skin_rejuvenation','laser','iv_wellness','membership','other_consultation')),
+ callback_phone text NOT NULL CHECK(callback_phone ~ '^202-555-01[0-9]{2}$'),
+ status text NOT NULL DEFAULT 'new' CHECK(status IN ('new','contacted','closed')),
+ created_at timestamptz NOT NULL,
+ UNIQUE(organization_id,id),
+ UNIQUE(organization_id,member_id,request_id)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_service_request_events (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ organization_id uuid NOT NULL,
+ service_request_id uuid NOT NULL,
+ actor_id uuid NOT NULL,
+ actor_type text NOT NULL CHECK(actor_type IN ('member','staff')),
+ from_status text,
+ to_status text NOT NULL CHECK(to_status IN ('new','contacted','closed')),
+ occurred_at timestamptz NOT NULL,
+ FOREIGN KEY(organization_id,service_request_id) REFERENCES oa_private.fixture_service_requests(organization_id,id)
+);
+CREATE INDEX IF NOT EXISTS fixture_service_request_queue_idx ON oa_private.fixture_service_requests(organization_id,status,created_at);
+ALTER TABLE oa_private.fixture_service_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_service_request_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_service_requests,oa_private.fixture_service_request_events FROM PUBLIC,anon,authenticated;

@@ -41,7 +41,11 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/staff/check-in/scan',access:'MFA fixture staff; scan only'},
  {method:'GET',path:'/api/staff/check-in/history',access:'MFA fixture staff; own scan history and station arrival queue'},
  {method:'POST',path:'/api/demo-station/check-in',access:'expiring arrival-only station credential; native local client'},
- {method:'GET',path:'/api/member/appointment-options',access:'own demo account, request-only options'},
+ {method:'GET',path:'/api/member/service-requests',access:'own callback requests; no scheduling'},
+ {method:'POST',path:'/api/member/service-requests/create',access:'own service interest and callback number'},
+ {method:'GET',path:'/api/staff/service-requests',access:'MFA owner/manager callback queue'},
+ {method:'POST',path:'/api/staff/service-requests/change',access:'MFA owner/manager callback lifecycle'},
+ {method:'GET',path:'/api/member/appointment-options',access:'test opt-in only; future time selection'},
  {method:'POST',path:'/api/member/appointment-request',access:'own demo account; administrative request'},
  {method:'POST',path:'/api/member/appointment-cancel',access:'own demo appointment; cancel only'},
  {method:'GET',path:'/api/staff/schedule',access:'MFA owner/manager; local scheduling'},
@@ -175,7 +179,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     return json(200,{arrival:await memberAuth.checkin.scanStation(match[1],payload)});
    }
    const token=getToken(req),actor=await identity(token);
-   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role)});}
+   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role),memberTimeSelection:actor.localMember===true&&memberAuth?.memberTimeSelection===true});}
    if(path==='/api/owner/guest-retail'||path==='/api/owner/guest-retail/suppress'){
     queryParams(url,[]);await owner(token);
     if(path==='/api/owner/guest-retail')return json(200,await memberAuth.guestRetail.list(actor));
@@ -206,7 +210,21 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(!exact(payload,['operation','items','expected_revision']))fail('VALIDATION','Invalid cart fields');
     return json(200,{cart:await memberAuth.cart.change(actor,payload)});
    }
+   if(path==='/api/member/service-requests'||path==='/api/staff/service-requests'||path==='/api/member/service-requests/create'||path==='/api/staff/service-requests/change'){
+    queryParams(url,[]);
+    if(path==='/api/member/service-requests')return json(200,{requests:await memberAuth.serviceRequests.own(actor)});
+    if(path==='/api/staff/service-requests')return json(200,{requests:await memberAuth.serviceRequests.queue(actor)});
+    if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);
+    if(path.endsWith('/create')){
+     if(!exact(payload,['service_code','callback_phone','request_id']))fail('VALIDATION','Invalid callback fields');
+     return json(200,{request:await memberAuth.serviceRequests.request(actor,payload)});
+    }
+    if(!exact(payload,['id','from_status','to_status']))fail('VALIDATION','Invalid callback status fields');
+    return json(200,{request:await memberAuth.serviceRequests.change(actor,payload)});
+   }
    if(path==='/api/member/appointment-options'){
+    if(memberAuth.memberTimeSelection!==true)fail('FORBIDDEN','Online time selection disabled');
     if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
     if(url.search===''){return json(200,{options:memberAuth.appointments.options()});}
     queryParams(url,['date','service_code']);return json(200,{options:await memberAuth.appointments.available(actor,{date:url.searchParams.get('date'),service_code:url.searchParams.get('service_code')})});
@@ -215,6 +233,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     queryParams(url,[]);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const payload=await readJson(req);
     if(path==='/api/member/appointment-request'){
+     if(memberAuth.memberTimeSelection!==true)fail('FORBIDDEN','Online time selection disabled');
      if(!exact(payload,['service_code','requested_at','request_id']))fail('VALIDATION','Invalid appointment fields');
      return json(200,{appointment:await memberAuth.appointments.request(actor,payload)});
     }

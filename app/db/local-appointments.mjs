@@ -41,7 +41,7 @@ function operatingWindow(date){
 }
 const projection=r=>({id:r.id,service_code:r.service_code,requested_at:instant(r.requested_at),status:r.status,resource:r.resource??null,starts_at:instant(r.starts_at)??null,ends_at:instant(r.ends_at)??null});
 export const demoAppointmentServices=()=>services.map(x=>({...x}));
-export function createLocalAppointments({db,now=()=>Date.now()}={}){
+export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeSelectionForTests=false}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
  const tx=createPostgresTransactionRunner({pool:db.pool});
  const today=()=>businessLocalTime(now()).slice(0,10);
@@ -59,6 +59,7 @@ export function createLocalAppointments({db,now=()=>Date.now()}={}){
   return availableResourceSlots({...window,resources,duration_minutes:service.duration_minutes,step_minutes:30,appointments:rows.map(r=>({...r,start_at:instant(r.starts_at),end_at:instant(r.ends_at)})),closures:[],now:new Date(now()).toISOString(),min_notice_minutes:60,max_days_ahead:31,max_results:100});
  }
  async function available(actor,{date,service_code}){
+  if(enableMemberTimeSelectionForTests!==true)fail('FORBIDDEN','Online time selection disabled');
   member(actor);
   const slots=await slotsFor(db.query,date,service_code);
   // Do not expose other members, reservations, or provider identifiers to members.
@@ -68,6 +69,7 @@ export function createLocalAppointments({db,now=()=>Date.now()}={}){
   await q('INSERT INTO oa_private.fixture_appointment_events(organization_id,appointment_id,actor_id,actor_type,from_status,to_status,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,appointment_id,actor_id,actor_type,from_status,to_status,new Date(now()).toISOString()]);
  }
  async function request(actor,{service_code,requested_at,request_id}){
+  if(enableMemberTimeSelectionForTests!==true)fail('FORBIDDEN','Online time selection disabled');
   const id=member(actor);
   if(!serviceFor(service_code)||!uuid.test(request_id??'')||typeof requested_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(requested_at)||!Number.isFinite(Date.parse(requested_at))||new Date(requested_at).toISOString()!==requested_at)invalid();
   return tx(async({query:q})=>{

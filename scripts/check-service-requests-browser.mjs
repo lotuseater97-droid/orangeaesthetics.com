@@ -1,0 +1,73 @@
+// Default callback-only member + manager browser flow; no real contact or booking.
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {startDisposablePostgres} from '../app/db/local-postgres-fixture.mjs';
+import {createLocalMemberAuth} from '../app/db/local-member-auth.mjs';
+import {startLocalBackend} from '../app/server/local-backend.mjs';
+import {syntheticIds as i} from '../app/lib/synthetic-business-store.mjs';
+const {chromium}=await import(pathToFileURL(process.env.OA_PLAYWRIGHT_MODULE).href);
+const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-callback-review';
+await mkdir(output,{recursive:true});
+const db=await startDisposablePostgres(),staffToken=randomBytes(32).toString('base64url');
+let runtime,browser;const results=[],errors=[],external=[];
+try{
+ runtime=await startLocalBackend({sessions:[{token:staffToken,user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db})});
+ browser=await chromium.launch({headless:true});
+ for(const width of [1280,375]){
+  const contexts=await Promise.all([0,1].map(()=>browser.newContext({viewport:{width,height:900}})));
+  try{
+   for(const c of contexts)await c.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+   const [member,staff]=await Promise.all(contexts.map(c=>c.newPage()));
+   for(const page of [member,staff])page.on('pageerror',e=>errors.push(e.message));
+   const wait=(page,expected)=>page.waitForFunction(value=>document.getElementById('status').textContent===value,expected);
+   const go=async(page,name)=>{await page.locator('#workspace-nav').getByRole('button',{name,exact:true}).click();await wait(page,'Synthetic records loaded.');};
+   const username='demo-'+randomBytes(8).toString('hex'),password=randomBytes(20).toString('base64url');
+   await member.goto(runtime.origin+'/portal');
+   await member.getByRole('button',{name:'Create free account',exact:true}).click();
+   await member.locator('#member-signup-username').fill(username);
+   await member.locator('#member-signup-password').fill(password);
+   const login=member.waitForResponse(r=>r.url().endsWith('/api/demo-member/login')&&r.status()===200);
+   await member.getByRole('button',{name:'Create free demo account',exact:true}).click();await wait(member,'Synthetic records loaded.');
+   const token=(await (await login).json()).token;
+   await go(member,'Service requests');
+   assert.match(await member.locator('#content').innerText(),/Our staff will call you/);
+   assert.equal(await member.locator('#content input[type="date"],#content input[type="time"],#appointment-time,#appointment-date').count(),0);
+   assert.equal(await member.getByRole('button',{name:'Find appointment times'}).count(),0);
+   assert.equal((await fetch(runtime.origin+'/api/member/appointment-options',{headers:{authorization:'Bearer '+token}})).status,403);
+   await member.locator('#callback-service').selectOption('iv_wellness');
+   await member.locator('#callback-phone').fill('714-921-3870');
+   assert.equal(await member.locator('#callback-phone').evaluate(e=>e.checkValidity()),false);
+   const phone=width===1280?'202-555-0101':'202-555-0102';
+   await member.locator('#callback-phone').fill(phone);
+   assert.equal(await member.locator('#callback-phone').evaluate(e=>e.checkValidity()),true);
+   await member.getByRole('button',{name:'Request a callback',exact:true}).click();await wait(member,'Demo service request received. Staff callback pending.');
+   assert.match(await member.locator('tbody tr').innerText(),/awaiting callback/);
+   assert.equal(await member.locator('tbody tr').count(),1);
+   await member.screenshot({path:join(output,'member-service-requests-'+width+'.png'),fullPage:true});
+   await staff.goto(runtime.origin+'/portal');
+   await staff.locator('#fixture-token').fill(staffToken);await staff.getByRole('button',{name:'Open workspace'}).click();await wait(staff,'Synthetic records loaded.');
+   await go(staff,'Service requests');
+   const row=staff.locator('tbody tr').filter({hasText:username});assert.equal(await row.count(),1);
+   assert.match(await row.innerText(),/IV wellness/);assert.ok((await row.innerText()).includes(phone));
+   await row.getByRole('button',{name:'Mark contacted',exact:true}).click();await wait(staff,'Demo callback queue updated.');
+   assert.match(await row.innerText(),/contacted/);
+   await staff.screenshot({path:join(output,'staff-callback-queue-'+width+'.png'),fullPage:true});
+   await row.getByRole('button',{name:'Close request',exact:true}).click();await wait(staff,'Demo callback queue updated.');
+   await member.locator('#refresh').click();await wait(member,'Synthetic records loaded.');
+   assert.match(await member.locator('tbody tr').innerText(),/closed/);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,0);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,0);
+   for(const page of [member,staff]){
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+    assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
+   }
+   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,closed:true,noReservation:true});
+  }finally{for(const c of contexts)await c.close();}
+ }
+ assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+ await writeFile(join(output,'service-request-results.json'),JSON.stringify({synthetic:true,results},null,2));
+ console.log('Default callback-only service requests passed on desktop and mobile.');
+}finally{try{if(browser)await browser.close();}finally{try{if(runtime)await runtime.close();}finally{await db.close();}}}

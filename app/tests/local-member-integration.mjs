@@ -21,7 +21,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
  const ma=randomBytes(32).toString('base64url'),noMfa=randomBytes(32).toString('base64url');
  const sessions=[[workforce,i.owner,i.org],[manager,i.manager,i.org],[other,i.otherOwner,i.otherOrg],[ma,i.ma,i.org]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+86400000}));
  sessions.push({token:noMfa,user_id:i.clinician,organization_id:i.org,active:true,mfaVerified:false,expiresAt:now+86400000});
- const restart=async()=>{if(runtime){await runtime.close();runtime=null;}memberAuth=createLocalMemberAuth({db,now:()=>now});runtime=await startLocalBackend({sessions,memberAuth,now:()=>now});};
+ const restart=async(enableMemberTimeSelectionForTests=false)=>{if(runtime){await runtime.close();runtime=null;}memberAuth=createLocalMemberAuth({db,now:()=>now,enableMemberTimeSelectionForTests});runtime=await startLocalBackend({sessions,memberAuth,now:()=>now});};
  await restart();
  const request=async(path,{body,token,origin,method=body===undefined?'GET':'POST'}={})=>{
   const res=await fetch(runtime.origin+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:origin??runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
@@ -232,7 +232,44 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.equal((await send(expired,{token:await issue(tokenB)})).status,401);
   for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT token_hash FROM oa_private.fixture_checkin_stations')),{code:'42501'});
  });
+ await t.test('default service requests require staff callbacks and cannot select times or reserve appointments',async()=>{
+  assert.equal((await request('/api/private/session',{token:tokenA})).json.memberTimeSelection,false);
+  assert.equal((await request('/api/member/appointment-options',{token:tokenA})).status,403);
+  assert.equal((await request('/api/member/appointment-options?date=2026-12-25&service_code=demo_iv_visit',{token:tokenA})).status,403);
+  assert.equal((await request('/api/member/appointment-request',{token:tokenA,body:{service_code:'demo_iv_visit',requested_at:new Date(now+86400000).toISOString(),request_id:randomUUID()}})).status,403);
+  const count=async table=>(await db.query('SELECT count(*)::int AS n FROM '+table)).rows[0].n;
+  const before=[await count('public.oa_appointments'),await count('public.oa_resource_reservations')];
+  const path='/api/member/service-requests',queue='/api/staff/service-requests',payload={service_code:'iv_wellness',callback_phone:'202-555-0101',request_id:randomUUID()};
+  const submit=(token,body)=>request(path+'/create',{token,body});
+  assert.equal((await request(path)).status,401);assert.equal((await request(path,{token:manager})).status,403);
+  assert.equal((await submit(tokenA,{...payload,requested_at:new Date(now).toISOString()})).status,400);
+  assert.equal((await submit(tokenA,{...payload,callback_phone:'714-921-3870'})).status,400);
+  assert.equal((await submit(tokenA,{...payload,service_code:'unapproved'})).status,400);
+  assert.equal((await request(path+'/create',{token:tokenA,body:payload,origin:'https://foreign.invalid'})).status,403);
+  const result=await Promise.all([submit(tokenA,payload),submit(tokenA,payload)]);
+  assert.deepEqual(result.map(r=>r.status),[200,200]);assert.deepEqual(result[0].json,result[1].json);
+  const id=result[0].json.request.id;
+  assert.equal((await submit(tokenA,{...payload,request_id:randomUUID()})).json.request.id,id);
+  assert.equal((await submit(tokenA,{...payload,service_code:'laser'})).status,409);
+  assert.equal((await request(path,{token:tokenA})).json.requests.records.length,1);
+  assert.deepEqual((await request(path,{token:tokenB})).json.requests.records,[]);
+  for(const token of [tokenA,ma,noMfa,other])assert.equal((await request(queue,{token})).status,403);
+  const staffList=(await request(queue,{token:manager})).json.requests;
+  assert.equal(staffList.records[0].id,id);assert.equal(staffList.records[0].callback_phone,payload.callback_phone);
+  const change=(token,from_status,to_status)=>request(queue+'/change',{token,body:{id,from_status,to_status}});
+  assert.equal((await change(tokenA,'new','contacted')).status,403);
+  assert.equal((await change(manager,'new','contacted')).status,200);
+  assert.equal((await change(manager,'new','closed')).status,409);
+  assert.equal((await change(workforce,'contacted','closed')).status,200);
+  assert.equal((await request(path,{token:tokenA})).json.requests.records[0].status,'closed');
+  assert.equal(await count('oa_private.fixture_service_request_events'),3);
+  assert.deepEqual([await count('public.oa_appointments'),await count('public.oa_resource_reservations')],before);
+  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_service_requests')),{code:'42501'});
+ });
  await t.test('member appointment requests and staff resource reservation use actual PostgreSQL capacity and audit',async()=>{
+  // Future self-service time selection is only exercised by explicit disposable test opt-in.
+  await restart(true);
+  assert.equal((await request('/api/private/session',{token:tokenA})).json.memberTimeSelection,true);
   const findDate=(weekday)=>{for(let d=2;d<=9;d++){const date=businessLocalTime(now+d*86400000).slice(0,10);if(new Date(date+'T00:00:00Z').getUTCDay()===weekday)return date;}throw Error('Fixture date unavailable');};
   const date=findDate(1),sunday=findDate(0),saturday=findDate(6),service='demo_aesthetic_consult';
   const opts=(token,date,code=service)=>request('/api/member/appointment-options?'+new URLSearchParams({date,service_code:code}),{token});
@@ -296,6 +333,8 @@ test('registered demo member accounts persist, enforce isolation and never activ
  });
  await t.test('persist across local HTTP restart, revoke on logout, expire, preserve workforce isolation',async()=>{
   await restart();
+  assert.equal((await request('/api/private/session',{token:tokenA})).json.memberTimeSelection,false);
+  assert.equal((await request('/api/member/service-requests',{token:tokenA})).json.requests.records[0].status,'closed');
   assert.ok((await request('/api/staff/check-in/history',{token:ma})).json.records.length>=1);
   assert.equal((await request('/api/owner/guest-retail',{token:workforce})).json.records.length,3);
   assert.equal((await account(tokenA)).json.account.id,idA);
@@ -320,6 +359,8 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
  const r=await fetch(runtime.origin+'/api/health');assert.equal((await r.json()).memberRegistration,false);
  assert.equal((await fetch(runtime.origin+'/api/member/dashboard')).status,404);
  assert.equal((await fetch(runtime.origin+'/api/member/appointment-options')).status,404);
+ assert.equal((await fetch(runtime.origin+'/api/member/service-requests')).status,404);
+ assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/service-requests/create',{method:'POST'}),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,405);
  assert.equal((await fetch(runtime.origin+'/api/staff/schedule')).status,404);
  assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/appointment-request',{method:'POST'}),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,405);
  assert.equal((await fetch(runtime.origin+'/api/member/cart')).status,404);
