@@ -121,14 +121,13 @@ function renderCallbackQueue(data){
  table(p,['Received','Demo customer','Requested service','Callback contact','Status','Actions'],data.records.map(r=>{
   const actions=el('div','','appointment-actions'),change=to_status=>appointmentWrite('/api/staff/service-requests/change',{id:r.id,from_status:r.status,to_status},'callbacks','Demo callback queue updated.');
   if(r.status==='new')actions.append(action('Mark contacted',()=>change('contacted')));
-  if(r.status==='contacted'&&r.source==='member')actions.append(action('Arrange appointment',()=>{if(busy)return;content.replaceChildren();callbackBooking(r);}));
-  if(r.status==='contacted'&&r.source==='public_guest')actions.append(el('span','Guest scheduling: staff follow-up required','fine'));
+  if(r.status==='contacted')actions.append(action('Arrange appointment',()=>{if(busy)return;content.replaceChildren();callbackBooking(r);}));
   if(r.status!=='closed')actions.append(action('Close request',()=>change('closed')));
   const customer=el('div');customer.append(el('strong',r.username),el('p',r.source==='public_guest'?'Guest · public website':'Registered member','fine'));
   const contact=el('div');contact.append(el('p',r.callback_phone));if(r.email)contact.append(el('p',r.email,'fine'));
   return [clinicDate(r.created_at),customer,names.get(r.service_code),contact,r.appointment_id?el('div','Appointment '+human(r.appointment_status)+' · '+clinicDate(r.appointment_at)):chip(r.status==='new'?'awaiting_callback':r.status),actions];
  }));
- p.append(el('p','Sample requests only. Public guests and members share this queue. Call the customer before arranging a visit. Internal booking is currently available for demo members; guest scheduling is a later staff-only integration. No account is automatically created for a guest. No calls are placed and customers cannot select times.','fine'));
+ p.append(el('p','Sample requests only. Public guests and members share this queue. Call the customer before arranging a visit. Internal booking is available for both demo members and unverified public guests. No account is automatically created for a guest. No calls are placed and customers cannot select times.','fine'));
 }
 function renderAppointmentRequest(options){
  const p=panel('Request an appointment');

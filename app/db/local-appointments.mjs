@@ -104,7 +104,6 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   if(typeof id!=='string'||!uuid.test(id))invalid();
   const row=(await q('SELECT id,member_id,service_code,status FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND id=$2',[org,id])).rows[0];
   if(!row)fail('NOT_FOUND','Callback unavailable');
-  if(!row.member_id)fail('CONFLICT','Guest appointment requires staff handling outside this demo');
   return row;
  }
  async function callbackSlots(actor,{id,date}){
@@ -123,13 +122,13 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
     await lockSchedule(q);
     // All member booking operations share the account lock before locking the callback.
     const target=await readCallback(q,id);
-    const account=(await q('SELECT id,username FROM oa_private.fixture_member_accounts WHERE id=$1 FOR UPDATE',[target.member_id])).rows[0];
-    if(!account)fail('NOT_FOUND','Callback unavailable');
-    const row=(await q('SELECT id,member_id,service_code,status FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,id])).rows[0];
-    if(!row||row.member_id!==account.id)conflict();
+    const account=target.member_id?(await q('SELECT id,username FROM oa_private.fixture_member_accounts WHERE id=$1 FOR UPDATE',[target.member_id])).rows[0]:null;
+    if(target.member_id&&!account)fail('NOT_FOUND','Callback unavailable');
+    const row=(await q('SELECT id,member_id,guest_name,guest_email,callback_phone,service_code,status FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,id])).rows[0];
+    if(!row||row.member_id!==target.member_id)conflict();
     const code=callbackVisit(row.service_code);
     if(!code)invalid();
-    const previous=(await q('SELECT a.id,a.service_code,a.requested_at,a.status,r.provider_id,r.room_id,r.starts_at,r.ends_at FROM oa_private.fixture_callback_appointments l JOIN public.oa_appointments a ON a.organization_id=l.organization_id AND a.id=l.appointment_id JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE l.organization_id=$1 AND l.service_request_id=$2',[org,id])).rows[0];
+    const previous=(await q('SELECT a.id,a.service_code,a.requested_at,a.status,r.provider_id,r.room_id,r.starts_at,r.ends_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id LEFT JOIN oa_private.fixture_callback_appointments l ON l.organization_id=f.organization_id AND l.appointment_id=f.appointment_id WHERE f.organization_id=$1 AND (l.service_request_id=$2 OR f.guest_service_request_id=$2)',[org,id])).rows[0];
     if(previous){
      if(instant(previous.starts_at)!==starts_at||previous.provider_id!==pair.provider_id||previous.room_id!==pair.room_id)conflict();
      // Replay returns the existing outcome, even if subsequently cancelled; never rebook.
@@ -139,19 +138,30 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
     const slots=await slotsFor(q,businessLocalTime(starts_at).slice(0,10),code);
     const selected=slots.find(s=>s.start_at===starts_at&&s.provider_id===pair.provider_id&&s.room_id===pair.room_id);
     if(!selected)conflict();
-    const overlap=(await q("SELECT a.id FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND f.member_id=$2 AND r.status IN ('under_review','confirmed') AND r.starts_at<$4 AND r.ends_at>$3",[org,account.id,starts_at,selected.end_at])).rows[0];
-    if(overlap)conflict();
-    let link=(await q('SELECT contact_id FROM oa_private.fixture_member_contacts WHERE organization_id=$1 AND member_id=$2',[org,account.id])).rows[0];
-    if(!link){
+    let link;
+    if(account){
+     const overlap=(await q("SELECT a.id FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND f.member_id=$2 AND r.status IN ('under_review','confirmed') AND r.starts_at<$4 AND r.ends_at>$3",[org,account.id,starts_at,selected.end_at])).rows[0];
+     if(overlap)conflict();
+     link=(await q('SELECT contact_id FROM oa_private.fixture_member_contacts WHERE organization_id=$1 AND member_id=$2',[org,account.id])).rows[0];
+     if(!link){
+      await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Disposable clinic') ON CONFLICT(id) DO NOTHING",[org]);
+      const contact=(await q('INSERT INTO public.oa_contacts(organization_id,display_name) VALUES($1,$2) RETURNING id',[org,account.username])).rows[0];
+      await q('INSERT INTO oa_private.fixture_member_contacts(member_id,organization_id,contact_id) VALUES($1,$2,$3)',[account.id,org,contact.id]);link={contact_id:contact.id};
+     }
+    }else{
+     // Exact contact-detail overlap is only a conservative scheduling check, never identity matching.
+     const overlap=(await q("SELECT a.id FROM oa_private.fixture_appointment_requests f JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND g.guest_email=$2 AND g.callback_phone=$3 AND r.status IN ('under_review','confirmed') AND r.starts_at<$5 AND r.ends_at>$4",[org,row.guest_email,row.callback_phone,starts_at,selected.end_at])).rows[0];
+     if(overlap)conflict();
      await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Disposable clinic') ON CONFLICT(id) DO NOTHING",[org]);
-     const contact=(await q('INSERT INTO public.oa_contacts(organization_id,display_name) VALUES($1,$2) RETURNING id',[org,account.username])).rows[0];
-     await q('INSERT INTO oa_private.fixture_member_contacts(member_id,organization_id,contact_id) VALUES($1,$2,$3)',[account.id,org,contact.id]);link={contact_id:contact.id};
+     // A new administrative contact for this one booking; no account, marketing permission or clinical identity.
+     const contact=(await q('INSERT INTO public.oa_contacts(organization_id,display_name) VALUES($1,$2) RETURNING id',[org,row.guest_name])).rows[0];
+     link={contact_id:contact.id};
     }
     const appt=(await q("INSERT INTO public.oa_appointments(organization_id,contact_id,service_code,requested_at,status,assigned_to) VALUES($1,$2,$3,$4,'confirmed',$5) RETURNING id,service_code,requested_at,status",[org,link.contact_id,code,starts_at,pair.provider_id])).rows[0];
     // Separate fixture request key, generated by PostgreSQL; callback mapping is the replay key.
-    await q('INSERT INTO oa_private.fixture_appointment_requests(organization_id,appointment_id,member_id,request_id) VALUES($1,$2,$3,gen_random_uuid())',[org,appt.id,account.id]);
+    await q('INSERT INTO oa_private.fixture_appointment_requests(organization_id,appointment_id,member_id,guest_service_request_id,request_id) VALUES($1,$2,$3,$4,gen_random_uuid())',[org,appt.id,account?.id??null,account?null:id]);
     await insertReservation({query:q,organization_id:org,appointment_id:appt.id,provider_id:pair.provider_id,room_id:pair.room_id,starts_at,ends_at:selected.end_at,status:'confirmed'});
-    await q('INSERT INTO oa_private.fixture_callback_appointments(organization_id,service_request_id,appointment_id,member_id) VALUES($1,$2,$3,$4)',[org,id,appt.id,account.id]);
+    if(account)await q('INSERT INTO oa_private.fixture_callback_appointments(organization_id,service_request_id,appointment_id,member_id) VALUES($1,$2,$3,$4)',[org,id,appt.id,account.id]);
     await event(q,{appointment_id:appt.id,actor_id:actorId,actor_type:'staff',from_status:null,to_status:'confirmed'});
     await q("UPDATE oa_private.fixture_service_requests SET status='closed' WHERE organization_id=$1 AND id=$2 AND status='contacted'",[org,id]);
     await q("INSERT INTO oa_private.fixture_service_request_events(organization_id,service_request_id,actor_id,actor_type,from_status,to_status,occurred_at) VALUES($1,$2,$3,'staff','contacted','closed',$4)",[org,id,actorId,new Date(now()).toISOString()]);
@@ -164,7 +174,7 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   // View requested and allocated appointments on a clinic-local date, including cancelled history.
   const start=parseBusinessLocalTime(date+'T00:00'),next=new Date(date+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
   const end=parseBusinessLocalTime(next.toISOString().slice(0,10)+'T00:00');
-  const rows=(await db.query("SELECT a.id,a.service_code,a.requested_at,a.status,m.username,r.provider_id,r.room_id,r.starts_at,r.ends_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id JOIN oa_private.fixture_member_accounts m ON m.id=f.member_id LEFT JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND a.requested_at>=$2 AND a.requested_at<$3 ORDER BY a.requested_at,a.id LIMIT 100",[org,start,end])).rows;
+  const rows=(await db.query("SELECT a.id,a.service_code,a.requested_at,a.status,COALESCE(m.username,g.guest_name) AS username,r.provider_id,r.room_id,r.starts_at,r.ends_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id LEFT JOIN oa_private.fixture_member_accounts m ON m.id=f.member_id LEFT JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id LEFT JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND a.requested_at>=$2 AND a.requested_at<$3 ORDER BY a.requested_at,a.id LIMIT 100",[org,start,end])).rows;
   return {...options(),date,records:rows.map(r=>({...projection({...r,resource:resources.find(p=>p.provider_id===r.provider_id&&p.room_id===r.room_id)?.code??null}),username:r.username})),limit:100,complete:rows.length<100};
  }
  async function change(actor,{appointment_id,from_status,to_status,resource=null},asMember=false){

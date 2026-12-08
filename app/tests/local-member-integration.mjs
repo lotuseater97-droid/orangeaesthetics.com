@@ -390,7 +390,7 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.equal((await change(manager,retryId,'requested','under_review','pair_a')).status,200);
   for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_appointment_events')),{code:'42501'});
  });
- await t.test('actual public callback contract accepts only invented guest contact, shares manager queue and creates no account or booking',async()=>{
+ await t.test('public callbacks create no account or booking until verified staff confirm an agreed appointment',async()=>{
   const path='/api/appointment-request',queue='/api/staff/service-requests',payload={name:'Demo Customer Public',email:'demo-public@example.invalid',phone:'202-555-0104',service:'Skin rejuvenation',website:''};
   const count=async table=>(await db.query('SELECT count(*)::int AS n FROM '+table)).rows[0].n;
   const tables=['oa_private.fixture_member_accounts','public.oa_appointments','public.oa_resource_reservations','oa_private.fixture_guest_retail_drafts'];
@@ -415,11 +415,35 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.ok(!(await request('/api/member/service-requests',{token:tokenA})).json.requests.records.some(r=>r.id===row.id));
   const change=(from_status,to_status)=>request(queue+'/change',{token:manager,body:{id:row.id,from_status,to_status}});
   assert.equal((await change('new','contacted')).status,200);
-  assert.equal((await request(queue+'/slots?'+new URLSearchParams({id:row.id,date:businessLocalTime(now+86400000).slice(0,10)}),{token:manager})).status,409);
-  assert.equal((await change('contacted','closed')).status,200);
+  let date;
+  for(let d=3;d<12;d++){const candidate=businessLocalTime(now+d*86400000).slice(0,10);if(new Date(candidate+'T00:00:00Z').getUTCDay()===4){date=candidate;break;}}
+  assert.ok(date);
+  const slotPath=queue+'/slots?'+new URLSearchParams({id:row.id,date});
+  for(const token of [tokenA,ma,noMfa,other])assert.equal((await request(slotPath,{token})).status,403);
+  const options=await request(slotPath,{token:manager});assert.equal(options.status,200);
+  const slot=options.json.options.slots[0];assert.ok(slot);
+  const body={id:row.id,starts_at:slot.start_at,resource:slot.resource,agreed:true};
+  const book=(token,payload=body)=>request(queue+'/book',{token,body:payload});
+  for(const token of [tokenA,ma,noMfa,other])assert.equal((await book(token)).status,403);
+  assert.equal((await book(manager,{...body,agreed:false})).status,400);
+  assert.deepEqual(await Promise.all(tables.map(count)),before);
+  const outcomes=await Promise.all([book(manager),book(manager)]);
+  assert.deepEqual(outcomes.map(x=>x.status),[200,200]);
+  const appointment=outcomes[0].json.appointment;
+  assert.equal(outcomes[1].json.appointment.id,appointment.id);
+  assert.equal(appointment.status,'confirmed');
+  const queued=(await request(queue,{token:manager})).json.requests.records.find(x=>x.id===row.id);
+  assert.equal(queued.appointment_id,appointment.id);assert.equal(queued.status,'closed');
+  const scheduled=(await request('/api/staff/schedule?'+new URLSearchParams({date}),{token:manager})).json.schedule.records.find(x=>x.id===appointment.id);
+  assert.equal(scheduled.username,payload.name);
+  assert.equal((await request('/api/member/appointment-cancel',{token:tokenA,body:{appointment_id:appointment.id,from_status:'confirmed'}})).status,404);
+  const cancelled=await request('/api/staff/schedule/change',{token:manager,body:{appointment_id:appointment.id,from_status:'confirmed',to_status:'cancelled',resource:null}});
+  assert.equal(cancelled.status,200);assert.equal((await book(manager)).json.appointment.status,'cancelled');
   const audit=(await db.query('SELECT actor_type,to_status FROM oa_private.fixture_service_request_events WHERE service_request_id=$1 ORDER BY occurred_at,id',[row.id])).rows;
   assert.equal(audit.length,3);assert.equal(audit.filter(x=>x.actor_type==='guest'&&x.to_status==='new').length,1);
-  assert.deepEqual(await Promise.all(tables.map(count)),before);
+  assert.deepEqual(await Promise.all(tables.map(count)),[before[0],before[1]+1,before[2]+1,before[3]]);
+  const link=(await db.query('SELECT member_id,guest_service_request_id FROM oa_private.fixture_appointment_requests WHERE appointment_id=$1',[appointment.id])).rows[0];
+  assert.equal(link.member_id,null);assert.equal(link.guest_service_request_id,row.id);
  });
  await t.test('persist across local HTTP restart, revoke on logout, expire, preserve workforce isolation',async()=>{
   await restart();

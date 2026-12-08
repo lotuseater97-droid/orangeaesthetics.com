@@ -3,10 +3,14 @@
 CREATE TABLE IF NOT EXISTS oa_private.fixture_appointment_requests (
  organization_id uuid NOT NULL,
  appointment_id uuid NOT NULL,
- member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
+ member_id uuid REFERENCES oa_private.fixture_member_accounts(id),
+ guest_service_request_id uuid,
+ is_guest boolean GENERATED ALWAYS AS (member_id IS NULL) STORED,
+ CHECK ((member_id IS NOT NULL AND guest_service_request_id IS NULL) OR (member_id IS NULL AND guest_service_request_id IS NOT NULL)),
  request_id uuid NOT NULL,
  PRIMARY KEY(organization_id,appointment_id),
  UNIQUE(member_id,request_id),
+ UNIQUE(organization_id,guest_service_request_id),
  UNIQUE(organization_id,appointment_id,member_id),
  FOREIGN KEY(organization_id,appointment_id) REFERENCES public.oa_appointments(organization_id,id)
 );
@@ -33,6 +37,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_service_requests (
  member_id uuid REFERENCES oa_private.fixture_member_accounts(id),
  guest_name text,
  guest_email text,
+ is_guest boolean GENERATED ALWAYS AS (member_id IS NULL) STORED,
  CHECK ((member_id IS NOT NULL AND guest_name IS NULL AND guest_email IS NULL) OR
         (member_id IS NULL AND guest_name IS NOT NULL AND guest_email IS NOT NULL
          AND guest_name ~ '^Demo Customer [A-Za-z0-9-]{1,32}$'
@@ -43,6 +48,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_service_requests (
  status text NOT NULL DEFAULT 'new' CHECK(status IN ('new','contacted','closed')),
  created_at timestamptz NOT NULL,
  UNIQUE(organization_id,id),
+ UNIQUE(organization_id,id,is_guest),
  UNIQUE(organization_id,member_id,request_id),
  UNIQUE(organization_id,id,member_id)
 );
@@ -65,7 +71,11 @@ ALTER TABLE oa_private.fixture_service_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_service_request_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_service_requests,oa_private.fixture_service_request_events FROM PUBLIC,anon,authenticated;
 
--- One contacted callback can produce at most one staff-arranged appointment.
+-- Guest bookings must link to an actual guest request in the same organization.
+ALTER TABLE oa_private.fixture_appointment_requests ADD CONSTRAINT fixture_guest_appointment_source
+ FOREIGN KEY(organization_id,guest_service_request_id,is_guest) REFERENCES oa_private.fixture_service_requests(organization_id,id,is_guest);
+
+-- One contacted member callback can produce at most one staff-arranged appointment.
 -- Composite ownership prevents cross-member/organization linkage.
 CREATE TABLE IF NOT EXISTS oa_private.fixture_callback_appointments (
  organization_id uuid NOT NULL,

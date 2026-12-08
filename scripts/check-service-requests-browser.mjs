@@ -56,7 +56,7 @@ try{
    await row.getByRole('button',{name:'Mark contacted',exact:true}).click();await wait(staff,'Demo callback queue updated.');
    assert.match(await row.innerText(),/contacted/);
    await staff.screenshot({path:join(output,'staff-callback-queue-'+width+'.png'),fullPage:true});
-   const prior=width===1280?0:1;
+   const prior=width===1280?0:2;
    assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,prior);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,prior);
    await row.getByRole('button',{name:'Arrange appointment',exact:true}).click();
@@ -104,13 +104,21 @@ try{
    assert.match(await guest.innerText(),/Skin rejuvenation/);assert.ok((await guest.innerText()).includes('demo-public-'+width+'@example.invalid'));
    await guest.getByRole('button',{name:'Mark contacted',exact:true}).click();await wait(staff,'Demo callback queue updated.');
    assert.match(await guest.innerText(),/contacted/);
-   assert.equal(await guest.getByRole('button',{name:'Arrange appointment',exact:true}).count(),0);
-   await guest.getByRole('button',{name:'Close request',exact:true}).click();await wait(staff,'Demo callback queue updated.');
-   assert.match(await guest.innerText(),/closed/);
-   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,prior+1);
-   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,prior+1);
+   await guest.getByRole('button',{name:'Arrange appointment',exact:true}).click();
+   await staff.locator('#callback-booking-date').fill(date);
+   await staff.getByRole('button',{name:'Find staff appointment times',exact:true}).click();await wait(staff,'Staff appointment times loaded.');
+   await staff.locator('#callback-booking-agreed').check();
+   await staff.getByRole('button',{name:'Confirm staff appointment',exact:true}).click();await wait(staff,'Demo appointment confirmed by staff.');
+   assert.match(await guest.innerText(),/Appointment confirmed/);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,prior+2);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,prior+2);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,width===1280?1:2);
+   await staff.screenshot({path:join(output,'staff-guest-booking-'+width+'.png'),fullPage:true});
+   await go(staff,'Scheduling');await staff.locator('#schedule-date').fill(date);
+   await staff.getByRole('button',{name:'View date'}).click();await wait(staff,'Synthetic records loaded.');
+   assert.match(await staff.locator('tbody tr').filter({hasText:'Demo Customer Public-'+width}).innerText(),/confirmed/);
    for(const page of [member,staff])assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
-   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true,actualPublicForm:true,sharedQueue:true,noGuestAccount:true});
+   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true,actualPublicForm:true,sharedQueue:true,noGuestAccount:true,guestStaffBooking:true});
   }finally{for(const c of contexts)await c.close();}
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
