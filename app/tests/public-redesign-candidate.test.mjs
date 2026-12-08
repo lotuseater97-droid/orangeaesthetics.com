@@ -153,3 +153,17 @@ test('PRP uses an optimized local illustrative still life and retains clinical e
  assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|oa-wrinkle-relaxer-consultation\.webp|oa-filler-consultation\.webp|oa-microneedling-consultation\.webp|oa-laser-hair-reduction\.webp|images\.unsplash\.com/);
  for(const value of ['Hair regrowth is not guaranteed','not an FDA-authorized combined use','blood draw','This is not a universal schedule','bleeding and infection','Pricing and procedure availability are confirmed during consultation'])assert.ok(body.includes(value),value);
 });
+
+test('skin tightening has a distinct optimized local illustrative photo and preserves non-needling RF education and safety',()=>{
+ const body=main(read('skin-tightening.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-skin-tightening-consultation.webp',import.meta.url));
+ assert.equal(image.length,69318);
+ assert.equal(createHash('sha256').update(image).digest('hex'),'9a7b49463497ccf8bd19647fae9d0429aa483c42d49bdff9cafdfc14d91cac32');
+ assert.equal(image.toString('ascii',0,4),'RIFF');
+ assert.equal(image.toString('ascii',8,12),'WEBP');
+ assert.match(body,/<img src="\/assets\/public\/oa-skin-tightening-consultation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.equal((body.match(/<img\b/g)||[]).length,1);
+ assert.doesNotMatch(body,/images\.unsplash\.com/);
+ for(const value of ['What is non-needling RF?','no fixed schedule or result is promised','burns, blisters, pigment changes','implanted devices','No skin-lightening outcome is guaranteed','Pricing is consultation-based'])assert.ok(body.includes(value),value);
+});
