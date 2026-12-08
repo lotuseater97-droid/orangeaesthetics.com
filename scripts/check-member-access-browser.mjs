@@ -59,6 +59,15 @@ try{
   const draft=await fetch(runtime.origin+'/api/member/cart',{headers:{authorization:'Bearer '+token}});
   const saved=(await draft.json()).cart;assert.equal(saved.one_time_cents,63000);assert.equal(saved.recurring_monthly_cents,19900);assert.equal(saved.order,'draft_only');
   assert.ok(await page.getByRole('button',{name:'Secure payment not available'}).isDisabled());
+  await page.getByRole('button',{name:'Review checkout',exact:true}).click();await wait('Synthetic records loaded.');
+  assert.match(await page.locator('#content').innerText(),/One-time items/);
+  assert.match(await page.locator('#content').innerText(),/Monthly membership/);
+  assert.match(await page.locator('#content').innerText(),/\$630\.00/);
+  assert.match(await page.locator('#content').innerText(),/\$199\.00/);
+  assert.match(await page.locator('#content').innerText(),/pending clinical screening/);
+  assert.ok(await page.getByRole('button',{name:'Secure payment not available'}).isDisabled());
+  await page.screenshot({path:join(output,'member-checkout-review-'+width+'.png'),fullPage:true});
+  await page.getByRole('button',{name:'Back to my cart',exact:true}).click();await wait('Synthetic records loaded.');
   await page.screenshot({path:join(output,'member-cart-'+width+'.png'),fullPage:true});
   const go=async name=>{await page.locator('#workspace-nav').getByRole('button',{name,exact:true}).click();await wait('Synthetic records loaded.');assert.ok(await fit());};
   await go('My account');
@@ -100,7 +109,23 @@ try{
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('oa-retail-reference-cart-v1')),null);
   await go('My account');assert.match(await page.locator('#content').innerText(),new RegExp(username));
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
-  results.push({width,signup:true,invalidLoginDenied:true,login:true,scope:true,persistedAccount:true,memberDashboard:true,unifiedCart:true,guestHandoff:true,logoutRevoked:true,noStorage:true});
+  // Public plan choice is only an intent; it cannot replace the saved plan until confirmation.
+  await page.goto(runtime.origin+'/memberships.html');
+  await page.getByRole('link',{name:'Review Elite membership in cart',exact:true}).click();
+  await page.waitForURL('**/portal#plan-elite');
+  await page.getByRole('button',{name:'Member login',exact:true}).click();
+  await page.locator('#member-login-username').fill(username);await page.locator('#member-login-password').fill(password);
+  const planResponse=page.waitForResponse(r=>r.url().endsWith('/api/demo-member/login')&&r.status()===200);
+  await page.getByRole('button',{name:'Sign in as member',exact:true}).click();
+  const thirdToken=(await (await planResponse).json()).token;await wait('Synthetic records loaded.');
+  assert.match(await page.locator('.cart-plan-review').innerText(),/Elite/);
+  const getCart=async()=>{const r=await fetch(runtime.origin+'/api/member/cart',{headers:{authorization:'Bearer '+thirdToken}});return (await r.json()).cart;};
+  assert.equal((await getCart()).recurring_monthly_cents,19900);
+  await page.getByRole('button',{name:'Add Elite to cart',exact:true}).click();await wait('Account cart saved.');
+  const newCart=await getCart();assert.equal(newCart.recurring_monthly_cents,39900);assert.equal(newCart.one_time_cents,81800);
+  assert.equal(newCart.lines.filter(i=>i.kind==='membership').length,1);
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
+  results.push({width,signup:true,invalidLoginDenied:true,login:true,scope:true,persistedAccount:true,memberDashboard:true,unifiedCart:true,guestHandoff:true,checkoutReview:true,publicPlanIntent:true,logoutRevoked:true,noStorage:true});
   await context.close();
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);

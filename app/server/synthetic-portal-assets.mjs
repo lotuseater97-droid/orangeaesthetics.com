@@ -14,6 +14,10 @@ export async function createPortalAssetHandler({memberPreview=false}={}){
    let html=await readFile(new URL('../..'+path,import.meta.url),'utf8');
    html=html.replace(/<link rel="canonical"[^>]*>/g,'').replace(/href="\/styles\.css\?[^"]+"/g,'href="/styles.css"');
    html=html.replace(/data-demo-signup href="\/contact\.html">Ask about free account access/g,'data-demo-signup href="/portal#checkout">Create free demo account').replace(/data-demo-login href="\/contact\.html">Contact us about your membership/g,'data-demo-login href="/portal#checkout-login">Sign in to demo account');
+   // Only known public plan links become local checkout intents. Public files retain inquiry fallback.
+   if(path==='/memberships.html'){
+    html=html.replace(/href="\/appointment-request\.html\?membership=(wellness|performance|elite)" data-member-plan="\1" aria-label="Request (Wellness|Performance|Elite) membership enrollment"/g,(_,code,name)=>'href="/portal#plan-'+code+'" data-member-plan="'+code+'" aria-label="Review '+name+' membership in cart"');
+   }
    html=html.replace(/<body[^>]*>/,m=>m+'<div style="padding:10px;background:#fff0d6;text-align:center">LOCAL DEMO ONLY — fake records, no actual orders or payments.</div>');
    assets.set(path,{type:'text/html; charset=utf-8',body:html,preview:true});
   }

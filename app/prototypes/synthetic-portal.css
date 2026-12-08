@@ -8,3 +8,5 @@ form{display:grid;gap:10px;max-width:600px}label{font-weight:600;font-size:13px}
 .member-separator{border-top:1px solid var(--line);margin:24px 0}.member-tabs{display:flex;gap:8px;margin:14px 0;flex-wrap:wrap}.member-tabs button{flex:1;min-width:120px}#member-access form{margin-top:12px}#member-access form .fine{margin:4px 0}
 
 #member-access.member-only .member-separator{display:none}#member-access.member-only>h2{display:none}
+
+.cart-plan-review{padding:16px;border:1px solid #b7cac2;background:#eef3ef;border-radius:6px;margin:12px 0}.cart-plan-review h3{margin:0 0 6px}.cart-plan-review button,.cart-review-actions button{margin:4px 8px 4px 0}.cart-review-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}

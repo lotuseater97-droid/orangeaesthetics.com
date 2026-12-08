@@ -6,7 +6,9 @@ const roles={owner:['overview','appointments','tasks','inventory','invoices','ex
 const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart'];
-let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash);
+let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
+let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
+let cartMode='edit';
 const activeViews=()=>role==='member'&&registeredMember?memberViews:roles[role]??[];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -23,6 +25,7 @@ async function api(path,{method='GET',body,key,credential=token}={}){
 }
 function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
+ if(registeredMember){planIntent=null;cartMode='edit';}
  epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 const errorText=e=>e.status===401?'Session expired or invalid. Sign in again.':e.status===403?'This action is not permitted.':e.status===409?'Record changed or request conflicts. Refresh and review.':e.status===400?'Invalid input. Review the fields.':e.status===404?'Record is unavailable.':e.status===429?'Too many demo attempts. Try again shortly.':'The local service could not confirm the request.';
@@ -52,7 +55,7 @@ function renderMemberDashboard(name,d){
   const p=panel('Membership options');
   p.append(el('p','Enrollment: '+human(d.enrollment)),el('p','Plan interest: '+human(d.plan_interest)));
   const grid=el('div','','metrics');
-  for(const plan of d.plans){const box=el('div','','metric');box.append(el('span',plan.name+(plan.code===d.plan_interest?' · Your preference':'')),el('strong',money(plan.price_cents)+'/mo'),el('p',plan.credits+' included IV entitlement'+(plan.credits===1?'':'s')+' per month'),el('p',plan.discount_percent+'% eligible Orange Aesthetics discount'));grid.append(box);}
+  for(const plan of d.plans){const box=el('div','','metric');box.append(el('span',plan.name+(plan.code===d.plan_interest?' · Your preference':'')),el('strong',money(plan.price_cents)+'/mo'),el('p',plan.credits+' included IV entitlement'+(plan.credits===1?'':'s')+' per month'),el('p',plan.discount_percent+'% eligible Orange Aesthetics discount'),action('Review '+plan.name+' in cart',()=>{planIntent=plan.code;cartMode='edit';show('cart');}));grid.append(box);}
   p.append(grid,el('p','Wellness includes Mini PlenishIV; Performance and Elite include qualifying drips. NAD+ is separate. Terms and eligibility are subject to review. No online activation.','fine'));
   const h=panel('Simulated subscription history');table(h,['Plan','Status','Period start','Period end','Sample payment'],d.sample_subscriptions.map(x=>[human(x.plan),chip(x.state),textDate(x.period_start),textDate(x.period_end),x.payment_verified?'Verified fixture':'Not verified']));
  }else if(name==='benefits'){
@@ -71,7 +74,26 @@ function renderMemberDashboard(name,d){
  }
  content.append(el('p','History displays up to '+d.history_limit+' records per appointment, invoice and receipt list.','fine'));
 }
+function cartTotals(parent,cart){
+ const grid=el('div','','metrics');
+ metric(grid,'One-time reference subtotal',money(cart.one_time_cents));
+ metric(grid,'Recurring monthly estimate',money(cart.recurring_monthly_cents));
+ parent.append(grid,el('p','Tax, shipping, stock and eligible discounts are not yet verified. No amount is due today.','fine'));
+}
+function renderCheckoutReview(cart){
+ const p=panel('Review checkout');
+ p.append(el('p','This is a draft review, not an order or payment. No monthly membership is required.','fine'));
+ table(p,['One-time items','Quantity','Reference total'],cart.lines.filter(i=>i.kind!=='membership').map(i=>[i.name+(i.size?' · '+i.size:''),i.quantity,money(i.total_cents)]));
+ table(p,['Monthly membership','Quantity','Monthly estimate'],cart.lines.filter(i=>i.kind==='membership').map(i=>[i.name,i.quantity,money(i.total_cents)]));
+ cartTotals(p,cart);
+ if(cart.lines.some(i=>i.kind==='iv'))p.append(el('p','IV treatment is pending clinical screening and authorization. A cart selection is not a medical order.'));
+ if(cart.lines.some(i=>i.kind==='membership'))p.append(el('p','A paid membership requires approved terms and separate recurring billing authorization. No subscription has started.'));
+ const back=action('Back to my cart',()=>{cartMode='edit';show('cart');});
+ const disabled=el('button','Secure payment not available');disabled.disabled=true;
+ const controls=el('div','','cart-review-actions');controls.append(back,disabled);p.append(controls);
+}
 function renderCart(cart){
+ if(cartMode==='review'){renderCheckoutReview(cart);return;}
  const p=panel('Your account cart');
  p.append(el('p','Free account. No monthly plan required. Reference estimates only; no payment, booking or treatment authorization.','fine'));
  const guest=pendingRetail();
@@ -86,8 +108,12 @@ function renderCart(cart){
    if(item.kind!=='retail')for(const other of cart.catalog)if(other.kind===item.kind&&other.sku!==sku)selected.delete(other.sku);
    selected.set(sku,Math.min(n,item.max));
   }
-  saveCart(cart,[...selected]);
+  planIntent=null;saveCart(cart,[...selected]);
  };
+ if(planIntent){
+  const candidate=cart.catalog.find(i=>i.sku==='membership_'+planIntent);
+  if(candidate){const offer=el('div','','cart-plan-review');offer.append(el('h3','Review selected plan'),el('p',candidate.name+' · '+money(candidate.cents)+'/month. Your existing cart will remain unchanged unless you confirm this selection.'),action('Add '+candidate.name+' to cart',()=>change(candidate.sku,1)),action('Continue without this plan',()=>{planIntent=null;show('cart');}));p.append(offer);}
+ }
  table(p,['Item','Quantity','Reference total','Edit'],cart.lines.map(i=>{
   const controls=el('div');
   if(i.kind==='retail'){
@@ -98,8 +124,8 @@ function renderCart(cart){
   const remove=action('Remove',()=>change(i.sku,-i.quantity));remove.setAttribute('aria-label','Remove '+i.name+(i.size?' '+i.size:''));controls.append(remove);
   return [i.name+(i.size?' · '+i.size:'')+(i.kind==='membership'?' / month':''),i.quantity,money(i.total_cents),controls];
  }));
- const grid=el('div','','metrics');metric(grid,'One-time reference subtotal',money(cart.one_time_cents));metric(grid,'Recurring monthly estimate',money(cart.recurring_monthly_cents));p.append(grid);
- p.append(el('p','Tax, shipping and eligible discounts are not yet verified. Payment is disabled.','fine'));
+ cartTotals(p,cart);
+ const review=action('Review checkout',()=>{cartMode='review';show('cart');});review.disabled=!cart.lines.length;p.append(review);
  for(const [kind,title] of [['retail','Skincare'],['iv','Individual IV selections'],['membership','Optional paid membership']]){
   const list=panel(title);
   if(kind==='iv')list.append(el('p','Select one intended IV visit at a time in this demo. No treatment or combination is authorized. Variable-price and add-on treatments require separate clinician review.','fine'));
@@ -111,7 +137,7 @@ function renderCart(cart){
    return [i.name+(i.size?' · '+i.size:''),money(i.cents)+(kind==='membership'?' / month':''),b];
   }));
  }
- const b=el('button','Secure payment not available');b.disabled=true;b.dataset.permanentDisabled='true';p.append(b);
+ const b=el('button','Secure payment not available');b.disabled=true;p.append(b);
 }
 async function saveCart(cart,items){
  if(busy)return;const stamp=++epoch;lock(true);setStatus('Saving account cart…');let message='';
@@ -169,7 +195,7 @@ async function openWorkspace(candidate,stamp,member=false){
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
- for(const name of activeViews()){const b=action(labels[name],()=>show(name));b.dataset.view=name;nav.append(b);}
+ for(const name of activeViews()){const b=action(labels[name],()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
  busy=false;
  if(registeredMember&&checkoutIntent){
   checkoutIntent=false;history.replaceState(null,'','/portal');
@@ -233,7 +259,7 @@ $('refresh').addEventListener('click',()=>show(view));retry.addEventListener('cl
 api('/api/health',{credential:''}).then(data=>{
  const members=data.memberRegistration===true,fixtures=data.fixtureTokenAccess===true;
  $('member-access').hidden=!members;
- if(members&&location.hash==='#checkout')memberTab(true);
+ if(members&&(location.hash==='#checkout'||planIntent))memberTab(true);
  if(members&&!fixtures){
   $('login-form').hidden=true;$('fixture-description').hidden=true;
   $('login-heading').textContent='Welcome to member access.';

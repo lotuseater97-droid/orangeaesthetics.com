@@ -359,3 +359,9 @@ test('unified member draft catalog matches public reference prices, with medical
  assert.deepEqual(referenceCartCatalog.filter(x=>x.kind==='membership').map(x=>[x.sku,x.cents]),[['membership_wellness',9900],['membership_performance',19900],['membership_elite',39900]]);
  assert.doesNotMatch(read('shop.js'),/iv_basic_hydration|membership_performance/);
 });
+
+test('public membership choices remain inquiry links, with only allowlisted local plan intent hooks',()=>{
+ const html=main(read('memberships.html'));
+ for(const plan of ['wellness','performance','elite'])assert.ok(html.includes('href="/appointment-request.html?membership='+plan+'" data-member-plan="'+plan+'"'));
+ assert.doesNotMatch(html,/\/portal#plan-/);
+});
