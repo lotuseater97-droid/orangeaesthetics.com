@@ -2,6 +2,12 @@
 
 Owner-authorized parallel development after discussion 2026-12-08; requirements in [issue #8](https://github.com/lotuseater97-droid/orangeaesthetics.com/issues/8). Existing application completion and production activation remain independent. Branch feature/receptionist, forked from main 6e9bdd31aae2d460e70e7d786dd464aba0e8b9f8. All additions under app/receptionist except its branch-scoped test workflow. No changes to shared backend, main, orange-completion, deployment settings, registry, database or existing work orders.
 
+## Branch-local development documents
+
+- [MASTER-PLAN.md](MASTER-PLAN.md) — full audited requirements and current authorization.
+- [WORK-ORDER.md](WORK-ORDER.md) — prioritized implementation and acceptance.
+- [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md) — verified checkpoints and limitations.
+
 ## Run locally (Node 22.13+)
 From repository root:
 ```sh
