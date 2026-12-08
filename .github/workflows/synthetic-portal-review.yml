@@ -46,7 +46,7 @@ jobs:
           OA_DISPOSABLE_POSTGRES: '1'
         run: |
           OA_PLAYWRIGHT_MODULE="$GITHUB_WORKSPACE/app/node_modules/playwright/index.mjs" OA_PORTAL_OUTPUT="$RUNNER_TEMP/oa-portal-review" node scripts/check-guest-retail-browser.mjs
-      - name: Test disposable member check-in and staff manual code entry
+      - name: Test disposable QR check-in, local camera decoding and manual fallback
         env:
           OA_DISPOSABLE_POSTGRES: '1'
         run: |

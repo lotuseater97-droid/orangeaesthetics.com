@@ -164,6 +164,8 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.equal((await history(noMfa)).status,403);
   const first=(await issue()).json.credential,second=(await issue()).json.credential;
   assert.match(first.token,/^oa1_[A-Za-z0-9_-]{43}$/);assert.notEqual(first.token,second.token);
+  for(const code of [first,second]){assert.equal(code.qr_matrix.length,33);assert.ok(code.qr_matrix.every(row=>/^[01]{33}$/.test(row)));}
+  assert.notDeepEqual(first.qr_matrix,second.qr_matrix);
   assert.equal(Date.parse(second.expires_at)-Date.parse(second.issued_at),60000);
   assert.equal((await scan(ma,first.token)).status,404);
   assert.equal((await scan(tokenB,second.token)).status,403);
@@ -225,6 +227,8 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
  assert.equal((await fetch(runtime.origin+'/api/member/dashboard')).status,404);
  assert.equal((await fetch(runtime.origin+'/api/member/cart')).status,404);
  assert.equal((await fetch(runtime.origin+'/api/staff/check-in/history')).status,404);
+ assert.equal((await fetch(runtime.origin+'/checkin-decoder.mjs')).status,404);
+ assert.match((await fetch(runtime.origin+'/portal')).headers.get('permissions-policy'),/camera=\(\)/);
  assert.equal((await fetch(runtime.origin+'/api/member/check-in/issue',{method:'POST',headers:{origin:runtime.origin,'content-type':'application/json'},body:'{}'})).status,404);
  assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/check-in/issue',{method:'POST'}),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,405);
  assert.equal((await fetch(runtime.origin+'/shop.html')).status,404);

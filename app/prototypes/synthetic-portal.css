@@ -14,3 +14,5 @@ form{display:grid;gap:10px;max-width:600px}label{font-weight:600;font-size:13px}
 .guest-optin{display:flex;align-items:flex-start;gap:10px;line-height:1.5}.guest-optin input{width:20px;height:20px;flex:0 0 20px;margin:0}
 
 .checkin-code{margin:16px 0;overflow-wrap:anywhere}.checkin-code code{display:block;padding:14px;background:#eef3ef;border:1px solid #b7cac2;border-radius:6px;word-break:break-all}
+
+.checkin-code canvas{display:block;width:min(100%,287px);height:auto;image-rendering:pixelated;background:#fff;margin:12px auto;border:1px solid #d5ded8}.checkin-camera{margin:16px 0}.checkin-camera button{margin:0 8px 8px 0}.checkin-camera video{display:block;width:min(100%,480px);max-height:360px;object-fit:contain;background:#172526;border-radius:6px}.checkin-camera video[hidden]{display:none}

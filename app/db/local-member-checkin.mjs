@@ -2,6 +2,7 @@
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {issueOpaqueToken,isWellFormedToken,hashToken,credentialValid} from '../lib/qr-token.mjs';
 import {canResolveQr} from '../lib/checkin-policy.mjs';
+import {encodeCheckinQr} from '../lib/local-checkin-qr.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
@@ -49,9 +50,9 @@ export function createLocalMemberCheckin({db,now=()=>Date.now()}={}){
    const count=(await q('SELECT count(*)::int AS n FROM oa_private.fixture_checkin_credentials WHERE organization_id=$1 AND member_id=$2 AND issued_at>$3',[org,member,new Date(at-60000).toISOString()])).rows[0].n;
    if(count>=10)fail('RATE_LIMIT','Too many new check-in codes');
    await q('UPDATE oa_private.fixture_checkin_credentials SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2 AND revoked_at IS NULL AND consumed_at IS NULL',[org,member,issuedAt]);
-   const token=issueOpaqueToken();
+   const token=issueOpaqueToken(),qr_matrix=encodeCheckinQr(token);
    await q('INSERT INTO oa_private.fixture_checkin_credentials(organization_id,member_id,token_hash,session_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[org,member,hashToken(token),actor.sessionHash,issuedAt,expiresAt]);
-   return {token,issued_at:issuedAt,expires_at:expiresAt,identity_verified:false,clinical_clearance:'not_granted'};
+   return {token,qr_matrix,issued_at:issuedAt,expires_at:expiresAt,identity_verified:false,clinical_clearance:'not_granted'};
   });
  }
  async function scan(actor,{token}){

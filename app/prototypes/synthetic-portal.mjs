@@ -1,5 +1,6 @@
 // Loopback-only preview; server authorizes every API request. No credential persistence.
 import {pendingRetail,clearImportedRetail} from '/cart-handoff.mjs';
+import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
@@ -9,7 +10,10 @@ const memberViews=['account','membership','benefits','memberVisits','receipts','
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
 let cartMode='edit';
-let guestRetailEnabled=false,staffCheckinEnabled=false;
+let guestRetailEnabled=false,staffCheckinEnabled=false,checkinScanner=null;
+function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
+window.addEventListener('pagehide',()=>stopCheckinCamera());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)checkinScanner?.stop('Camera stopped. Start again when ready.');});
 const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers']:[]),...(staffCheckinEnabled?['staffCheckin']:[])];};
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -26,6 +30,7 @@ async function api(path,{method='GET',body,key,credential=token}={}){
 }
 function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
+ stopCheckinCamera();
  if(registeredMember){planIntent=null;cartMode='edit';}
  guestRetailEnabled=false;staffCheckinEnabled=false;epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
@@ -182,24 +187,34 @@ function renderMemberCheckin(){
    if(stamp!==epoch)return;
    if(!/^oa1_[A-Za-z0-9_-]{43}$/.test(credential.token))throw Error('Invalid code');
    const code=el('code',credential.token);code.id='member-checkin-code';
-   output.append(code,el('p','Expires: '+textDate(credential.expires_at),'fine'));
+   const qr=el('canvas');qr.id='member-checkin-qr';qr.setAttribute('role','img');qr.setAttribute('aria-label','One-time member check-in QR code');
+   drawCheckinQr(qr,credential.qr_matrix);
+   output.append(qr,el('p','Manual-entry fallback','fine'),code,el('p','Expires: '+textDate(credential.expires_at),'fine'));
    setStatus('Demo check-in code ready.');
    setTimeout(()=>{if(output.isConnected&&code.isConnected){output.replaceChildren(el('p','Code expired. Generate a new one.'));}},Math.max(0,Math.min(60000,Date.parse(credential.expires_at)-Date.now())));
   }catch(e){if(stamp===epoch){if(e.status===401)signout(errorText(e));else setStatus(errorText(e));}}
   finally{if(stamp===epoch)lock(false);}
  });
- p.append(generate,output,el('p','Local manual-code preview. QR rendering/camera scanning and actual patient identity verification are not enabled. A scan never approves treatment or consumes credits.','fine'));
+ p.append(generate,output,el('p','Local QR and manual-code preview. Do not save or share the code. Actual patient identity verification is not enabled. A scan never approves treatment or consumes credits.','fine'));
 }
 function renderStaffCheckin(data){
  const p=panel('Member check-in');
- p.append(el('p','Enter the member’s current one-time demo code. A successful match records arrival only. Staff must separately verify identity and eligibility before any clinical decision.','fine'));
+ p.append(el('p','Scan the member’s current one-time QR code or enter it manually, then confirm arrival. A successful match records arrival only. Staff must separately verify identity and eligibility before any clinical decision.','fine'));
  const form=el('form'),label=el('label','One-time check-in code'),input=el('input');
  label.htmlFor='staff-checkin-code';input.id='staff-checkin-code';input.required=true;input.maxLength=47;input.autocomplete='off';input.spellcheck=false;
  input.setAttribute('pattern','oa1_[A-Za-z0-9_\\x2d]{43}');
  const submit=el('button','Check in demo member');submit.type='submit';form.append(label,input,submit);p.append(form);
+ const camera=el('div','','checkin-camera'),video=el('video'),cameraStatus=el('p','Camera off.','fine');
+ video.id='staff-checkin-video';video.hidden=true;video.muted=true;video.playsInline=true;video.setAttribute('aria-label','Local QR camera preview');
+ cameraStatus.id='checkin-camera-status';cameraStatus.setAttribute('role','status');
+ const start=action('Start QR scanner',()=>{if(!busy){input.value='';checkinScanner?.start();}}),stop=action('Stop camera',()=>checkinScanner?.stop('Camera stopped. Enter the code manually or restart.'));
+ stop.disabled=true;
+ camera.append(start,stop,cameraStatus,video,el('p','Camera starts only on request. Frames are decoded on this device, never uploaded or recorded. Manual entry works without a camera.','fine'));
+ p.insertBefore(camera,form);
+ checkinScanner=createCheckinScanner({video,onState:active=>{start.disabled=active;stop.disabled=!active;},onStatus:message=>{cameraStatus.textContent=message;},onCode:code=>{if(!busy&&view==='staffCheckin'&&input.isConnected){input.value=code;submit.focus();}}});
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(busy||!form.reportValidity())return;
-  const code=input.value;input.value='';const stamp=++epoch;lock(true);
+  checkinScanner?.stop();const code=input.value;input.value='';const stamp=++epoch;lock(true);
   let message='';
   try{
    const {checkin}=await api('/api/staff/check-in/scan',{method:'POST',body:{token:code}});
@@ -214,7 +229,7 @@ function renderStaffCheckin(data){
 }
 async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
- const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=labels[name];for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
+ stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=labels[name];for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
   const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const opts=name==='expenses'?await api('/api/owner/expense-options'):null;if(stamp!==epoch)return;

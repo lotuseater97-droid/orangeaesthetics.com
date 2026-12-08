@@ -19,7 +19,7 @@ test('local portal fixed assets are cache-free, noindex, unframeable, and contai
  const {request,sessions}=await fixture(t);
  for(const [path,type] of [['/portal','text/html'],['/portal.css','text/css'],['/portal.mjs','text/javascript']]){
   const res=await request(path);assert.equal(res.status,200,path);assert.match(res.headers.get('content-type'),new RegExp(type));assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('x-frame-options'),'DENY');assert.equal(res.headers.get('x-robots-tag'),'noindex, nofollow');
-  assert.match(res.headers.get('content-security-policy'),/connect-src 'self'; form-action 'none'/);
+  assert.match(res.headers.get('content-security-policy'),/connect-src 'self'; form-action 'none'/);assert.match(res.headers.get('permissions-policy'),/camera=\(\)/);
   const body=await res.text();assert.ok(body.length>100);
   for(const session of Object.values(sessions))assert.ok(!body.includes(session.token));
   if(path==='/portal'){assert.match(body,/LOCAL DEVELOPMENT SANDBOX/);assert.doesNotMatch(body,/<input[^>]*name=/);}

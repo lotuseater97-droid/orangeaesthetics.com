@@ -4,12 +4,16 @@ const definitions=Object.freeze({
  '/portal':['../prototypes/synthetic-portal.html','text/html; charset=utf-8'],
  '/portal.css':['../prototypes/synthetic-portal.css','text/css; charset=utf-8'],
  '/portal.mjs':['../prototypes/synthetic-portal.mjs','text/javascript; charset=utf-8'],
- '/cart-handoff.mjs':['../prototypes/cart-handoff.mjs','text/javascript; charset=utf-8']
+ '/cart-handoff.mjs':['../prototypes/cart-handoff.mjs','text/javascript; charset=utf-8'],
+ '/checkin-camera.mjs':['../prototypes/checkin-camera.mjs','text/javascript; charset=utf-8']
 });
-const headers=Object.freeze({'cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','cross-origin-resource-policy':'same-origin','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
+const headers=Object.freeze({'cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','cross-origin-resource-policy':'same-origin','permissions-policy':'camera=(), microphone=(), geolocation=()','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
 export async function createPortalAssetHandler({memberPreview=false}={}){
  const assets=new Map(await Promise.all(Object.entries(definitions).map(async ([path,[file,type]])=>[path,{type,body:await readFile(new URL(file,import.meta.url))}])));
  if(memberPreview){
+  // A pinned npm dependency, read from one exact local file; no remote script/CDN or arbitrary path.
+  const decoder=await readFile(new URL('../node_modules/jsqr/dist/jsQR.js',import.meta.url),'utf8');
+  assets.set('/checkin-decoder.mjs',{type:'text/javascript; charset=utf-8',body:'const module={exports:{}};const exports=module.exports;\n'+decoder+'\nexport default module.exports;\n'});
   for(const [path,file,type] of [['/guest-checkout','../prototypes/guest-retail.html','text/html; charset=utf-8'],['/guest-retail.mjs','../prototypes/guest-retail.mjs','text/javascript; charset=utf-8']]){
    assets.set(path,{type,body:await readFile(new URL(file,import.meta.url))});
   }
@@ -39,6 +43,6 @@ export async function createPortalAssetHandler({memberPreview=false}={}){
   if(req.headers.host!==new URL(origin).host||(req.headers.origin!==undefined&&req.headers.origin!==origin)||(req.headers['sec-fetch-site']!==undefined&&!['same-origin','none'].includes(req.headers['sec-fetch-site'])))return reject(403);
   if(!['GET','HEAD'].includes(req.method))return reject(405,{allow:'GET, HEAD'});
   if((req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||req.headers['transfer-encoding']!==undefined)return reject(400);
-  return {status:200,headers:{...headers,...(asset.preview?{'content-security-policy':headers['content-security-policy'].replace("style-src 'self'","style-src 'self' 'unsafe-inline'")}:{}),'content-type':asset.type},body:req.method==='HEAD'?'':asset.body};
+  return {status:200,headers:{...headers,...(memberPreview&&req.url==='/portal'?{'permissions-policy':'camera=(self), microphone=(), geolocation=()'}:{}),...(asset.preview?{'content-security-policy':headers['content-security-policy'].replace("style-src 'self'","style-src 'self' 'unsafe-inline'")}:{}),'content-type':asset.type},body:req.method==='HEAD'?'':asset.body};
  };
 }
