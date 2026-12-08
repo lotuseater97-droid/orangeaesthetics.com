@@ -1,0 +1,77 @@
+// Loopback-only preview; server authorizes every API request. No persistent browser state.
+const $=id=>document.getElementById(id);
+const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
+const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account'};
+let token='',role='',view='',epoch=0,busy=false,pending=null;
+const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
+const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
+const human=value=>String(value??'—').replaceAll('_',' ');
+const setStatus=message=>{status.textContent=message;};
+const textDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}/.test(value)?value.replace('T',' ').replace('Z',' UTC'):'—';
+class ApiError extends Error{constructor(status){super('Request failed');this.status=status;}}
+async function api(path,{method='GET',body,key,credential=token}={}){
+ const headers={authorization:'Bearer '+credential};
+ if(method==='POST'){headers['content-type']='application/json';headers['idempotency-key']=key;}
+ const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+ if(!response.ok)throw new ApiError(response.status);
+ const data=await response.json();if(data?.synthetic!==true)throw Error('Unexpected response');return data;
+}
+function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select'))control.disabled=value||!!pending;retry.disabled=value;}
+function signout(message='Signed out.'){
+ epoch++;token='';role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;setStatus(message);
+}
+const errorText=e=>e.status===401?'Session expired or invalid. Sign in again.':e.status===403?'This action is not permitted.':e.status===409?'Record changed or request conflicts. Refresh and review.':e.status===400?'Invalid input. Review the fields.':e.status===404?'Record is unavailable.':'The local service could not confirm the request.';
+function panel(title){const p=el('section','','panel');p.append(el('h2',title));content.append(p);return p;}
+function table(parent,head,rows){if(!rows.length){parent.append(el('p','No records in this synthetic view.','empty'));return;}const wrap=el('div','','table-scroll'),t=el('table'),thead=el('thead'),tr=el('tr');for(const label of head){const th=el('th',label);th.scope='col';tr.append(th);}thead.append(tr);t.append(thead);const tbody=el('tbody');for(const row of rows){const r=el('tr');for(const item of row){const td=el('td');if(item instanceof Node)td.append(item);else td.textContent=String(item??'—');r.append(td);}tbody.append(r);}t.append(tbody);wrap.append(t);parent.append(wrap);}
+const chip=value=>el('span',human(value),'status-chip');
+function metric(grid,label,value){const card=el('div','','metric');card.append(el('span',label),el('strong',value));grid.append(card);}
+function overview(data){const d=data.overview,grid=el('div','','metrics');for(const [label,value] of [['Gross cash receipts',money(d.gross_cents)],['Paid operating expenses',money(d.expenses_cents)],['Net cash before other costs',money(d.net_cash_before_other_costs_cents)],['Outstanding receivables',money(d.receivables_cents)],['Pending appointment requests',d.pending_appointment_requests],['Open tasks',d.open_tasks],['Low-stock items',d.low_stock_count],['Draft expenses',d.draft_expenses],['Submitted expenses',d.submitted_expenses]])metric(grid,label,value);content.append(grid,el('p',d.accounting_basis,'fine'));const p=panel('Daily workspaces');p.append(el('p','Use the menu to review actual local API records. Draft approval is not payment or posting. Financial figures are not profit, taxes or payroll.'));
+}
+function action(label,callback){const b=el('button',label);b.type='button';b.addEventListener('click',callback);return b;}
+function expenseControls(record){const box=el('div');const transitions=record.status==='draft'?[['Submit for review','submitted']]:record.status==='submitted'?[['Approve draft','approved'],['Reject draft','rejected']]:[];for(const [label,to] of transitions)box.append(action(label,()=>beginWrite('/api/business/expenses/'+record.id+'/transition',{to})));return transitions.length?box:'—';}
+function field(form,label,id,control){const l=el('label',label);l.htmlFor=id;control.id=id;control.required=true;form.append(l,control);return control;}
+function option(value,label){const o=el('option',label);o.value=value;return o;}
+function expenseForm(options){const p=panel('Create synthetic expense draft'),form=el('form');form.id='expense-form';const vendor=field(form,'Synthetic vendor','expense-vendor',el('select'));for(const v of options.vendors)vendor.append(option(v.id,v.label));const category=field(form,'Category','expense-category',el('select'));for(const c of options.categories)category.append(option(c,human(c)));const amount=field(form,'Amount (USD)','expense-amount',el('input'));amount.type='text';amount.inputMode='decimal';amount.pattern='[0-9]{1,6}(\\.[0-9]{1,2})?';amount.placeholder='12.34';amount.maxLength=9;const date=field(form,'Expense date','expense-date',el('input'));date.type='date';date.value=new Date().toISOString().slice(0,10);const submit=el('button','Save draft');submit.type='submit';form.append(submit);p.append(form,el('p','No actual charge or payment is made. Drafts do not count as paid operating expenses.','fine'));form.addEventListener('submit',event=>{event.preventDefault();if(!form.reportValidity())return;const m=/^(\d{1,6})(?:\.(\d{1,2}))?$/.exec(amount.value);if(!m){setStatus('Enter a valid dollar amount.');return;}const cents=Number(m[1])*100+Number((m[2]??'').padEnd(2,'0'));if(cents<=0||cents>10000000){setStatus('Enter an amount from $0.01 to $100,000.00.');return;}beginWrite('/api/business/expenses',{vendor_id:vendor.value,category:category.value,amount_cents:cents,incurred_on:date.value});});}
+function collection(name,data){const p=panel(labels[name]),r=data.records;
+ if(name==='appointments')table(p,['Requested time','Service','Status'],r.map(x=>[textDate(x.requested_at),human(x.service_code),chip(x.status)]));
+ if(name==='tasks')table(p,['Task','Due','Status'],r.map(x=>[x.title,textDate(x.due_at),chip(x.status)]));
+ if(name==='inventory')table(p,['SKU','Item','On hand','Reorder at','Stock'],r.map(x=>[x.sku,x.description,x.on_hand,x.reorder_threshold,chip(x.on_hand<=x.reorder_threshold?'Low stock':'Available')]));
+ if(name==='invoices')table(p,['Invoice','Status','Total','Balance'],r.map(x=>[x.id.slice(-8),chip(x.status),money(x.total_cents),money(x.balance_cents)]));
+ if(name==='expenses')table(p,['Date','Category','Amount','Status','Review'],r.map(x=>[textDate(x.incurred_on),human(x.category),money(x.amount_cents),chip(x.status),expenseControls(x)]));
+ p.append(el('p','Showing up to 50 records; not a complete register.','fine'));
+}
+async function show(name,message=''){
+ if(!roles[role]?.includes(name)||busy||pending)return;
+ const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=labels[name];for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
+ try{
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const opts=name==='expenses'?await api('/api/owner/expense-options'):null;if(stamp!==epoch)return;
+  if(name==='overview')overview(data);
+  else if(name==='account'){const p=panel('Your synthetic account');p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));}
+  else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
+  else{collection(name,data);if(opts)expenseForm(opts.options);}
+  setStatus(message||'Synthetic records loaded.');
+ }catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}content.replaceChildren();setStatus(errorText(e));}
+ finally{if(stamp===epoch)lock(false);}
+}
+function beginWrite(path,body){if(role!=='owner'||busy||pending)return;pending={path,body,key:crypto.randomUUID()};submitWrite();}
+async function submitWrite(){
+ if(role!=='owner'||busy||!pending)return;
+ const stamp=++epoch,request=pending;retry.hidden=true;lock(true);setStatus('Saving synthetic action…');let message='';
+ try{await api(request.path,{method:'POST',body:request.body,key:request.key});if(stamp!==epoch)return;pending=null;message='Synthetic action saved.';}
+ catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}
+  if(e instanceof ApiError&&[400,403,404,409,413,415].includes(e.status)){pending=null;message=errorText(e);}
+  else{retry.hidden=false;setStatus('Result unconfirmed. Retry the same action with its original idempotency key, or sign out.');}
+ }finally{if(stamp===epoch)lock(false);}
+ if(stamp===epoch&&!pending)await show(view,message);
+}
+$('login-form').addEventListener('submit',async event=>{
+ event.preventDefault();if(busy)return;const input=$('fixture-token'),candidate=input.value;input.value='';
+ if(!/^[A-Za-z0-9_-]{43,128}$/.test(candidate)){setStatus('Enter a valid local fixture token.');return;}
+ const stamp=++epoch;busy=true;$('sign-in').disabled=true;setStatus('Checking synthetic session…');
+ try{const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;if(!Object.hasOwn(roles,session.role))throw Error('Unknown role');token=candidate;role=session.role;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;$('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();for(const name of roles[role]){const b=action(labels[name],()=>show(name));b.dataset.view=name;nav.append(b);}busy=false;await show(roles[role][0]);}
+ catch(e){if(stamp===epoch)signout(errorText(e));}
+ finally{if(stamp===epoch){busy=false;$('sign-in').disabled=false;}}
+});
+$('sign-out').addEventListener('click',()=>signout());$('refresh').addEventListener('click',()=>show(view));retry.addEventListener('click',submitWrite);$('sign-in').disabled=false;

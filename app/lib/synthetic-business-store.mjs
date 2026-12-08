@@ -72,6 +72,7 @@ export function createSyntheticBusinessStore(){
    accounting_basis:'synthetic cash records; not profit or actual business data'};
  };
  const listAudit=async (organization_id,limit)=>clone(scoped(state.audit,organization_id).slice(-limit).reverse());
+ const expenseOptions=async organization_id=>({categories:[...categories],vendors:scoped(state.vendors,organization_id).map(({id,label})=>({id,label}))});
  // Serialized copy-on-write transactions model atomicity for development only.
  // Real ACID, concurrent multi-process locking and durable receipts are Neon work.
  const withTransaction=callback=>{
@@ -118,5 +119,5 @@ export function createSyntheticBusinessStore(){
   });
   tail=run.catch(()=>{});return run;
  };
- return Object.freeze({mode:'synthetic',findStaff,findMember,listRecords,overview,listAudit,withTransaction});
+ return Object.freeze({mode:'synthetic',findStaff,findMember,listRecords,overview,listAudit,expenseOptions,withTransaction});
 }

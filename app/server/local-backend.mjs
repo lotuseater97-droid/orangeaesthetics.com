@@ -5,13 +5,15 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createSyntheticBusinessStore,syntheticIds} from '../lib/synthetic-business-store.mjs';
 import {createSyntheticRouter} from './backend-router.mjs';
+import {createPortalAssetHandler} from './synthetic-portal-assets.mjs';
 export async function startLocalBackend({sessions,port=0,now}={}){
  if(!Number.isInteger(port)||port<0||port>65535)throw TypeError('Invalid local port');
  const store=createSyntheticBusinessStore(),handle=createSyntheticRouter({store,sessions,now});
+ const portal=await createPortalAssetHandler();
  let origin;
  const server=createServer({requestTimeout:8000,headersTimeout:4000,keepAliveTimeout:1000,maxHeaderSize:8192},async(req,res)=>{
   try{
-   const result=await handle(req,origin);
+   const result=portal(req,origin)??await handle(req,origin);
    res.writeHead(result.status,result.headers);res.end(result.body);
   }catch{if(!res.headersSent)res.writeHead(503,{'cache-control':'no-store','content-type':'application/json'});res.end('{"synthetic":true,"error":"INTERNAL"}');}
  });
@@ -23,11 +25,12 @@ export async function startLocalBackend({sessions,port=0,now}={}){
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  try{
   if(process.env.OA_SYNTHETIC_BACKEND!=='1')throw Error('Explicit synthetic development mode required');
-  if(['DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_TEST_SECRET_KEY','STRIPE_WEBHOOK_SECRET','NEON_DEV_DATABASE_URL'].some(k=>process.env[k]))throw Error('Remove provider credentials before starting synthetic runtime');
+  if(['DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_TEST_SECRET_KEY','STRIPE_WEBHOOK_SECRET','NEON_DEV_DATABASE_URL','OIDC_ISSUER','OIDC_AUDIENCE','OIDC_JWKS_URL','STRIPE_PUBLISHABLE_KEY','SESSION_SECRET'].some(k=>process.env[k])||process.env.STRIPE_LIVEMODE==='true')throw Error('Remove provider credentials before starting synthetic runtime');
+  if(process.env.HOST&&process.env.HOST!=='127.0.0.1')throw Error('Synthetic runtime requires loopback host');
   const token=process.env.OA_SYNTHETIC_OWNER_TOKEN,rawPort=process.env.OA_SYNTHETIC_PORT??'8789';
   if(!/^\d+$/.test(rawPort))throw Error('Invalid port');
   const runtime=await startLocalBackend({port:Number(rawPort),sessions:[{token,user_id:syntheticIds.owner,organization_id:syntheticIds.org,active:true,mfaVerified:true,expiresAt:Date.now()+60*60*1000}]});
-  console.log('Orange Aesthetics synthetic API: '+runtime.origin+' (loopback only; no real data)');
+  console.log('Orange Aesthetics synthetic portal: '+runtime.origin+'/portal (loopback only; no real data)');
   for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>runtime.close().then(()=>process.exit(0),()=>process.exit(1)));
  }catch(e){console.error('Synthetic runtime startup refused; check local-only mode, token and port.');process.exitCode=1;}
 }

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Orange Aesthetics | Local synthetic workspace</title><link rel="stylesheet" href="/portal.css"><script src="/portal.mjs" type="module"></script></head>
+<body>
+<header class="banner"><strong>LOCAL DEVELOPMENT SANDBOX</strong><span>Invented records only. No real accounts, patient data, payments or live connections.</span></header>
+<div class="shell">
+<aside><p class="brand">Orange Aesthetics<br>&amp; Wellness</p><p class="role" id="role-label">Private workspace preview</p><nav id="workspace-nav" aria-label="Workspace" hidden></nav><button id="sign-out" class="secondary" type="button" hidden>Sign out</button></aside>
+<main id="main">
+<div id="login-panel" class="panel login"><p class="eyebrow">Synthetic session</p><h1>Welcome to your workspace.</h1><p>Use an ephemeral local fixture token, not a real password or API key. All data is fake and resets when the server restarts.</p><form id="login-form"><label for="fixture-token">Local fixture token</label><input id="fixture-token" type="password" autocomplete="off" required minlength="43" maxlength="128"><button id="sign-in" type="submit" disabled>Open workspace</button></form><noscript>JavaScript is required for this local-only preview.</noscript></div>
+<section id="workspace" hidden><div class="heading"><div><p class="eyebrow">Business management · Development only</p><h1 id="page-title" tabindex="-1">Overview</h1></div><button id="refresh" type="button" class="secondary">Refresh data</button></div><div id="content"></div><button id="retry-write" type="button" hidden>Retry the same unconfirmed action</button><p class="fine">This is a functional synthetic development interface, not a deployed business or clinical system.</p></section>
+<p id="status" role="status" aria-live="polite" class="status"></p>
+</main></div></body></html>

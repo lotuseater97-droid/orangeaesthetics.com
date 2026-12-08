@@ -28,7 +28,8 @@ test('standalone synthetic HTTP health and route registry expose no production s
  const {call}=await fixture(t);
  const a=await call('/api/health');assert.equal(a.status,200);assert.equal(a.body.synthetic,true);assert.equal(a.body.production,false);assert.equal(a.headers.get('cache-control'),'no-store');
  for(const path of ['/api/stripe/webhook','/api/checkout','/api/member/benefits','/api/clinical/checkins/id/clearance','/api/staff/checkins/scan'])assert.equal((await call(path,'owner')).status,404);
- assert.equal(backendRoutes().length,8);
+ assert.equal(backendRoutes().length,9);
+ assert.ok(backendRoutes().some(r=>r.path==='/api/owner/expense-options'&&r.method==='GET'));
 });
 test('session and workforce MFA derive identity server side; wrong organization and expired sessions denied',async t=>{
  const {call}=await fixture(t);

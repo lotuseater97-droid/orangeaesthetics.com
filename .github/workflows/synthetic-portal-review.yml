@@ -1,0 +1,32 @@
+name: Synthetic portal browser review
+on:
+  push:
+    branches: [build/credential-free-backend-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portal:
+    if: github.ref == 'refs/heads/build/credential-free-backend-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/oa-portal" --no-audit --no-fund --ignore-scripts playwright@1.58.2
+          node "$RUNNER_TEMP/oa-portal/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Test credential-free portal on actual loopback backend
+        run: |
+          OA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/oa-portal/node_modules/playwright/index.mjs" OA_PORTAL_OUTPUT="$RUNNER_TEMP/oa-portal-review" node scripts/check-synthetic-portal-browser.mjs
+      - name: Save synthetic screenshots and checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-portal-review
+          path: ${{ runner.temp }}/oa-portal-review/
+          retention-days: 7
+          if-no-files-found: warn

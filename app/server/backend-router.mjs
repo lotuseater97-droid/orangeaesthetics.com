@@ -21,6 +21,7 @@ const routeDefs=Object.freeze([
  {method:'GET',path:'/api/owner/records',access:'MFA staff; financial registers owner only; assigned clinician/MA records'},
  {method:'GET',path:'/api/owner/overview',access:'MFA owner'},
  {method:'GET',path:'/api/owner/audit',access:'MFA owner'},
+ {method:'GET',path:'/api/owner/expense-options',access:'MFA owner; synthetic categories and vendors'},
  {method:'POST',path:'/api/business/expenses',access:'MFA owner; synthetic draft only'},
  {method:'POST',path:'/api/business/expenses/:id/transition',access:'MFA owner; draft review only'}
 ]);
@@ -124,6 +125,7 @@ export function createSyntheticRouter({store,sessions,now=()=>Date.now()}){
    }
    if(path==='/api/owner/overview'){queryParams(url,[]);await owner(token);return json(200,{overview:await store.overview(actor.organization_id)});}
    if(path==='/api/owner/audit'){queryParams(url,['limit']);await owner(token);return json(200,{records:await store.listAudit(actor.organization_id,limitValue(url))});}
+   if(path==='/api/owner/expense-options'){queryParams(url,[]);await owner(token);return json(200,{options:await store.expenseOptions(actor.organization_id)});}
    queryParams(url,[]);await owner(token);
    if(req.headers.origin!==origin)fail('FORBIDDEN','Mutation requires explicit same origin');
    const key=req.headers['idempotency-key'];try{requireIdempotencyKey(key);}catch{fail('VALIDATION','Idempotency key required');}
