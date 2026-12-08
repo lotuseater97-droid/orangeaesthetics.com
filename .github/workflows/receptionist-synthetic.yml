@@ -1,0 +1,22 @@
+name: Receptionist synthetic tests
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/**'
+      - '.github/workflows/receptionist-synthetic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test app/receptionist/tests/*.test.mjs
+      - run: node app/receptionist/demo.mjs
