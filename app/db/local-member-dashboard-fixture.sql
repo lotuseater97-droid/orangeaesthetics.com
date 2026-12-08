@@ -41,3 +41,36 @@ ALTER TABLE oa_private.fixture_member_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_member_grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_member_redemptions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_member_contacts,oa_private.fixture_member_subscriptions,oa_private.fixture_member_grants,oa_private.fixture_member_redemptions FROM PUBLIC,anon,authenticated;
+
+
+-- Explicit disposable signed membership test checkout. Never deploy.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_checkouts (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
+ cart_revision integer NOT NULL CHECK(cart_revision>=0),
+ invoice_ref text NOT NULL UNIQUE CHECK(invoice_ref ~ '^in_fixture_[a-f0-9]{32}$'),
+ plan_code text NOT NULL CHECK(plan_code IN ('wellness','performance','elite')),
+ amount_cents integer NOT NULL CHECK(amount_cents>0),
+ credit_quantity integer NOT NULL CHECK(credit_quantity BETWEEN 1 AND 100),
+ state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','paid')),
+ created_at timestamptz NOT NULL,
+ expires_at timestamptz NOT NULL CHECK(expires_at>created_at),
+ subscription_id uuid,
+ grant_id uuid UNIQUE,
+ period_start timestamptz,
+ period_end timestamptz,
+ UNIQUE(member_id,cart_revision),
+ FOREIGN KEY(member_id,subscription_id) REFERENCES oa_private.fixture_member_subscriptions(member_id,id),
+ FOREIGN KEY(member_id,grant_id) REFERENCES oa_private.fixture_member_grants(member_id,id),
+ CHECK((state='pending' AND subscription_id IS NULL AND grant_id IS NULL AND period_start IS NULL AND period_end IS NULL)
+ OR (state='paid' AND subscription_id IS NOT NULL AND grant_id IS NOT NULL AND period_start IS NOT NULL AND period_end IS NOT NULL AND period_end>period_start))
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_payment_events (
+ event_id text PRIMARY KEY CHECK(event_id ~ '^evt_fixture_[a-f0-9]{32}$'),
+ checkout_id uuid NOT NULL REFERENCES oa_private.fixture_membership_checkouts(id),
+ fingerprint text NOT NULL CHECK(fingerprint ~ '^[a-f0-9]{64}$'),
+ recorded_at timestamptz NOT NULL
+);
+ALTER TABLE oa_private.fixture_membership_checkouts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_membership_payment_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_membership_checkouts,oa_private.fixture_membership_payment_events FROM PUBLIC,anon,authenticated;
