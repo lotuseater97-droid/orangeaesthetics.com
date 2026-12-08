@@ -120,7 +120,7 @@ namespace OrangeCheckin {
       var ser=new JavaScriptSerializer{MaxJsonLength=4096,RecursionLimit=8};
       var root=ser.DeserializeObject(Encoding.UTF8.GetString(memory.ToArray())) as Dictionary<string,object>;
       object mode,arrival;
-      if(root==null||root.Count!=2||!root.TryGetValue("synthetic",out mode)||!Boolean.True.Equals(mode)||!root.TryGetValue("arrival",out arrival))return Outcome.Unknown;
+      if(root==null||root.Count!=2||!root.TryGetValue("synthetic",out mode)||!true.Equals(mode)||!root.TryGetValue("arrival",out arrival))return Outcome.Unknown;
       var value=arrival as Dictionary<string,object>;
       return value!=null&&value.Count==5&&Equal(value,"status","recorded")&&Equal(value,"identity_verified",false)&&Equal(value,"eligibility_verified",false)&&Equal(value,"clinical_clearance","not_granted")&&Equal(value,"redemption","disabled")?Outcome.Recorded:Outcome.Unknown;
      }
