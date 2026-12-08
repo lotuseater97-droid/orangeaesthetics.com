@@ -103,6 +103,7 @@ function limitValue(url){
 export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Date.now()}){
  if(store?.mode!=='synthetic'||!Array.isArray(sessions)||(!sessions.length&&!memberAuth)||typeof now!=='function'||(memberAuth!==null&&!isLocalMemberAuth(memberAuth)))throw TypeError('Explicit synthetic adapters required');
  const routes=backendRoutes({memberRegistration:!!memberAuth});
+ if(memberAuth?.membershipPayment)routes.push({method:'POST',path:'/api/member/test-membership-checkout',access:'explicit disposable test only; own cart'});
  const trusted=sessions.map(s=>{
   if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
   return {digest:hash(s.token),user_id:s.user_id,organization_id:s.organization_id,expiresAt:s.expiresAt,mfaVerified:s.mfaVerified,active:s.active};
@@ -219,6 +220,11 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const payload=await readJson(req);if(!exact(payload,['token']))fail('VALIDATION','Invalid scan fields');
     return json(200,{checkin:await memberAuth.checkin.scan(actor,payload)});
+   }
+   if(path==='/api/member/test-membership-checkout'){
+    queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true||req.headers.origin!==origin)fail('FORBIDDEN','Registered same-origin demo member required');
+    const payload=await readJson(req);if(!exact(payload,['expected_revision']))fail('VALIDATION','Invalid test checkout fields');
+    return json(200,{checkout:await memberAuth.membershipPayment.reserve(actor,payload)});
    }
    if(path==='/api/member/cart'||path==='/api/member/cart/update'){
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
