@@ -23,9 +23,9 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
  const transaction=createPostgresTransactionRunner({pool:db.pool});
  const time=()=>{const t=now();if(!Number.isSafeInteger(t)||!Number.isFinite(new Date(t).getTime()))throw Error('Invalid fixture clock');return t;};
  const lock=async(q,member)=>{if((await q('SELECT id FROM oa_private.fixture_member_accounts WHERE id=$1 FOR UPDATE',[member])).rows.length!==1)fail('NOT_FOUND','Demo account unavailable');};
- async function reserve(actor,{expected_revision}={}){
+ async function reserve(actor,{expected_revision,separate=false}={}){
   if(actor?.localMember!==true||actor.organization_id!==syntheticIds.org||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Registered demo member required');
-  if(!Number.isSafeInteger(expected_revision)||expected_revision<0||expected_revision>2147483647)fail('VALIDATION','Invalid cart revision');
+  if(typeof separate!=='boolean'||!Number.isSafeInteger(expected_revision)||expected_revision<0||expected_revision>2147483647)fail('VALIDATION','Invalid cart revision');
   return transaction(async({query:q})=>{
    const member=actor.user_id,t=time(),at=new Date(t).toISOString();
    await lock(q,member);
@@ -33,11 +33,13 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
    if(replay){if(replay.state==='pending'&&+replay.expires_at<=t)fail('CONFLICT','Test invoice expired; update cart');return view(replay);}
    const cart=(await q('SELECT revision,items FROM oa_private.fixture_member_carts WHERE member_id=$1 FOR UPDATE',[member])).rows[0];
    if(!cart||cart.revision!==expected_revision)fail('CONFLICT','Cart changed; refresh and review');
-   if(cart.items.length!==1||cart.items[0][1]!==1||typeof cart.items[0][0]!=='string'||!cart.items[0][0].startsWith('membership_'))fail('VALIDATION','Select exactly one membership in a separate test checkout');
-   const plan=plans.get(cart.items[0][0].slice(11));
+   const membership=cart.items.filter(item=>Array.isArray(item)&&typeof item[0]==='string'&&item[0].startsWith('membership_'));
+   if((!separate&&cart.items.length!==1)||membership.length!==1||membership[0][1]!==1)fail('VALIDATION','Select exactly one membership in a separate test checkout');
+   const plan=plans.get(membership[0][0].slice(11));
    if(!plan||!Number.isSafeInteger(plan.price_cents)||plan.price_cents<=0||!Number.isSafeInteger(plan.credits)||plan.credits<1)fail('VALIDATION','Invalid test plan');
    if((await q("SELECT 1 FROM oa_private.fixture_member_subscriptions WHERE member_id=$1 AND state='active' AND period_end>$2",[member,at])).rows.length)fail('CONFLICT','Current membership period still open');
    if((await q("SELECT 1 FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state='pending' AND expires_at>$2",[member,at])).rows.length)fail('CONFLICT','Existing test invoice pending');
+   if((await q("SELECT 1 FROM oa_private.fixture_member_test_purchases WHERE member_id=$1 AND state='pending' AND expires_at>$2",[member,at])).rows.length)fail('CONFLICT','Existing one-time test checkout pending');
    const previous=(await q("SELECT plan_code,state FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state IN ('paid','refunded') ORDER BY period_end DESC LIMIT 1",[member])).rows[0];
    if(previous?.state==='refunded')fail('CONFLICT','Refunded membership requires review');
    if(previous&&previous.plan_code!==plan.code)fail('CONFLICT','Plan change requires separate review');
@@ -80,7 +82,7 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
     }
     const grant=(await q("INSERT INTO oa_private.fixture_member_grants(member_id,subscription_id,quantity,status,valid_from,expires_at) VALUES($1,$2,$3,'paid',$4,$5) RETURNING id",[order.member_id,subscription.id,order.credit_quantity,at,new Date(t+90*day).toISOString()])).rows[0];
     result=(await q("UPDATE oa_private.fixture_membership_checkouts SET state='paid',subscription_id=$2,grant_id=$3,period_start=$4,period_end=$5 WHERE id=$1 RETURNING *",[order.id,subscription.id,grant.id,at,end])).rows[0];
-    await q("UPDATE oa_private.fixture_member_carts SET items='[]'::jsonb,revision=revision+1 WHERE member_id=$1 AND revision=$2",[order.member_id,order.cart_revision]);
+    await q("UPDATE oa_private.fixture_member_carts SET items=(SELECT COALESCE(jsonb_agg(item ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(items) WITH ORDINALITY AS x(item,ord) WHERE item->>0<>$3),revision=revision+1 WHERE member_id=$1 AND revision=$2",[order.member_id,order.cart_revision,'membership_'+order.plan_code]);
    }
    await q('INSERT INTO oa_private.fixture_membership_payment_events(event_id,checkout_id,fingerprint,recorded_at) VALUES($1,$2,$3,$4)',[event.id,order.id,fingerprint,at]);
    return view(result);
