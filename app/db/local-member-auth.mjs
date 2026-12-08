@@ -8,6 +8,7 @@ import {createLocalMemberCart} from './local-member-cart.mjs';
 import {createLocalMembershipPayment} from './local-membership-payment.mjs';
 import {createLocalPurchaseCheckout} from './local-purchase-checkout.mjs';
 import {createLocalCheckoutReview} from './local-checkout-review.mjs';
+import {createLocalCheckoutRefunds} from './local-checkout-refunds.mjs';
 import {createLocalGuestRetail} from './local-guest-retail.mjs';
 import {createLocalMemberCheckin} from './local-member-checkin.mjs';
 import {createLocalAppointments} from './local-appointments.mjs';
@@ -30,6 +31,7 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  const membershipPayment=membershipTestSecret===null?null:createLocalMembershipPayment({db,secret:membershipTestSecret,now});
  const purchaseCheckout=membershipTestSecret===null?null:createLocalPurchaseCheckout({db,secret:membershipTestSecret,now});
  if(typeof enableCheckoutSimulationForTests!=='boolean'||enableCheckoutSimulationForTests&&membershipTestSecret===null)throw TypeError('Explicit checkout simulation requires a fixture secret');
+ const checkoutRefunds=membershipTestSecret===null?null:createLocalCheckoutRefunds({db,secret:membershipTestSecret,now});
  const checkoutReview=enableCheckoutSimulationForTests?createLocalCheckoutReview({db,secret:membershipTestSecret,membershipPayment,purchaseCheckout,now}):null;
  const dummySalt=randomBytes(16),dummyHash=randomBytes(32);
  const started=[];
@@ -77,6 +79,6 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  async function logout(token){
   if(typeof token==='string'&&tokenPattern.test(token))await query("DELETE FROM oa_private.fixture_member_sessions WHERE token_hash=$1",[digest(token)]);
  }
- const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,membershipPayment,purchaseCheckout,checkoutReview,memberTimeSelection:enableMemberTimeSelectionForTests===true});
+ const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,membershipPayment,purchaseCheckout,checkoutReview,checkoutRefunds,memberTimeSelection:enableMemberTimeSelectionForTests===true});
  return brandLocalMemberAuth(api);
 }
