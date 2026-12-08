@@ -52,10 +52,8 @@ export function createLocalCheckoutRefunds({db,secret,now=()=>Date.now()}={}){
     if(kind==='membership'){
      // Never invent a proportional service-entitlement forfeiture. Hold only the matching current period for review.
      await q("UPDATE oa_private.fixture_member_subscriptions SET state='past_due',payment_verified=false WHERE member_id=$1 AND id=$2 AND period_start=$3 AND period_end=$4",[order.member_id,order.subscription_id,order.period_start,order.period_end]);
-     if(next===order.amount_cents){
-      const changed=(await q("UPDATE oa_private.fixture_member_grants SET status='refunded' WHERE id=$1 AND member_id=$2 AND status='paid' RETURNING id",[order.grant_id,order.member_id])).rows[0];
-      if(!changed)fail('CONFLICT','Paid grant unavailable');
-     }
+     const changed=(await q("UPDATE oa_private.fixture_member_grants SET status=$3 WHERE id=$1 AND member_id=$2 AND status IN ('paid','review') RETURNING id",[order.grant_id,order.member_id,next===order.amount_cents?'refunded':'review'])).rows[0];
+     if(!changed)fail('CONFLICT','Paid grant unavailable');
     }
     if(next===order.amount_cents)await q("UPDATE oa_private."+m.orders+" SET state='refunded' WHERE id=$1",[order.id]);
    }
