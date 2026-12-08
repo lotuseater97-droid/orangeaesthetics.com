@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
+import {request as rawHttpRequest} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {startLocalBackend} from '../server/local-backend.mjs';
 import {syntheticIds as i} from '../lib/synthetic-business-store.mjs';
@@ -30,7 +31,12 @@ test('portal rejects non-loopback Host, cross-origin, non-read methods and arbit
  const {request,runtime}=await fixture(t);
  assert.equal((await request('/portal',null,{headers:{origin:'https://foreign.invalid'}})).status,403);
  assert.equal((await request('/portal.css',null,{headers:{'sec-fetch-site':'cross-site'}})).status,403);
- assert.equal((await request('/portal',null,{headers:{host:'foreign.invalid'}})).status,403);
+ // Fetch may rewrite the forbidden Host header. Send the invalid authority via raw HTTP.
+ const badHost=await new Promise((resolve,reject)=>{
+  const req=rawHttpRequest(runtime.origin+'/portal',{headers:{host:'foreign.invalid'}},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});
+  req.on('error',reject);req.end();
+ });
+ assert.equal(badHost,403);
  const method=await request('/portal',null,{method:'POST',body:'synthetic'});assert.equal(method.status,405);assert.equal(method.headers.get('allow'),'GET, HEAD');
  for(const path of ['/portal?token=example','/app/prototypes/synthetic-portal.html','/app/schema.sql','/.env','/portal%2emjs','/portal.css?x=1'])assert.ok([400,404].includes((await request(path)).status),path);
  assert.ok(runtime.origin.startsWith('http://127.0.0.1:'));
