@@ -176,3 +176,15 @@ test('shop retains a nontransactional catalog without unverified stock-photo bra
  assert.equal((body.match(/class="catalog-add"/g)||[]).length,14);
  assert.match(read('shop.html'),/<script src="\/shop\.js" defer>/);
 });
+
+
+test('laser skin rejuvenation education is separate from RF and hair reduction, with availability and pricing gated',()=>{
+ const skin=main(read('skin-tightening.html'));
+ assert.match(skin,/id="laser-rejuvenation"/);
+ for(const value of ['Non-ablative laser skin rejuvenation','not ablative laser resurfacing','does not establish the same results','not currently offered for treatment booking or pricing','eye injury','device-specific and clinical review','https://pubmed.ncbi.nlm.nih.gov/37991524/'])assert.ok(skin.includes(value),value);
+ assert.match(main(read('aesthetics.html')),/non-ablative laser skin rejuvenation, an option under device-specific and clinical review/);
+ assert.match(main(read('laser-hair-removal.html')),/href="\/skin-tightening\.html#laser-rejuvenation"/);
+ assert.doesNotMatch(main(read('aesthetic-pricing.html')), /laser skin rejuvenation/i);
+ assert.doesNotMatch(skin,/AresLite|DM40|FDA-cleared laser rejuvenation/i);
+ assert.equal((skin.match(/<img\b/g)||[]).length,1);
+});
