@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Explicit disposable database; no actual signup, passwords or patient records.
+import {randomBytes} from 'node:crypto';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../db/local-member-auth.mjs';
 import {startLocalBackend} from './local-backend.mjs';
@@ -10,7 +11,8 @@ try{
  const port=Number(process.env.OA_SYNTHETIC_PORT??8789);
  if(!Number.isInteger(port)||port<0||port>65535)throw Error('Invalid local port');
  db=await startDisposablePostgres();
- const memberAuth=createLocalMemberAuth({db});
+ const simulate=process.env.OA_DEMO_CHECKOUT_SIMULATION==='1';
+ const memberAuth=createLocalMemberAuth({db,...(simulate?{membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true}:{})});
  if(process.env.OA_DEMO_STATION_TOKEN)await memberAuth.checkin.provisionStation(process.env.OA_DEMO_STATION_TOKEN);
  const sessions=[];
  if(process.env.OA_SYNTHETIC_OWNER_TOKEN)sessions.push({token:process.env.OA_SYNTHETIC_OWNER_TOKEN,user_id:syntheticIds.owner,organization_id:syntheticIds.org,active:true,mfaVerified:true,expiresAt:Date.now()+8*60*60*1000});
