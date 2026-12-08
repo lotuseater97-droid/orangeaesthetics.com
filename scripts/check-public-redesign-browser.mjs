@@ -30,12 +30,19 @@ await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0
 const origin='http://127.0.0.1:'+server.address().port;
 let browser;
 const results=[];
+const editorialImageRequests=[];
+const navigationChecks=[];
+const contrastChecks=[];
 try{
  browser=await chromium.launch({headless:true});
  const widths=[375,768,1280,640];
  for(const width of widths){
   const context=await browser.newContext({viewport:{width,height:width<700?812:900},deviceScaleFactor:1,isMobile:false,hasTouch:width===375});
-  await context.route('**/*',route=>new URL(route.request().url()).origin===origin&&['GET','HEAD'].includes(route.request().method())?route.continue():route.abort());
+  await context.route('**/*',route=>{
+   const req=route.request(),url=new URL(req.url());
+   if(url.origin!==origin&&req.resourceType()==='image')editorialImageRequests.push({width,url:req.url()});
+   return url.origin===origin&&['GET','HEAD'].includes(req.method())?route.continue():route.abort();
+  });
   const page=await context.newPage();
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -137,6 +144,48 @@ try{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'RF microneedling detail must not overflow');
     await page.evaluate(()=>window.scrollTo(0,0));
    }
+   // Verify actual rendered text tokens on the redesigned pages without claiming
+   // a full accessibility conformance audit. Compare normal-size text with light surfaces.
+   const contrast=await page.evaluate(()=>{
+    const root=document.documentElement;
+    const styles=getComputedStyle(root);
+    const color=el=>getComputedStyle(el).color;
+    const selectors=['.oa-public-v2 .eyebrow','.oa-public-v2 .oa-card p','.oa-public-v2 figcaption'];
+    const found=selectors.flatMap(selector=>[...document.querySelectorAll(selector)].filter(el=>el.getClientRects().length).map(el=>({selector,text:el.textContent.trim().slice(0,80),color:color(el)})));
+    return {muted:styles.getPropertyValue('--muted').trim(),bronze:styles.getPropertyValue('--bronze-text').trim(),found};
+   });
+   assert.equal(contrast.muted,'#57675e',path+' muted text token');
+   assert.equal(contrast.bronze,'#7d5944',path+' bronze text token');
+   for(const t of contrast.found){
+    if(t.selector.endsWith('.eyebrow'))assert.equal(t.color,'rgb(125, 89, 68)',path+' eyebrow color');
+    if(t.selector.endsWith('figcaption'))assert.equal(t.color,'rgb(87, 103, 94)',path+' caption color');
+    // Some explicitly emphasized card text uses the darker sea or ink color.
+    if(t.selector.endsWith('.oa-card p'))assert.ok(['rgb(87, 103, 94)','rgb(67, 93, 96)','rgb(45, 56, 54)'].includes(t.color),path+' card text: '+JSON.stringify(t));
+   }
+   contrastChecks.push({page:path,width,matched:contrast.found.length});
+   // Native details must have consistent visible and accessibility state.
+   // Test both groups at each viewport on every marketing route.
+   const groups=page.locator('header .nav-group');
+   assert.equal(await groups.count(),2,path+' navigation groups');
+   for(const group of await groups.all()){
+    const summary=group.locator('summary'),submenu=group.locator('.nav-submenu');
+    assert.equal(await group.evaluate(el=>el.open),false,path+' initially closed');
+    await summary.focus();
+    assert.equal(await submenu.isVisible(),false,path+' focus must not open closed menu');
+    await page.keyboard.press('Enter');
+    assert.equal(await group.evaluate(el=>el.open),true,path+' opens via keyboard');
+    assert.ok(await submenu.isVisible(),path+' open menu visible');
+    await page.keyboard.press('Enter');
+    assert.equal(await group.evaluate(el=>el.open),false,path+' closes via keyboard');
+    assert.equal(await submenu.isVisible(),false,path+' closed menu hidden');
+    await summary.click();
+    assert.ok(await submenu.isVisible(),path+' opens via click');
+    await summary.click();
+    assert.equal(await submenu.isVisible(),false,path+' closes via click');
+    await summary.blur();
+   }
+   await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+   navigationChecks.push({page:path,width,groups:2});
    // Save all public pages at each width, before any interaction changes the default view.
    await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
    if(offline&&width===1280)await offline.capture(page,path);
@@ -180,8 +229,9 @@ try{
   }
   await context.close();
  }
+ assert.deepEqual(editorialImageRequests,[],'Unexpected external image requests');
  const offlineEvidence=offline?await offline.verifyAndFinish(browser):null;
- await writeFile(join(output,'browser-results.json'),JSON.stringify({offlineReview:offlineEvidence,checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External and non-read requests are blocked; local assets and fallback font layout only. All 20 pages captured at four widths. Local-only skincare planning bag, IV review safeguard, and empty membership preselection exercised. Screenshots require visual review.',results},null,2));
+ await writeFile(join(output,'browser-results.json'),JSON.stringify({offlineReview:offlineEvidence,editorialImageRequests:editorialImageRequests.length,navigationChecks,contrastChecks,checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External and non-read requests are blocked; local assets and fallback font layout only. All 20 pages captured at four widths. Local-only skincare planning bag, IV review safeguard, and empty membership preselection exercised. Screenshots require visual review.',results},null,2));
  console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; twelve distinct local WebP assets, RF treatment and equipment details and homepage service previews decoded successfully; injectable card layout and visible safety disclosure verified; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
 }finally{
  if(browser)await browser.close();

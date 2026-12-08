@@ -271,3 +271,23 @@ test('injectable comparison distinguishes three U.S. product labels, pricing and
  for(const v of ['boxed warning','life-threatening','difficulty breathing','Units are not interchangeable','three months','Botox $11 per unit','Cow’s milk protein allergy'])assert.ok(body.includes(v),v);
  assert.equal((body.match(/<img\b/g)||[]).length,1);
 });
+
+
+test('public stylesheet uses local editorial imagery and readable brand text tokens',()=>{
+ const css=read('styles.css');
+ assert.doesNotMatch(css,/images\.unsplash\.com|(?:^|[;{])color:var\(--bronze\)/i);
+ assert.match(css,/--bronze:#a77b61/);
+ assert.match(css,/--bronze-text:#7d5944/);
+ assert.match(css,/--muted:#57675e/);
+ const luminance=hex=>{
+  const v=hex.match(/[0-9a-f]{2}/gi).map(channel=>parseInt(channel,16)/255).map(c=>c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+  return 0.2126*v[0]+0.7152*v[1]+0.0722*v[2];
+ };
+ const ratio=(a,b)=>(Math.max(luminance(a),luminance(b))+0.05)/(Math.min(luminance(a),luminance(b))+0.05);
+ // Target the known light card, hero, soft section, note and page surfaces.
+ // This is a token-level check, not certification of every text/background pair.
+ for(const fg of ['7d5944','57675e','435d60'])for(const bg of ['faf8f3','f6f4ef','e7eee8','fffdf9','f4f0e8'])assert.ok(ratio(fg,bg)>=4.5,fg+' on '+bg);
+ assert.match(css,/header \.nav-group\[open\]>\.nav-submenu\{display:grid\}/);
+ assert.doesNotMatch(css,/\.nav-group:(?:hover|focus-within)>\.nav-submenu/);
+ for(const name of pages)assert.doesNotMatch(read(name),/images\.unsplash\.com/i,name);
+});
