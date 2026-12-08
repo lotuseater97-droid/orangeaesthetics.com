@@ -1,0 +1,10 @@
+// Reference estimates only. Not the approved payment catalog.
+import {readFileSync} from 'node:fs';
+const retail=[["neocutis_bio_serum_firm_30ml","Bio Serum Firm","30 mL",29000],["neocutis_bio_cream_firm_50ml","Bio Cream Firm","50 mL",18800],["neocutis_bio_cream_firm_riche_50ml","Bio Cream Firm Riche","50 mL",20800],["neocutis_lumiere_firm_15ml","Lumière Firm","15 mL",11400],["neocutis_lumiere_firm_riche_15ml","Lumière Firm Riche","15 mL",12500],["neocutis_neo_firm_50g","Neo Firm","50 g",14200],["neocutis_hyalis_plus_30ml","Hyalis+","30 mL",12700],["neocutis_neo_cleanse_gentle_125ml","Neo Cleanse Gentle","125 mL",4000],["neocutis_neo_cleanse_exfoliating_125ml","Neo Cleanse Exfoliating","125 mL",4000],["neocutis_bio_cream_firm_15ml","Bio Cream Firm","15 mL",7700],["neocutis_bio_cream_firm_riche_15ml","Bio Cream Firm Riche","15 mL",8300],["neocutis_bio_gel_firm_15ml","Bio Gel Firm","15 mL",8300],["neocutis_neo_restore_masks_6pack","Neo Restore Masks","6-pack",12900]];
+const iv=[["iv_basic_hydration","Basic Hydration",5000],["iv_mini_plenish","Mini PlenishIV (Mini Myers-style)",9900],["iv_full_plenish","Full PlenishIV (Myers-style)",14900],["iv_vitamin_c_zinc","Vitamin C + Zinc",19900],["iv_energy_recovery","Energy & Recovery",17900],["iv_athlete_blend","Athlete's Blend / Amino Multi Plex",22900],["iv_recovery_hydration","Recovery Hydration",24900],["iv_glow","Glow Drip",22900],["iv_luxe","Luxe Drip",29900],["iv_plaquex","Plaquex Therapy",34900],["iv_nad250","NAD+ 250 mg",34900],["iv_nad500","NAD+ 500 mg",50000],["iv_nad750","NAD+ 750 mg",75000],["iv_nad1000","NAD+ 1000 mg",100000]];
+const membership=JSON.parse(readFileSync(new URL('../catalog.json',import.meta.url),'utf8')).memberships;
+export const referenceCartCatalog=Object.freeze([
+ ...retail.map(([sku,name,size,cents])=>Object.freeze({sku,name,size,cents,kind:'retail',max:10})),
+ ...iv.map(([sku,name,cents])=>Object.freeze({sku,name,cents,kind:'iv',max:1})),
+ ...membership.map(p=>Object.freeze({sku:'membership_'+p.code,name:p.code[0].toUpperCase()+p.code.slice(1),cents:p.price_cents,kind:'membership',max:1}))
+]);

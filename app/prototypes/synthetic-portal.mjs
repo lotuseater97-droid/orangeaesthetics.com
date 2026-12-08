@@ -1,10 +1,12 @@
-// Loopback-only preview; server authorizes every API request. No persistent browser state.
+// Loopback-only preview; server authorizes every API request. No credential persistence.
+import {pendingRetail,clearImportedRetail} from '/cart-handoff.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
-const memberViews=['account','membership','benefits','memberVisits','receipts'];
+const memberViews=['account','membership','benefits','memberVisits','receipts','cart'];
+let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash);
 const activeViews=()=>role==='member'&&registeredMember?memberViews:roles[role]??[];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -19,7 +21,7 @@ async function api(path,{method='GET',body,key,credential=token}={}){
  if(!response.ok)throw new ApiError(response.status);
  const data=await response.json();if(data?.synthetic!==true)throw Error('Unexpected response');return data;
 }
-function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select'))control.disabled=value||!!pending;retry.disabled=value;}
+function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
  epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
@@ -69,14 +71,71 @@ function renderMemberDashboard(name,d){
  }
  content.append(el('p','History displays up to '+d.history_limit+' records per appointment, invoice and receipt list.','fine'));
 }
+function renderCart(cart){
+ const p=panel('Your account cart');
+ p.append(el('p','Free account. No monthly plan required. Reference estimates only; no payment, booking or treatment authorization.','fine'));
+ const guest=pendingRetail();
+ if(guest.length)p.append(action('Import skincare selections',()=>importCart(cart,guest)));
+ const selected=new Map(cart.selections);
+ const change=(sku,delta)=>{
+  const item=cart.catalog.find(i=>i.sku===sku);
+  if(!item)return;
+  const n=(selected.get(sku)??0)+delta;
+  if(n<=0)selected.delete(sku);
+  else{
+   if(item.kind!=='retail')for(const other of cart.catalog)if(other.kind===item.kind&&other.sku!==sku)selected.delete(other.sku);
+   selected.set(sku,Math.min(n,item.max));
+  }
+  saveCart(cart,[...selected]);
+ };
+ table(p,['Item','Quantity','Reference total','Edit'],cart.lines.map(i=>{
+  const controls=el('div');
+  if(i.kind==='retail'){
+   const minus=action('−',()=>change(i.sku,-1));minus.setAttribute('aria-label','Decrease '+i.name+' '+i.size);minus.disabled=i.quantity<=1;
+   const plus=action('+',()=>change(i.sku,1));plus.setAttribute('aria-label','Increase '+i.name+' '+i.size);plus.disabled=i.quantity>=i.max;
+   controls.append(minus,plus);
+  }
+  const remove=action('Remove',()=>change(i.sku,-i.quantity));remove.setAttribute('aria-label','Remove '+i.name+(i.size?' '+i.size:''));controls.append(remove);
+  return [i.name+(i.size?' · '+i.size:'')+(i.kind==='membership'?' / month':''),i.quantity,money(i.total_cents),controls];
+ }));
+ const grid=el('div','','metrics');metric(grid,'One-time reference subtotal',money(cart.one_time_cents));metric(grid,'Recurring monthly estimate',money(cart.recurring_monthly_cents));p.append(grid);
+ p.append(el('p','Tax, shipping and eligible discounts are not yet verified. Payment is disabled.','fine'));
+ for(const [kind,title] of [['retail','Skincare'],['iv','Individual IV selections'],['membership','Optional paid membership']]){
+  const list=panel(title);
+  if(kind==='iv')list.append(el('p','Select one intended IV visit at a time in this demo. No treatment or combination is authorized. Variable-price and add-on treatments require separate clinician review.','fine'));
+  if(kind==='membership')list.append(el('p','Choose at most one monthly plan. Registration remains free; choosing a plan does not activate a subscription.','fine'));
+  const options=cart.catalog.filter(i=>i.kind===kind);
+  table(list,['Item','Reference price','Select'],options.map(i=>{
+   const b=action((kind==='membership'?'Choose ':kind==='iv'?'Select ':'Add ')+i.name+(i.size?' '+i.size:''),()=>change(i.sku,1));
+   if((selected.get(i.sku)??0)>=i.max)b.disabled=true;
+   return [i.name+(i.size?' · '+i.size:''),money(i.cents)+(kind==='membership'?' / month':''),b];
+  }));
+ }
+ const b=el('button','Secure payment not available');b.disabled=true;b.dataset.permanentDisabled='true';p.append(b);
+}
+async function saveCart(cart,items){
+ if(busy)return;const stamp=++epoch;lock(true);setStatus('Saving account cart…');let message='';
+ try{await api('/api/member/cart/update',{method:'POST',body:{operation:'replace',items,expected_revision:cart.revision}});message='Account cart saved.';}
+ catch(e){if(e.status===401){if(stamp===epoch)signout(errorText(e));return;}message=errorText(e);}
+ finally{if(stamp===epoch)lock(false);}
+ if(stamp===epoch)await show('cart',message);
+}
+async function importCart(cart,guest){
+ if(busy)return;const stamp=++epoch;lock(true);let message='';
+ try{await api('/api/member/cart/update',{method:'POST',body:{operation:'import_retail',items:guest,expected_revision:cart.revision}});if(stamp===epoch)clearImportedRetail(guest);message='Skincare selections imported.';}
+ catch(e){if(e.status===401){if(stamp===epoch)signout(errorText(e));return;}message='Cart import not confirmed. Your anonymous selections remain available. '+errorText(e);}
+ finally{if(stamp===epoch)lock(false);}
+ if(stamp===epoch)await show('cart',message);
+}
 async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=labels[name];for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const opts=name==='expenses'?await api('/api/owner/expense-options'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
+  else if(name==='cart')renderCart(data.cart);
   else if(memberViews.includes(name))renderMemberDashboard(name,data.dashboard);
   else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
   else{collection(name,data);if(opts)expenseForm(opts.options);}
@@ -111,7 +170,8 @@ async function openWorkspace(candidate,stamp,member=false){
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(labels[name],()=>show(name));b.dataset.view=name;nav.append(b);}
- busy=false;await show(activeViews()[0]);
+ busy=false;
+ if(registeredMember&&checkoutIntent){checkoutIntent=false;history.replaceState(null,'','/portal');await show('cart');if(stamp+1===epoch&&role==='member'&&view==='cart'){const guest=pendingRetail();if(guest.length){try{const data=await api('/api/member/cart');if(stamp+1===epoch)await importCart(data.cart,guest);}catch{setStatus('Your cart is available for manual import.');}}}}else await show(activeViews()[0]);
 }
 $('login-form').addEventListener('submit',async event=>{
  event.preventDefault();if(busy)return;const input=$('fixture-token'),candidate=input.value;input.value='';
@@ -124,11 +184,17 @@ $('member-login-tab').addEventListener('click',()=>memberTab(false));
 $('member-signup-tab').addEventListener('click',()=>memberTab(true));
 $('member-signup-form').addEventListener('submit',async event=>{
  event.preventDefault();if(busy||$('member-access').hidden)return;
- const username=$('member-signup-username').value,password=$('member-signup-password').value,plan_interest=$('member-plan-interest').value;
+ const username=$('member-signup-username').value,password=$('member-signup-password').value;
  $('member-signup-password').value='';const stamp=++epoch;busy=true;memberLock(true);setStatus('Creating demo account…');
- try{await api('/api/demo-member/signup',{method:'POST',credential:'',body:{username,password,plan_interest}});if(stamp!==epoch)return;$('member-login-username').value=username;$('member-signup-username').value='';memberTab(false);setStatus('Demo account created. Sign in to continue. No membership or payment was activated.');}
- catch(e){if(stamp===epoch)setStatus(e.status===409?'Unable to create demo account. Try another demo username or sign in.':errorText(e));}
- finally{if(stamp===epoch){busy=false;memberLock(false);}}
+ let created=false,candidate='';
+ try{
+  await api('/api/demo-member/signup',{method:'POST',credential:'',body:{username,password}});created=true;if(stamp!==epoch)return;
+  $('member-login-username').value=username;$('member-signup-username').value='';memberTab(false);
+  const response=await api('/api/demo-member/login',{method:'POST',credential:'',body:{username,password}});
+  candidate=response.token;if(!/^[A-Za-z0-9_-]{43}$/.test(candidate))throw Error('Invalid demo session');
+  if(stamp===epoch)await openWorkspace(candidate,stamp,true);
+ }catch(e){if(candidate)try{await api('/api/demo-member/logout',{method:'POST',credential:candidate,body:{}});}catch{}if(stamp===epoch)setStatus(created?'Free demo account created. Sign in to continue.':e.status===409?'Unable to create demo account. Try another demo username or sign in.':errorText(e));}
+ finally{memberLock(false);if(stamp===epoch)busy=false;}
 });
 $('member-login-form').addEventListener('submit',async event=>{
  event.preventDefault();if(busy||$('member-access').hidden)return;
@@ -152,6 +218,7 @@ $('refresh').addEventListener('click',()=>show(view));retry.addEventListener('cl
 api('/api/health',{credential:''}).then(data=>{
  const members=data.memberRegistration===true,fixtures=data.fixtureTokenAccess===true;
  $('member-access').hidden=!members;
+ if(members&&location.hash==='#checkout')memberTab(true);
  if(members&&!fixtures){
   $('login-form').hidden=true;$('fixture-description').hidden=true;
   $('login-heading').textContent='Welcome to member access.';

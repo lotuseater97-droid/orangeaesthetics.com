@@ -30,7 +30,9 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/demo-member/signup',access:'explicit disposable fixture; fake credentials only'},
  {method:'POST',path:'/api/demo-member/login',access:'explicit disposable fixture; fake credentials only'},
  {method:'POST',path:'/api/demo-member/logout',access:'own synthetic session'},
- {method:'GET',path:'/api/member/dashboard',access:'own registered demo member; read only'}
+ {method:'GET',path:'/api/member/dashboard',access:'own registered demo member; read only'},
+ {method:'GET',path:'/api/member/cart',access:'own registered demo member; draft only'},
+ {method:'POST',path:'/api/member/cart/update',access:'own registered demo member; draft only'}
 ]);
 export const backendRoutes=({memberRegistration=false}={})=>structuredClone(memberRegistration?[...routeDefs,...registrationRoutes]:routeDefs);
 function uniqueHeaders(req){
@@ -132,8 +134,8 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(!memberAuth||req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const payload=await readJson(req);
     if(path==='/api/demo-member/signup'){
-     if(!exact(payload,['username','password','plan_interest']))fail('VALIDATION','Invalid registration fields');
-     return json(201,{account:await memberAuth.register(payload)});
+     if(!exact(payload,['username','password'])&&!exact(payload,['username','password','plan_interest']))fail('VALIDATION','Invalid registration fields');
+     return json(201,{account:await memberAuth.register({plan_interest:'undecided',...payload})});
     }
     if(path==='/api/demo-member/login'){
      if(!exact(payload,['username','password']))fail('VALIDATION','Invalid login fields');
@@ -147,6 +149,14 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    const token=getToken(req),actor=await identity(token);
    if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true});}
    if(path==='/api/member/me'){queryParams(url,[]);if(actor.role!=='member')fail('FORBIDDEN','Member required');return json(200,{account:actor.account??{id:actor.user_id,status:'synthetic',benefits:'unavailable_pending_policy',billing:'disabled'}});}
+   if(path==='/api/member/cart'||path==='/api/member/cart/update'){
+    queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
+    if(path==='/api/member/cart')return json(200,{cart:await memberAuth.cart.read(actor)});
+    if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);
+    if(!exact(payload,['operation','items','expected_revision']))fail('VALIDATION','Invalid cart fields');
+    return json(200,{cart:await memberAuth.cart.change(actor,payload)});
+   }
    if(path==='/api/member/dashboard'){
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
     return json(200,{dashboard:await memberAuth.dashboard(actor)});

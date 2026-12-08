@@ -4,6 +4,7 @@ import {randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createLocalMemberDashboard} from './local-member-dashboard.mjs';
+import {createLocalMemberCart} from './local-member-cart.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 const derive=promisify(scrypt);
@@ -18,7 +19,7 @@ const valid=(name,password)=>typeof name==='string'&&usernamePattern.test(name)&
 import {brandLocalMemberAuth} from './local-member-auth-brand.mjs';
 export function createLocalMemberAuth({db,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
- const query=db.query,dashboard=createLocalMemberDashboard({db,now});
+ const query=db.query,dashboard=createLocalMemberDashboard({db,now}),cart=createLocalMemberCart({db});
  const dummySalt=randomBytes(16),dummyHash=randomBytes(32);
  const started=[];
  let running=0;
@@ -65,6 +66,6 @@ export function createLocalMemberAuth({db,now=()=>Date.now()}={}){
  async function logout(token){
   if(typeof token==='string'&&tokenPattern.test(token))await query("DELETE FROM oa_private.fixture_member_sessions WHERE token_hash=$1",[digest(token)]);
  }
- const api=Object.freeze({register,login,verify,accountFor,logout,dashboard});
+ const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart});
  return brandLocalMemberAuth(api);
 }

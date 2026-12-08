@@ -334,7 +334,10 @@ test('public stylesheet uses local editorial imagery and readable brand text tok
 
 test('public member entry points link to inquiry and clearly gated access, never credential entry',()=>{
  const html=read('memberships.html');
- assert.match(html,/<a class="btn" href="#membership-plans">Member sign-up<\/a>/);
+ assert.match(html,/<a class="btn" href="#member-signup-info">Create free account<\/a>/);
+ assert.match(html,/id="member-signup-info"/);
+ assert.match(html,/No monthly fee/);
+ assert.match(main(read("checkout.html")),/href="\/memberships\.html#member-signup-info">Create free account to continue/);
  assert.match(html,/<a class="text-link" href="#member-login-info">Member login<\/a>/);
  assert.match(html,/id="membership-plans"/);
  assert.match(html,/id="member-login-info"/);
