@@ -646,6 +646,54 @@ test('disposable signed membership invoice activates one period and grant atomic
  const renewed=await auth.membershipPayment.reconcile(signed(paid(renewal)));
  assert.equal(renewed.state,'paid');assert.equal(await count('fixture_member_subscriptions'),1);assert.equal(await count('fixture_member_grants'),2);
  assert.equal((await get('/api/member/dashboard',token)).dashboard.sample_credit_balance,4);
+ // One-time checkout uses the existing signed checkout-session classifier.
+ const purchaseRoute='/api/member/test-purchase-checkout';
+ const purchase=(who,revision)=>post(purchaseRoute,{expected_revision:revision},who);
+ const purchaseEventId=()=> 'evt_fixture'+randomBytes(16).toString('hex');
+ const purchaseEvent=(o,id=purchaseEventId(),extra={})=>({id,type:'checkout.session.completed',livemode:false,data:{object:{object:'checkout.session',id:o.checkout_ref,mode:'payment',payment_status:'paid',status:'complete',currency:'usd',amount_total:o.amount_cents,...extra}}});
+ const payPurchase=(o,id)=>auth.purchaseCheckout.reconcile(signed(purchaseEvent(o,id)));
+ const items=[['neocutis_bio_serum_firm_30ml',1],['iv_mini_plenish',1]];
+ assert.equal((await update(token,4,items)).status,200);
+ const quoted=await Promise.all([purchase(token,5),purchase(token,5)]);
+ assert.deepEqual(quoted.map(x=>x.status),[200,200]);
+ const combined=quoted[0].json.checkout;
+ assert.deepEqual(combined,quoted[1].json.checkout);
+ assert.equal(combined.subtotal_cents,38900);assert.equal(combined.discount_cents,9725);assert.equal(combined.amount_cents,29175);
+ assert.equal(combined.discount_plan,'elite');assert.equal(combined.lines[0].clinical_review_required,false);assert.equal(combined.lines[1].clinical_review_required,true);
+ assert.equal((await post(purchaseRoute,{expected_revision:5,discount_percent:100},token)).status,400);
+ await assert.rejects(()=>auth.purchaseCheckout.reconcile(signed(purchaseEvent(combined,purchaseEventId(),{amount_total:1}))),{code:'CONFLICT'});
+ await assert.rejects(()=>auth.purchaseCheckout.reconcile(signed(purchaseEvent(combined,purchaseEventId(),{payment_status:'unpaid'}))),{code:'VALIDATION'});
+ const pe=purchaseEventId();
+ const completed=await Promise.all([payPurchase(combined,pe),payPurchase(combined,pe),payPurchase(combined)]);
+ assert.ok(completed.every(x=>x.state==='paid'&&x.clinical_clearance==='not_granted'&&x.fulfillment==='disabled'));
+ assert.equal(await count('fixture_member_grants'),2);
+ assert.equal(await count('fixture_member_test_purchases'),1);
+ assert.equal((await get('/api/member/cart',token)).cart.revision,6);
+ // NAD+ remains separate; eligibility/exclusions require final review.
+ assert.equal((await update(token,6,[['iv_nad250',1]])).status,200);
+ const nad=(await purchase(token,7)).json.checkout;assert.equal(nad.discount_cents,0);
+ await assert.rejects(()=>payPurchase(nad,pe),{code:'CONFLICT'});
+ assert.equal((await payPurchase(nad)).state,'paid');
+ // Full undiscounted price for an account without a verified membership.
+ other=(await post('/api/demo-member/login',b)).json.token;
+ assert.equal((await update(other,0,[['membership_wellness',1],...items])).status,200);
+ assert.equal((await purchase(other,1)).status,400);
+ assert.equal((await reserve(other,1)).status,400);
+ assert.equal((await update(other,1,items)).status,200);
+ const undiscounted=(await purchase(other,2)).json.checkout;
+ assert.equal(undiscounted.discount_plan,null);assert.equal(undiscounted.amount_cents,38900);
+ assert.equal((await payPurchase(undiscounted)).state,'paid');
+ // All three tier rates are sourced from verified paid membership periods.
+ for(const [plan,rate,who,revision] of [['wellness',15,other,3],['performance',20,await signup({username:name(),password:fakePassword()}),0]]){
+  assert.equal((await update(who,revision,[['membership_'+plan,1]])).status,200);
+  const pending=(await reserve(who,revision+1)).json.checkout;
+  assert.equal(pending.state,'pending');
+  assert.equal((await auth.membershipPayment.reconcile(signed(paid(pending)))).state,'paid');
+  assert.equal((await update(who,revision+2,items)).status,200);
+  const priced=(await purchase(who,revision+3)).json.checkout;
+  assert.equal(priced.discount_plan,plan);assert.equal(priced.discount_cents,38900*rate/100);
+  assert.equal((await payPurchase(priced)).state,'paid');
+ }
  const actor=role=>({role,user_id:i[role],organization_id:i.org,active:true,mfaVerified:true});
  const ledger=auth.membershipPayment;
  const oldGrant=(await db.query('SELECT grant_id FROM oa_private.fixture_membership_checkouts WHERE id=$1',[order.id])).rows[0].grant_id;
@@ -680,6 +728,9 @@ test('disposable signed membership invoice activates one period and grant atomic
  assert.equal(after.sample_credit_balance,0);assert.equal(after.sample_grants.length,2);
  assert.ok(after.sample_grants.every(g=>g.status==='refunded'));
  assert.equal(after.sample_subscriptions[0].state,'past_due');
+ assert.equal((await update(token,8,items)).status,200);
+ const postRefund=(await purchase(token,9)).json.checkout;
+ assert.equal(postRefund.discount_cents,0);assert.equal(postRefund.discount_plan,null);
  assert.equal(await count('fixture_member_grants'),2);
  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_membership_refunds')).rows[0].n,2);
  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_credit_actions')).rows[0].n,5);
