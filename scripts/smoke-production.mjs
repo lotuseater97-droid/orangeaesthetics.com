@@ -26,7 +26,6 @@ const cases = [
   ['/laser-hair-removal.html', 200],
   ['/microneedling.html', 200],
   ['/pricing.html', 200],
-  ['/provider.html', 200],
   ['/prp.html', 200],
   ['/shop.html', 200],
   ['/skin-tightening.html', 200],
@@ -59,19 +58,18 @@ const pageMarkers = new Map([
   ['/appointment-request.html', '<title>Request an Appointment'],
   ['/about.html', "<title>About | Orange Aesthetics & Wellness"],
   ['/aesthetic-pricing.html', "<title>Aesthetic Treatment Price List | Orange Aesthetics & Wellness"],
-  ['/botox.html', "<title>Botox & Wrinkle Relaxers | Orange Aesthetics & Wellness"],
+  ['/botox.html', "<title>Botox, Dysport & Xeomin | Orange Aesthetics & Wellness"],
   ['/contact.html', "<title>Contact & Visit Us | Orange Aesthetics & Wellness"],
   ['/fillers.html', "<title>Dermal Fillers | Orange Aesthetics & Wellness"],
   ['/iv-combinations.html', "<title>IV Combination Review Chart | Orange Aesthetics"],
   ['/laser-hair-removal.html', "<title>Laser Hair Removal | Orange Aesthetics & Wellness"],
   ['/microneedling.html', "<title>Microneedling & RF Skin Rejuvenation | Orange Aesthetics & Wellness"],
   ['/pricing.html', "<title>IV Therapy Price List | Orange Aesthetics & Wellness"],
-  ['/provider.html', "<title>Our Provider | Orange Aesthetics & Wellness"],
   ['/prp.html', "<title>PRP & Hair Restoration | Orange Aesthetics & Wellness"],
   ['/shop.html', "<title>Neocutis Skincare | Orange Aesthetics"],
   ['/skin-tightening.html', "<title>Skin Tightening | Orange Aesthetics & Wellness"],
   ['/weight-loss.html', "<title>Medical Weight Management | Orange Aesthetics"],
-  ['/wellness.html', "<title>Wellness & IV Therapy | Orange Aesthetics & Wellness"],
+  ['/wellness.html', "<title>Wellness & Complementary Care | Orange Aesthetics & Wellness"],
 ]);
 let failures = 0;
 for (const [path, expected] of cases) {
@@ -91,6 +89,21 @@ for (const [path, expected] of cases) {
     const ok = statusOk && destinationOk && nosniff && framing && referrer && methodAllowed && pageContentOk;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${path}: HTTP ${response.status} (expected ${expected}), destination-ok=${destinationOk}, nosniff=${nosniff}, frame-deny=${framing}, referrer-policy=${referrer}${path === '/api/appointment-request' ? `, allow-post=${methodAllowed}` : ''}${marker ? `, page-content=${pageContentOk}` : ''}`);
     if (!ok) failures++;
+  } catch (error) {
+    console.error(`FAIL ${path}: ${error.message}`);
+    failures++;
+  }
+}
+// Retired provider URL must redirect to the fixed same-origin contact route, not return a biography or generic fallback.
+for (const path of ['/provider.html', '/provider', '/provider/']) {
+  try {
+    const response = await fetch(new URL(path, target), { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(10000) });
+    const location = response.headers.get('location');
+    const destination = location ? new URL(location, target) : null;
+    const ok = response.status === 308 && destination?.origin === target.origin && destination.pathname === '/contact.html' && !destination.search && !destination.hash && response.headers.get('x-content-type-options') === 'nosniff' && response.headers.get('x-frame-options') === 'DENY' && response.headers.get('referrer-policy') === 'strict-origin-when-cross-origin';
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${path}: retired provider redirect, HTTP ${response.status}`);
+    if (!ok) failures++;
+    await response.body?.cancel();
   } catch (error) {
     console.error(`FAIL ${path}: ${error.message}`);
     failures++;
