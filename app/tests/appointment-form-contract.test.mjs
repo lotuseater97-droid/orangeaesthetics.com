@@ -26,5 +26,14 @@ test('appointment phone field enforces telephone-friendly input',()=>{
   assert.match(input[0],/type="tel"/);
   assert.match(input[0],/inputmode="tel"/);
   assert.match(input[0],/minlength="7"/);
-  assert.ok(input[0].includes('pattern="[+0-9(). -]+"'));
+  const pattern=input[0].match(/\bpattern="([^"]+)"/);
+  assert.ok(pattern,'phone input must have a character allowlist');
+  // HTML pattern uses Unicode Sets (v) semantics and matches the whole value.
+  const valid=new RegExp('^(?:'+pattern[1]+')$','v');
+  for(const phone of ['7145550100','(714) 555-0100','+1 714-555-0100','714.555.0100']){
+    assert.ok(valid.test(phone),phone);
+  }
+  for(const invalid of ['','call 7145550100','714/555/0100','7145550100#','7145550100\n','714😀5550100']){
+    assert.equal(valid.test(invalid),false,JSON.stringify(invalid));
+  }
 });
