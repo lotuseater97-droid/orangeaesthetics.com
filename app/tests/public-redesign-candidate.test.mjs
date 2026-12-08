@@ -129,8 +129,8 @@ test('microneedling uses a distinct optimized local illustrative consultation an
 test('laser hair reduction has a distinct optimized illustrative photo and preserves clinical precautions',()=>{
  const body=main(read('laser-hair-removal.html'));
  const image=readFileSync(new URL('../../assets/public/oa-laser-hair-reduction.webp',import.meta.url));
- assert.equal(image.length,67124);
- assert.equal(createHash('sha256').update(image).digest('hex'),'4a4f14d4065cab435b027ea9e6235fa0398f637de954f6ee692fa2fd65c512a5');
+ assert.equal(image.length,62144);
+ assert.equal(createHash('sha256').update(image).digest('hex'),'91b690dac8e3251a072f625619abfd2666bf848bf8da5aae45cc5c00d3b47e9e');
  assert.equal(image.toString('ascii',0,4),'RIFF');
  assert.equal(image.toString('ascii',8,12),'WEBP');
  assert.match(body,/<img src="\/assets\/public\/oa-laser-hair-reduction\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
