@@ -8,6 +8,8 @@ on:
       - 'app/receptionist/speech_grammar.py'
       - 'app/receptionist/call-controller.mjs'
       - 'app/receptionist/turn-detector.mjs'
+      - 'app/receptionist/fixture-bridge.mjs'
+      - 'app/receptionist/real-bridge-demo.mjs'
       - 'app/receptionist/offline-asr.mjs'
       - 'app/receptionist/asr-worker.py'
       - 'app/receptionist/local-tts.mjs'
@@ -54,3 +56,5 @@ jobs:
           node app/receptionist/evaluate-asr.mjs /tmp/oa-asr-results.json
       - name: Exercise actual offline audio through full synthetic call controller
         run: node app/receptionist/real-call-demo.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
+      - name: Exercise real offline audio over localhost synthetic AudioSocket
+        run: node app/receptionist/real-bridge-demo.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
