@@ -75,6 +75,8 @@ try{
    await staff.locator('#callback-booking-agreed').check();
    await staff.getByRole('button',{name:'Confirm staff appointment',exact:true}).click();await wait(staff,'Demo appointment confirmed by staff.');
    assert.match(await row.innerText(),/Appointment confirmed/);
+   await staff.bringToFront();
+   await staff.waitForFunction(()=>document.getElementById('reception-requests-text').textContent==='0 awaiting callback · 0 contacted',null,{timeout:15000});
    await staff.screenshot({path:join(output,'staff-confirmed-callback-'+width+'.png'),fullPage:true});
    await member.locator('#refresh').click();await wait(member,'Synthetic records loaded.');
    assert.match(await member.locator('tbody tr').filter({hasText:'IV wellness'}).innerText(),/closed/);
