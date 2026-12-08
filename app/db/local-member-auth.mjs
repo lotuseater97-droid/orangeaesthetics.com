@@ -6,6 +6,7 @@ import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createLocalMemberDashboard} from './local-member-dashboard.mjs';
 import {createLocalMemberCart} from './local-member-cart.mjs';
 import {createLocalGuestRetail} from './local-guest-retail.mjs';
+import {createLocalMemberCheckin} from './local-member-checkin.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 const derive=promisify(scrypt);
@@ -20,7 +21,7 @@ const valid=(name,password)=>typeof name==='string'&&usernamePattern.test(name)&
 import {brandLocalMemberAuth} from './local-member-auth-brand.mjs';
 export function createLocalMemberAuth({db,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
- const query=db.query,dashboard=createLocalMemberDashboard({db,now}),cart=createLocalMemberCart({db}),guestRetail=createLocalGuestRetail({db,now});
+ const query=db.query,dashboard=createLocalMemberDashboard({db,now}),cart=createLocalMemberCart({db}),guestRetail=createLocalGuestRetail({db,now}),checkin=createLocalMemberCheckin({db,now});
  const dummySalt=randomBytes(16),dummyHash=randomBytes(32);
  const started=[];
  let running=0;
@@ -55,7 +56,7 @@ export function createLocalMemberAuth({db,now=()=>Date.now()}={}){
  async function verify(token){
   if(typeof token!=='string'||!tokenPattern.test(token))return null;
   const result=await query("SELECT a.id FROM oa_private.fixture_member_sessions s JOIN oa_private.fixture_member_accounts a ON a.id=s.member_id WHERE s.token_hash=$1 AND s.expires_at>$2",[digest(token),new Date(now()).toISOString()]);
-  return result.rows.length===1?{user_id:result.rows[0].id,organization_id:syntheticIds.org,active:true,mfaVerified:false,localMember:true}:null;
+  return result.rows.length===1?{user_id:result.rows[0].id,organization_id:syntheticIds.org,active:true,mfaVerified:false,localMember:true,sessionHash:digest(token)}:null;
  }
  async function accountFor({user_id,organization_id}){
   if(organization_id!==syntheticIds.org||!uuid.test(user_id??''))return null;
@@ -67,6 +68,6 @@ export function createLocalMemberAuth({db,now=()=>Date.now()}={}){
  async function logout(token){
   if(typeof token==='string'&&tokenPattern.test(token))await query("DELETE FROM oa_private.fixture_member_sessions WHERE token_hash=$1",[digest(token)]);
  }
- const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail});
+ const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin});
  return brandLocalMemberAuth(api);
 }

@@ -12,3 +12,5 @@ form{display:grid;gap:10px;max-width:600px}label{font-weight:600;font-size:13px}
 .cart-plan-review{padding:16px;border:1px solid #b7cac2;background:#eef3ef;border-radius:6px;margin:12px 0}.cart-plan-review h3{margin:0 0 6px}.cart-plan-review button,.cart-review-actions button{margin:4px 8px 4px 0}.cart-review-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 
 .guest-optin{display:flex;align-items:flex-start;gap:10px;line-height:1.5}.guest-optin input{width:20px;height:20px;flex:0 0 20px;margin:0}
+
+.checkin-code{margin:16px 0;overflow-wrap:anywhere}.checkin-code code{display:block;padding:14px;background:#eef3ef;border:1px solid #b7cac2;border-radius:6px;word-break:break-all}

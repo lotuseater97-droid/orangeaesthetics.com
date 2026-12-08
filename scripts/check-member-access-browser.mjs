@@ -48,7 +48,7 @@ try{
   const token=(await (await response).json()).token;
   await wait('Skincare selections imported.');
   assert.equal(await page.locator('#member-signup-password').inputValue(),'');
-  assert.equal(await page.locator('#workspace-nav button').count(),6);
+  assert.equal(await page.locator('#workspace-nav button').count(),7);
   assert.match(await page.locator('#page-title').innerText(),/My cart/);
   assert.match(await page.locator('#content').innerText(),/\$580\.00/);
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('oa-retail-reference-cart-v1')),null);

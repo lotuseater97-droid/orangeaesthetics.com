@@ -1,0 +1,82 @@
+// Disposable-only credential issuance and staff scan. Scanning is NOT identity verification.
+import {isDisposablePostgres} from './local-postgres-fixture.mjs';
+import {issueOpaqueToken,isWellFormedToken,hashToken,credentialValid} from '../lib/qr-token.mjs';
+import {canResolveQr} from '../lib/checkin-policy.mjs';
+import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
+import {BusinessError} from '../lib/business-api.mjs';
+import {syntheticIds} from '../lib/synthetic-business-store.mjs';
+const org=syntheticIds.org;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const staffRoles=new Set(['owner','manager','clinician','ma']);
+const fail=(code,message)=>{throw new BusinessError(code,message);};
+const unavailable=()=>fail('NOT_FOUND','Check-in credential unavailable; request a new code');
+const date=d=>d instanceof Date?d.toISOString():d;
+function memberScope(actor){
+ if(actor?.role!=='member'||actor.localMember!==true||actor.organization_id!==org||!uuid.test(actor.user_id??'')||!Buffer.isBuffer(actor.sessionHash)||actor.sessionHash.length!==32)fail('FORBIDDEN','Verified demo member required');
+ return actor.user_id;
+}
+function staffScope(actor){
+ if(!staffRoles.has(actor?.role)||actor.mfaVerified!==true||actor.active!==true||actor.organization_id!==org||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Verified demo staff required');
+ return actor.user_id;
+}
+function safeScan(row){
+ return {id:row.id,username:row.username,scanned_at:date(row.scanned_at),status:'scanned',identity_verified:false,eligibility_verified:false,clinical_clearance:'not_granted',redemption:'disabled'};
+}
+export function createLocalMemberCheckin({db,now=()=>Date.now()}={}){
+ if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
+ const run=createPostgresTransactionRunner({pool:db.pool}),attempts=[];
+ function limit(){
+  const at=now();
+  while(attempts.length&&attempts[0]<=at-60000)attempts.shift();
+  if(attempts.length>=120)fail('RATE_LIMIT','Too many demo check-in attempts');
+  attempts.push(at);
+ }
+ // Consistent account -> session -> credential lock ordering for both issuance and scan.
+ async function lockAccount(q,member){
+  return (await q('SELECT id,username FROM oa_private.fixture_member_accounts WHERE id=$1 FOR NO KEY UPDATE',[member])).rows[0];
+ }
+ async function lockSession(q,member){
+  return (await q('SELECT token_hash,expires_at FROM oa_private.fixture_member_sessions WHERE member_id=$1 FOR SHARE',[member])).rows[0];
+ }
+ const active=(session,at,hash)=>session&&Buffer.isBuffer(hash)&&session.token_hash.equals(hash)&&Date.parse(date(session.expires_at))>at;
+ async function issue(actor){
+  const member=memberScope(actor);limit();
+  return run(async({query:q})=>{
+   if(!(await lockAccount(q,member)))fail('UNAUTHENTICATED','Demo account unavailable');
+   const session=await lockSession(q,member),at=now();
+   if(!active(session,at,actor.sessionHash))fail('UNAUTHENTICATED','Demo session unavailable');
+   const issuedAt=new Date(at).toISOString(),expiresAt=new Date(Math.min(at+60000,Date.parse(date(session.expires_at)))).toISOString();
+   const count=(await q('SELECT count(*)::int AS n FROM oa_private.fixture_checkin_credentials WHERE organization_id=$1 AND member_id=$2 AND issued_at>$3',[org,member,new Date(at-60000).toISOString()])).rows[0].n;
+   if(count>=10)fail('RATE_LIMIT','Too many new check-in codes');
+   await q('UPDATE oa_private.fixture_checkin_credentials SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2 AND revoked_at IS NULL AND consumed_at IS NULL',[org,member,issuedAt]);
+   const token=issueOpaqueToken();
+   await q('INSERT INTO oa_private.fixture_checkin_credentials(organization_id,member_id,token_hash,session_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[org,member,hashToken(token),actor.sessionHash,issuedAt,expiresAt]);
+   return {token,issued_at:issuedAt,expires_at:expiresAt,identity_verified:false,clinical_clearance:'not_granted'};
+  });
+ }
+ async function scan(actor,{token}){
+  const staff=staffScope(actor);limit();
+  if(!isWellFormedToken(token))fail('VALIDATION','Invalid check-in code');
+  const digest=hashToken(token);
+  return run(async({query:q})=>{
+   const target=(await q('SELECT member_id FROM oa_private.fixture_checkin_credentials WHERE organization_id=$1 AND token_hash=$2',[org,digest])).rows[0];
+   if(!target)unavailable();
+   const account=await lockAccount(q,target.member_id);
+   if(!account)unavailable();
+   const session=await lockSession(q,account.id);
+   const row=(await q('SELECT id,member_id,session_hash,issued_at,expires_at,revoked_at,consumed_at FROM oa_private.fixture_checkin_credentials WHERE organization_id=$1 AND token_hash=$2 AND member_id=$3 FOR UPDATE',[org,digest,account.id])).rows[0],at=now();
+   if(!row||!active(session,at,row.session_hash)||!credentialValid({issuedAt:date(row.issued_at),expiresAt:date(row.expires_at),revokedAt:row.revoked_at,consumedAt:row.consumed_at,now:new Date(at).toISOString()})||!canResolveQr({expired:Date.parse(date(row.expires_at))<=at,revoked:row.revoked_at!==null,used:row.consumed_at!==null,authenticatedStaff:true}))unavailable();
+   const stamped=new Date(at).toISOString();
+   const changed=await q('UPDATE oa_private.fixture_checkin_credentials SET consumed_at=$3 WHERE organization_id=$1 AND id=$2 AND consumed_at IS NULL AND revoked_at IS NULL',[org,row.id,stamped]);
+   if(changed.rowCount!==1)unavailable();
+   const inserted=(await q('INSERT INTO oa_private.fixture_checkin_scans(organization_id,member_id,credential_id,scanned_by,scanned_at) VALUES($1,$2,$3,$4,$5) RETURNING id,scanned_at',[org,account.id,row.id,staff,stamped])).rows[0];
+   return safeScan({...inserted,username:account.username});
+  });
+ }
+ async function list(actor){
+  const staff=staffScope(actor);
+  const {rows}=await db.query('SELECT s.id,s.scanned_at,a.username FROM oa_private.fixture_checkin_scans s JOIN oa_private.fixture_member_accounts a ON a.id=s.member_id WHERE s.organization_id=$1 AND s.scanned_by=$2 ORDER BY s.scanned_at DESC,s.id LIMIT 50',[org,staff]);
+  return {records:rows.map(safeScan),limit:50,complete:false};
+ }
+ return Object.freeze({issue,scan,list});
+}

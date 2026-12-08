@@ -17,7 +17,9 @@ test('registered demo member accounts persist, enforce isolation and never activ
  let now=Date.now();
  const workforce=randomBytes(32).toString('base64url');
  const manager=randomBytes(32).toString('base64url'),other=randomBytes(32).toString('base64url');
- const sessions=[[workforce,i.owner,i.org],[manager,i.manager,i.org],[other,i.otherOwner,i.otherOrg]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+86400000}));
+ const ma=randomBytes(32).toString('base64url'),noMfa=randomBytes(32).toString('base64url');
+ const sessions=[[workforce,i.owner,i.org],[manager,i.manager,i.org],[other,i.otherOwner,i.otherOrg],[ma,i.ma,i.org]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+86400000}));
+ sessions.push({token:noMfa,user_id:i.clinician,organization_id:i.org,active:true,mfaVerified:false,expiresAt:now+86400000});
  const restart=async()=>{if(runtime){await runtime.close();runtime=null;}runtime=await startLocalBackend({sessions,memberAuth:createLocalMemberAuth({db,now:()=>now}),now:()=>now});};
  await restart();
  const request=async(path,{body,token,origin,method=body===undefined?'GET':'POST'}={})=>{
@@ -151,8 +153,54 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_guest_email_preferences')).rows[0].n,3);
   for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT email FROM oa_private.fixture_guest_retail_drafts')),{code:'42501'});
  });
+ await t.test('short-lived check-in codes rotate, consume atomically, and never authorize identity or treatment',async()=>{
+  const issue=(token=tokenA,body={})=>request('/api/member/check-in/issue',{token,body});
+  const scan=(token,code)=>request('/api/staff/check-in/scan',{token,body:{token:code}});
+  const history=token=>request('/api/staff/check-in/history',{token});
+  assert.equal((await issue(workforce)).status,403);
+  assert.equal((await issue(tokenA,{member_id:(await account(tokenB)).json.account.id})).status,400);
+  assert.equal((await history(tokenA)).status,403);
+  assert.equal((await history(other)).status,403);
+  assert.equal((await history(noMfa)).status,403);
+  const first=(await issue()).json.credential,second=(await issue()).json.credential;
+  assert.match(first.token,/^oa1_[A-Za-z0-9_-]{43}$/);assert.notEqual(first.token,second.token);
+  assert.equal(Date.parse(second.expires_at)-Date.parse(second.issued_at),60000);
+  assert.equal((await scan(ma,first.token)).status,404);
+  assert.equal((await scan(tokenB,second.token)).status,403);
+  assert.equal((await scan(other,second.token)).status,403);
+  assert.equal((await scan(noMfa,second.token)).status,403);
+  assert.equal((await scan(ma,'not-a-code')).status,400);
+  const race=await Promise.all([scan(ma,second.token),scan(workforce,second.token)]);
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,404]);
+  const good=race.find(r=>r.status===200).json.checkin;
+  assert.equal(good.username,a.username);assert.equal(good.status,'scanned');assert.equal(good.identity_verified,false);assert.equal(good.eligibility_verified,false);assert.equal(good.clinical_clearance,'not_granted');assert.equal(good.redemption,'disabled');
+  assert.equal((await scan(ma,second.token)).status,404);
+  const scans=[...(await history(ma)).json.records,...(await history(workforce)).json.records];assert.equal(scans.length,1);assert.deepEqual(scans[0],good);
+  assert.equal((await history(manager)).json.records.length,0);
+  const stored=(await db.query('SELECT token_hash,consumed_at FROM oa_private.fixture_checkin_credentials WHERE member_id=$1 ORDER BY issued_at',[idA])).rows;
+  assert.equal(stored.length,2);assert.ok(stored.every(r=>/^[a-f0-9]{64}$/.test(r.token_hash)));assert.ok(!JSON.stringify(stored).includes(second.token));assert.equal(stored.filter(r=>r.consumed_at).length,1);
+  const expiring=(await issue()).json.credential;now+=60000;
+  assert.equal((await scan(ma,expiring.token)).status,404);
+  const oldSession=(await issue()).json.credential;
+  const rotated=await login(a);assert.equal(rotated.status,200);tokenA=rotated.json.token;
+  assert.equal((await scan(ma,oldSession.token)).status,404);
+  const logoutCode=(await issue(tokenB)).json.credential;
+  assert.equal((await request('/api/demo-member/logout',{token:tokenB,body:{}})).status,200);
+  assert.equal((await scan(ma,logoutCode.token)).status,404);
+  tokenB=(await login(b)).json.token;
+  // Force scan audit insert to fail: consumption must roll back.
+  const rollback=(await issue()).json.credential;
+  await db.query("ALTER TABLE oa_private.fixture_checkin_scans ADD CONSTRAINT fixture_block_scan CHECK (status <> 'scanned') NOT VALID");
+  try{
+   assert.equal((await scan(ma,rollback.token)).status,503);
+   assert.equal((await db.query('SELECT consumed_at FROM oa_private.fixture_checkin_credentials WHERE token_hash=$1',[createHash('sha256').update(rollback.token).digest('hex')])).rows[0].consumed_at,null);
+  }finally{await db.query('ALTER TABLE oa_private.fixture_checkin_scans DROP CONSTRAINT fixture_block_scan');}
+  assert.equal((await scan(ma,rollback.token)).status,200);
+  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT token_hash FROM oa_private.fixture_checkin_credentials')),{code:'42501'});
+ });
  await t.test('persist across local HTTP restart, revoke on logout, expire, preserve workforce isolation',async()=>{
   await restart();
+  assert.ok((await request('/api/staff/check-in/history',{token:ma})).json.records.length>=1);
   assert.equal((await request('/api/owner/guest-retail',{token:workforce})).json.records.length,3);
   assert.equal((await account(tokenA)).json.account.id,idA);
   assert.equal((await request('/api/member/dashboard',{token:tokenA})).json.dashboard.sample_paid_remaining,2);
@@ -176,6 +224,9 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
  const r=await fetch(runtime.origin+'/api/health');assert.equal((await r.json()).memberRegistration,false);
  assert.equal((await fetch(runtime.origin+'/api/member/dashboard')).status,404);
  assert.equal((await fetch(runtime.origin+'/api/member/cart')).status,404);
+ assert.equal((await fetch(runtime.origin+'/api/staff/check-in/history')).status,404);
+ assert.equal((await fetch(runtime.origin+'/api/member/check-in/issue',{method:'POST',headers:{origin:runtime.origin,'content-type':'application/json'},body:'{}'})).status,404);
+ assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/check-in/issue',{method:'POST'}),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,405);
  assert.equal((await fetch(runtime.origin+'/shop.html')).status,404);
  assert.equal((await fetch(runtime.origin+'/guest-checkout')).status,404);
  assert.equal((await fetch(runtime.origin+'/api/owner/guest-retail')).status,404);
