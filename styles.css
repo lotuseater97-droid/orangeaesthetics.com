@@ -121,3 +121,12 @@ header{overflow:visible}header .primary-nav{display:flex;align-items:center;just
 .oa-home-v2 .oa-service-preview-card>a{margin-bottom:24px}
 .oa-home-v2 .oa-service-preview-card>p{margin-bottom:16px}
 @media(max-width:760px){.oa-home-v2 .oa-service-preview img{height:clamp(140px,33vw,180px)}.oa-home-v2 .oa-service-preview-card{padding:0}}
+
+/* Owner preference: treatment scene leads; compact, distinct technology detail supports the explanation. */
+.oa-public-v2 .oa-equipment-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.55fr);align-items:center;gap:clamp(20px,3vw,36px);margin:0 0 24px}
+.oa-public-v2 .oa-equipment-detail>div{min-width:0}
+.oa-public-v2 .oa-equipment-detail>div>p{margin-bottom:0}
+.oa-public-v2 .oa-equipment-photo{margin:0;min-width:0;max-width:340px;width:100%;justify-self:center}
+.oa-equipment-photo img{display:block;width:100%;height:auto;aspect-ratio:3/2;border:1px solid var(--line);border-radius:3px}
+.oa-equipment-photo figcaption{margin-top:6px;font-size:11px;line-height:1.45;color:var(--muted);text-align:right}
+@media(max-width:760px){.oa-public-v2 .oa-equipment-detail{grid-template-columns:minmax(0,1fr);gap:16px}.oa-public-v2 .oa-equipment-photo{max-width:300px}}

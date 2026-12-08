@@ -154,16 +154,20 @@ test('PRP uses an optimized local illustrative still life and retains clinical e
  for(const value of ['Hair regrowth is not guaranteed','not an FDA-authorized combined use','blood draw','This is not a universal schedule','bleeding and infection','Pricing and procedure availability are confirmed during consultation'])assert.ok(body.includes(value),value);
 });
 
-test('skin tightening has a distinct optimized local illustrative photo and preserves non-needling RF education and safety',()=>{
+test('skin tightening leads with the treatment scene and retains a distinct smaller equipment illustration',()=>{
  const body=main(read('skin-tightening.html'));
- const image=readFileSync(new URL('../../assets/public/oa-skin-tightening-consultation.webp',import.meta.url));
- assert.equal(image.length,58326);
- assert.equal(createHash('sha256').update(image).digest('hex'),'cbf94866004323a19880ba4b522ef697b66d97d00c90a7e0cb86a137917f77d0');
- assert.equal(image.toString('ascii',0,4),'RIFF');
- assert.equal(image.toString('ascii',8,12),'WEBP');
- assert.match(body,/<img src="\/assets\/public\/oa-skin-tightening-consultation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
- assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
- assert.equal((body.match(/<img\b/g)||[]).length,1);
+ const files=[['oa-rf-treatment-scene.webp',61044,'e287ef6b6eb3f372a046b24094672a82724ae3d07469fb0b299c8127be1afdce'],['oa-skin-tightening-consultation.webp',58326,'cbf94866004323a19880ba4b522ef697b66d97d00c90a7e0cb86a137917f77d0']];
+ for(const [file,bytes,hash] of files){
+  const image=readFileSync(new URL('../../assets/public/'+file,import.meta.url));
+  assert.equal(image.length,bytes);
+  assert.equal(createHash('sha256').update(image).digest('hex'),hash);
+  assert.equal(image.toString('ascii',0,4),'RIFF');
+  assert.equal(image.toString('ascii',8,12),'WEBP');
+ }
+ assert.match(body,/<figure class="oa-hero-photo"><img src="\/assets\/public\/oa-rf-treatment-scene\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high" decoding="async"><figcaption>Illustrative image<\/figcaption>/);
+ assert.match(body,/<figure class="oa-equipment-photo"><img src="\/assets\/public\/oa-skin-tightening-consultation\.webp" width="1200" height="800" alt="[^"]+" loading="lazy" decoding="async"><figcaption>Illustrative equipment detail<\/figcaption>/);
+ const imageSources=[...body.matchAll(/<img\s+src="([^"]+)"/g)].map(m=>m[1]);
+ assert.deepEqual(imageSources,['/assets/public/oa-rf-treatment-scene.webp','/assets/public/oa-skin-tightening-consultation.webp']);
  assert.doesNotMatch(body,/images\.unsplash\.com/);
  for(const value of ['What is non-needling RF?','no fixed schedule or result is promised','burns, blisters, pigment changes','implanted devices','No skin-lightening outcome is guaranteed','Pricing is consultation-based'])assert.ok(body.includes(value),value);
 });
@@ -187,7 +191,10 @@ test('laser skin rejuvenation education is separate from RF and hair reduction, 
  assert.doesNotMatch(main(read('aesthetic-pricing.html')), /laser skin rejuvenation/i);
  assert.doesNotMatch(skin,/FDA-cleared laser rejuvenation/i);
  assert.match(skin,/AresLite DM40 Plus brochure lists an SR mode/);
- assert.equal((skin.match(/<img\b/g)||[]).length,1);
+ assert.equal((skin.match(/<img\b/g)||[]).length,2);
+ const laserEducation=skin.match(/<div id="laser-rejuvenation"[\s\S]*?<\/div>/)?.[0]||'';
+ assert.ok(laserEducation.includes('not currently offered for treatment booking or pricing'));
+ assert.doesNotMatch(laserEducation,/<img\b/);
 });
 
 

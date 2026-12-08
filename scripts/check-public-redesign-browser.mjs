@@ -10,7 +10,7 @@ if(!modulePath)throw new Error('OA_PLAYWRIGHT_MODULE must point to installed Pla
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=resolve(process.env.OA_BROWSER_OUTPUT||'/tmp/oa-browser-review');
 const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html','contact.html','appointment-request.html','aesthetic-pricing.html','about.html','checkout.html','iv-combinations.html','pricing.html','shop.html','weight-loss.html'];
-const allowed=new Set([...pages,'styles.css','shop.js','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp','assets/public/oa-microneedling-consultation.webp','assets/public/oa-laser-hair-reduction.webp','assets/public/oa-prp-preparation.webp','assets/public/oa-skin-tightening-consultation.webp','assets/public/oa-wellness-lifestyle.webp']);
+const allowed=new Set([...pages,'styles.css','shop.js','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp','assets/public/oa-microneedling-consultation.webp','assets/public/oa-laser-hair-reduction.webp','assets/public/oa-prp-preparation.webp','assets/public/oa-skin-tightening-consultation.webp','assets/public/oa-rf-treatment-scene.webp','assets/public/oa-wellness-lifestyle.webp']);
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.js':'text/javascript; charset=utf-8'};
 const server=createServer(async(req,res)=>{
  try{
@@ -84,6 +84,23 @@ try{
     assert.equal(await summary.locator('..').evaluate(el=>el.open),false);
     await summary.blur();
    }
+   if(path==='skin-tightening.html'){
+    const hero=page.locator('.oa-hero-photo img');
+    const detail=page.locator('.oa-equipment-detail .oa-equipment-photo img');
+    assert.equal(await hero.getAttribute('src'),'/assets/public/oa-rf-treatment-scene.webp');
+    assert.equal(await detail.count(),1);
+    assert.equal(await detail.getAttribute('src'),'/assets/public/oa-skin-tightening-consultation.webp');
+    assert.equal(await detail.getAttribute('loading'),'lazy');
+    await detail.scrollIntoViewIfNeeded();
+    await detail.evaluate(image=>image.decode());
+    assert.equal(await detail.evaluate(image=>image.naturalWidth),1200);
+    assert.equal(await detail.evaluate(image=>image.naturalHeight),800);
+    assert.ok(await detail.isVisible());
+    const heroBox=await hero.boundingBox(),detailBox=await detail.boundingBox();
+    assert.ok(heroBox&&detailBox&&detailBox.width<=341&&detailBox.width<=heroBox.width+2,'equipment detail should remain secondary at '+width+'px');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'RF detail must not overflow');
+    await page.evaluate(()=>window.scrollTo(0,0));
+   }
    // Save all public pages at each width, before any interaction changes the default view.
    await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
    if(path==='shop.html'){
@@ -127,7 +144,7 @@ try{
   await context.close();
  }
  await writeFile(join(output,'browser-results.json'),JSON.stringify({checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External and non-read requests are blocked; local assets and fallback font layout only. All 20 pages captured at four widths. Local-only skincare planning bag, IV review safeguard, and empty membership preselection exercised. Screenshots require visual review.',results},null,2));
- console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; ten distinct local WebP assets and homepage service previews decoded successfully; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
+ console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; eleven distinct local WebP assets, RF equipment detail and homepage service previews decoded successfully; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
 }finally{
  if(browser)await browser.close();
  await new Promise(ok=>server.close(ok));
