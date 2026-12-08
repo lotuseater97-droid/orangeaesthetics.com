@@ -9,12 +9,15 @@ export class DemoStore {
   this.db=new DatabaseSync(path);this.catalog=catalog;
   this.db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,state TEXT NOT NULL,updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,result TEXT NOT NULL); CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,body TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS outbox(request_id TEXT PRIMARY KEY REFERENCES requests(id),status TEXT NOT NULL);");
   installStaffTables(this.db);
+  this.db.exec("CREATE TABLE IF NOT EXISTS sms_consent(contact TEXT PRIMARY KEY,stopped INTEGER NOT NULL);");
  }
  handle(event,now=Date.now()){
   validateEvent(event);
   if(!Number.isSafeInteger(now)||now<0)throw Error("Invalid clock");
   const key=event.channel+":"+event.eventId, sid=event.channel+":"+event.sessionId;
-  const fp=createHash("sha256").update(json([event.channel,event.sessionId,event.type,event.text??null,event.confidence??null])).digest("hex");
+  const contact=event.channel==="sms"?(event.contactId??event.sessionId):null;
+  if(contact!==null&&!/^demo-[a-zA-Z0-9_-]{1,80}$/.test(contact))throw Error("Invalid synthetic contact");
+  const fp=createHash("sha256").update(json([event.channel,event.sessionId,event.type,event.text??null,event.confidence??null,contact])).digest("hex");
   this.db.exec("BEGIN IMMEDIATE");
   try {
    const prev=this.db.prepare("SELECT fingerprint,result FROM events WHERE id=?").get(key);
@@ -23,7 +26,9 @@ export class DemoStore {
    let state=row?JSON.parse(row.state):fresh();
    if(row&&now<row.updated)throw Error("Event clock regression");
    if(row&&now-row.updated>15*60*1000){const stopped=state.stopped;state={...fresh(state.lang),stopped}}
+   if(contact!==null){const consent=this.db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(contact);if(consent)state.stopped=Boolean(consent.stopped)}
    const r=step(state,event,this.catalog);
+   if(contact!==null&&["opt_in","opt_out"].includes(r.action))this.db.prepare("INSERT INTO sms_consent VALUES (?,?) ON CONFLICT(contact) DO UPDATE SET stopped=excluded.stopped").run(contact,r.state.stopped?1:0);
    let requestId=null;
    if(r.request){
     requestId="demo-"+randomUUID();

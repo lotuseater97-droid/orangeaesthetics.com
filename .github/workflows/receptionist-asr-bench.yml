@@ -1,0 +1,43 @@
+name: Receptionist offline Vosk benchmark
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/asr-benchmark.py'
+      - 'app/receptionist/vosk_adapter.py'
+      - 'app/receptionist/evaluate-asr.mjs'
+      - '.github/workflows/receptionist-asr-bench.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install explicit benchmark-only open-source dependencies
+        run: |
+          python -m pip install 'vosk==0.3.45'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg unzip
+      - name: Fetch official candidate models into temporary runner storage
+        run: |
+          mkdir -p /tmp/oa-models
+          cd /tmp/oa-models
+          for model in vosk-model-small-en-us-0.15 vosk-model-small-es-0.42; do
+            curl --fail --location --retry 2 --max-time 90 --output "$model.zip" "https://alphacephei.com/vosk/models/$model.zip"
+            sha256sum "$model.zip"
+            unzip -q "$model.zip"
+          done
+      - name: Run real local ASR on synthesized narrowband test phrases
+        run: |
+          python app/receptionist/asr-benchmark.py --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42 > /tmp/oa-asr-results.json
+          node app/receptionist/evaluate-asr.mjs /tmp/oa-asr-results.json
