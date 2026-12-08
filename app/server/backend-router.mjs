@@ -105,7 +105,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  const routes=backendRoutes({memberRegistration:!!memberAuth});
  if(memberAuth?.membershipPayment)routes.push({method:'POST',path:'/api/member/test-membership-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.purchaseCheckout)routes.push({method:'POST',path:'/api/member/test-purchase-checkout',access:'explicit disposable test only; own cart'});
- if(memberAuth?.checkoutReview)routes.push({method:'GET',path:'/api/member/test-orders',access:'own disposable test orders'},{method:'POST',path:'/api/member/test-checkout-confirm',access:'explicit local simulator only'},{method:'GET',path:'/api/owner/test-commerce',access:'MFA owner disposable accounting'});
+ if(memberAuth?.checkoutReview)routes.push({method:'GET',path:'/api/member/test-orders',access:'own disposable test orders'},{method:'POST',path:'/api/member/test-checkout-confirm',access:'explicit local simulator only'},{method:'GET',path:'/api/owner/test-commerce',access:'MFA owner disposable accounting'},{method:'POST',path:'/api/member/test-membership-cancel',access:'own disposable renewal cancellation'});
  const trusted=sessions.map(s=>{
   if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
   return {digest:hash(s.token),user_id:s.user_id,organization_id:s.organization_id,expiresAt:s.expiresAt,mfaVerified:s.mfaVerified,active:s.active};
@@ -224,6 +224,11 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     return json(200,{checkin:await memberAuth.checkin.scan(actor,payload)});
    }
    if(path==='/api/owner/test-commerce'){queryParams(url,[]);await owner(token);return json(200,{commerce:await memberAuth.checkoutReview.owner(actor)});}
+   if(path==='/api/member/test-membership-cancel'){
+    queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true||req.headers.origin!==origin)fail('FORBIDDEN','Registered same-origin demo member required');
+    const payload=await readJson(req);if(!exact(payload,['subscription_id']))fail('VALIDATION','Invalid test cancellation fields');
+    return json(200,{cancellation:await memberAuth.membershipPayment.cancel(actor,payload)});
+   }
    if(path==='/api/member/test-orders'||path==='/api/member/test-checkout-confirm'){
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
     if(path.endsWith('test-orders'))return json(200,{orders:await memberAuth.checkoutReview.own(actor)});
