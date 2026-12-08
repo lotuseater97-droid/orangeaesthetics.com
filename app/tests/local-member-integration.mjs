@@ -1,7 +1,7 @@
 // Explicit disposable SQL integration; no hosted account.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomBytes,createHash} from 'node:crypto';
+import {randomBytes,createHash,randomUUID} from 'node:crypto';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../db/local-member-auth.mjs';
 import {startLocalBackend} from '../server/local-backend.mjs';
@@ -16,7 +16,8 @@ test('registered demo member accounts persist, enforce isolation and never activ
  t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
  let now=Date.now();
  const workforce=randomBytes(32).toString('base64url');
- const sessions=[{token:workforce,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:now+86400000}];
+ const manager=randomBytes(32).toString('base64url'),other=randomBytes(32).toString('base64url');
+ const sessions=[[workforce,i.owner,i.org],[manager,i.manager,i.org],[other,i.otherOwner,i.otherOrg]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+86400000}));
  const restart=async()=>{if(runtime){await runtime.close();runtime=null;}runtime=await startLocalBackend({sessions,memberAuth:createLocalMemberAuth({db,now:()=>now}),now:()=>now});};
  await restart();
  const request=async(path,{body,token,origin,method=body===undefined?'GET':'POST'}={})=>{
@@ -120,8 +121,39 @@ test('registered demo member accounts persist, enforce isolation and never activ
   assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
   for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_member_carts')),{code:'42501'});
  });
+ await t.test('retail-only guest capture records optional email preference, never grants marketing eligibility or account access',async()=>{
+  const endpoint='/api/demo-guest-retail/checkout',ownerPath='/api/owner/guest-retail';
+  const guest={request_id:randomUUID(),first_name:'Demo',last_name:'Customer A',email:'demo-alpha@example.invalid',items:[['neocutis_bio_serum_firm_30ml',2]],email_marketing:true};
+  const submit=body=>request(endpoint,{body});
+  for(const body of [{...guest,email:'real@example.com'},{...guest,email_marketing:'true'},{...guest,items:[['iv_basic_hydration',1]]},{...guest,items:[['membership_elite',1]]},{...guest,items:[['neocutis_bio_serum_firm_30ml',1,100]]},{...guest,items:[]},{...guest,role:'owner'},{...guest,card:'fake'}])assert.equal((await submit(body)).status,400);
+  assert.equal((await request(endpoint,{body:guest,origin:'https://foreign.invalid'})).status,403);
+  const result=await Promise.all([submit(guest),submit(guest)]);
+  assert.equal(result[0].status,200);assert.deepEqual(result[0].json,result[1].json);
+  const draft=result[0].json.draft;
+  assert.equal(draft.subtotal_cents,58000);assert.equal(draft.status,'draft_only');assert.equal(draft.account_created,false);assert.equal(draft.payment,'disabled');assert.equal(draft.marketing_eligible,false);
+  assert.ok(!JSON.stringify(draft).includes(guest.email));
+  assert.equal((await submit({...guest,email_marketing:false})).status,409);
+  const declined=await submit({...guest,request_id:randomUUID(),email:'demo-beta@example.invalid',email_marketing:false});assert.equal(declined.status,200);
+  for(const token of [tokenA,manager,other])assert.equal((await request(ownerPath,{token})).status,403);
+  assert.equal((await request(ownerPath)).status,401);
+  let data=(await request(ownerPath,{token:workforce})).json;
+  assert.equal(data.records.length,2);assert.equal(data.eligible_recipients,0);assert.equal(data.delivery,'disabled');
+  assert.equal(data.records.find(r=>r.id===draft.id).email_preference,'requested_pending_verification');
+  assert.equal(data.records.find(r=>r.id===declined.json.draft.id).email_preference,'not_requested');
+  assert.equal(data.records.find(r=>r.id===draft.id).disclosure_version,'guest-email-demo-v1');
+  assert.equal((await request(ownerPath+'/suppress',{token:manager,body:{draft_id:draft.id}})).status,403);
+  assert.equal((await request(ownerPath+'/suppress',{token:workforce,body:{draft_id:draft.id}})).status,200);
+  assert.equal((await submit({...guest,request_id:randomUUID()})).status,200);
+  data=(await request(ownerPath,{token:workforce})).json;
+  assert.equal(data.records.filter(r=>r.email===guest.email).length,2);
+  assert.ok(data.records.filter(r=>r.email===guest.email).every(r=>r.email_preference==='suppressed'&&!r.marketing_eligible));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,2);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_guest_email_preferences')).rows[0].n,3);
+  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT email FROM oa_private.fixture_guest_retail_drafts')),{code:'42501'});
+ });
  await t.test('persist across local HTTP restart, revoke on logout, expire, preserve workforce isolation',async()=>{
   await restart();
+  assert.equal((await request('/api/owner/guest-retail',{token:workforce})).json.records.length,3);
   assert.equal((await account(tokenA)).json.account.id,idA);
   assert.equal((await request('/api/member/dashboard',{token:tokenA})).json.dashboard.sample_paid_remaining,2);
   assert.equal((await request('/api/member/cart',{token:tokenA})).json.cart.one_time_cents,81800);
@@ -145,6 +177,10 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
  assert.equal((await fetch(runtime.origin+'/api/member/dashboard')).status,404);
  assert.equal((await fetch(runtime.origin+'/api/member/cart')).status,404);
  assert.equal((await fetch(runtime.origin+'/shop.html')).status,404);
+ assert.equal((await fetch(runtime.origin+'/guest-checkout')).status,404);
+ assert.equal((await fetch(runtime.origin+'/api/owner/guest-retail')).status,404);
+ assert.equal((await fetch(runtime.origin+'/api/demo-guest-retail/checkout',{method:'POST',headers:{origin:runtime.origin,'content-type':'application/json'},body:'{}'})).status,404);
+ assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/demo-guest-retail/checkout',{method:'POST'}),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,405);
  assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/cart'),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,404);
  assert.equal((await worker.fetch(new Request('https://orangeaesthetics.com/api/member/dashboard'),{ASSETS:{fetch:async()=>{throw Error('Private route');}}})).status,404);
  for(const path of ['/api/demo-member/signup','/api/demo-member/login','/api/demo-member/logout']){

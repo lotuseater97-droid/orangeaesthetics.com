@@ -365,3 +365,9 @@ test('public membership choices remain inquiry links, with only allowlisted loca
  for(const plan of ['wellness','performance','elite'])assert.ok(html.includes('href="/appointment-request.html?membership='+plan+'" data-member-plan="'+plan+'"'));
  assert.doesNotMatch(html,/\/portal#plan-/);
 });
+
+test('public checkout describes planned guest option without live contact capture',()=>{
+ const html=main(read('checkout.html'));
+ assert.match(html,/data-guest-preview href="\/contact\.html">Ask about guest checkout/);
+ assert.doesNotMatch(html,/\/guest-checkout|\/api\/demo-guest-retail|<input\b[^>]*type="email"/);
+});

@@ -6,6 +6,7 @@ import {createTransactionalBusinessService} from '../lib/transactional-business-
 import {visibleWorkspaces} from '../lib/business-navigation.mjs';
 import {allowedNext,requireIdempotencyKey} from '../lib/workflow-rules.mjs';
 import {isLocalMemberAuth} from '../db/local-member-auth-brand.mjs';
+import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 
 const tokenPattern=/^[A-Za-z0-9_-]{43,128}$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -32,7 +33,10 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/demo-member/logout',access:'own synthetic session'},
  {method:'GET',path:'/api/member/dashboard',access:'own registered demo member; read only'},
  {method:'GET',path:'/api/member/cart',access:'own registered demo member; draft only'},
- {method:'POST',path:'/api/member/cart/update',access:'own registered demo member; draft only'}
+ {method:'POST',path:'/api/member/cart/update',access:'own registered demo member; draft only'},
+ {method:'POST',path:'/api/demo-guest-retail/checkout',access:'same-origin disposable retail-only draft'},
+ {method:'GET',path:'/api/owner/guest-retail',access:'MFA fixture owner; demo contacts only'},
+ {method:'POST',path:'/api/owner/guest-retail/suppress',access:'MFA fixture owner; suppress only'}
 ]);
 export const backendRoutes=({memberRegistration=false}={})=>structuredClone(memberRegistration?[...routeDefs,...registrationRoutes]:routeDefs);
 function uniqueHeaders(req){
@@ -129,6 +133,13 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    if(method!==route.method)return json(405,{error:'METHOD'},{allow:route.method});
    if(method==='GET'&&((req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||req.headers['transfer-encoding']!==undefined))fail('VALIDATION','GET body prohibited');
    if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false,memberRegistration:!!memberAuth,fixtureTokenAccess:trusted.length>0});}
+   if(path==='/api/demo-guest-retail/checkout'){
+    queryParams(url,[]);
+    if(req.headers.origin!==origin||req.headers.authorization!==undefined)fail('FORBIDDEN','Anonymous same-origin fixture required');
+    const payload=await readJson(req);
+    if(!exact(payload,['request_id','first_name','last_name','email','items','email_marketing']))fail('VALIDATION','Invalid guest fields');
+    return json(200,{draft:await memberAuth.guestRetail.capture(payload)});
+   }
    if(path.startsWith('/api/demo-member/')){
     queryParams(url,[]);
     if(!memberAuth||req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
@@ -147,7 +158,15 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     }
    }
    const token=getToken(req),actor=await identity(token);
-   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true});}
+   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org});}
+   if(path==='/api/owner/guest-retail'||path==='/api/owner/guest-retail/suppress'){
+    queryParams(url,[]);await owner(token);
+    if(path==='/api/owner/guest-retail')return json(200,await memberAuth.guestRetail.list(actor));
+    if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);
+    if(!exact(payload,['draft_id']))fail('VALIDATION','Invalid suppression fields');
+    return json(200,await memberAuth.guestRetail.suppress(actor,payload));
+   }
    if(path==='/api/member/me'){queryParams(url,[]);if(actor.role!=='member')fail('FORBIDDEN','Member required');return json(200,{account:actor.account??{id:actor.user_id,status:'synthetic',benefits:'unavailable_pending_policy',billing:'disabled'}});}
    if(path==='/api/member/cart'||path==='/api/member/cart/update'){
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');

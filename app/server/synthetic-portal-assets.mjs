@@ -10,10 +10,14 @@ const headers=Object.freeze({'cache-control':'no-store','x-content-type-options'
 export async function createPortalAssetHandler({memberPreview=false}={}){
  const assets=new Map(await Promise.all(Object.entries(definitions).map(async ([path,[file,type]])=>[path,{type,body:await readFile(new URL(file,import.meta.url))}])));
  if(memberPreview){
+  for(const [path,file,type] of [['/guest-checkout','../prototypes/guest-retail.html','text/html; charset=utf-8'],['/guest-retail.mjs','../prototypes/guest-retail.mjs','text/javascript; charset=utf-8']]){
+   assets.set(path,{type,body:await readFile(new URL(file,import.meta.url))});
+  }
   for(const path of ['/shop.html','/checkout.html','/memberships.html','/pricing.html']){
    let html=await readFile(new URL('../..'+path,import.meta.url),'utf8');
    html=html.replace(/<link rel="canonical"[^>]*>/g,'').replace(/href="\/styles\.css\?[^"]+"/g,'href="/styles.css"');
    html=html.replace(/data-demo-signup href="\/contact\.html">Ask about free account access/g,'data-demo-signup href="/portal#checkout">Create free demo account').replace(/data-demo-login href="\/contact\.html">Contact us about your membership/g,'data-demo-login href="/portal#checkout-login">Sign in to demo account');
+   if(path==='/checkout.html')html=html.replace('data-guest-preview href="/contact.html">Ask about guest checkout','data-guest-preview href="/guest-checkout">Continue as guest');
    // Only known public plan links become local checkout intents. Public files retain inquiry fallback.
    if(path==='/memberships.html'){
     html=html.replace(/href="\/appointment-request\.html\?membership=(wellness|performance|elite)" data-member-plan="\1" aria-label="Request (Wellness|Performance|Elite) membership enrollment"/g,(_,code,name)=>'href="/portal#plan-'+code+'" data-member-plan="'+code+'" aria-label="Review '+name+' membership in cart"');

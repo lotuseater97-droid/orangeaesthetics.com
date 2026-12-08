@@ -9,7 +9,7 @@ const adminPassword='oa_fixture_ci_only_not_a_secret';
 const providerKeys=['DATABASE_URL','NEON_DEV_DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_TEST_SECRET_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_PUBLISHABLE_KEY','OIDC_ISSUER','OIDC_AUDIENCE','OIDC_JWKS_URL','SESSION_SECRET'];
 const localFixtures=new WeakSet();
 export const isDisposablePostgres=value=>localFixtures.has(value);
-const sqlPaths=Object.freeze(['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql','db/local-member-fixture.sql','db/local-member-dashboard-fixture.sql','db/local-member-cart-fixture.sql']);
+const sqlPaths=Object.freeze(['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql','db/local-member-fixture.sql','db/local-member-dashboard-fixture.sql','db/local-member-cart-fixture.sql','db/local-guest-retail-fixture.sql']);
 export const localSqlPaths=()=>[...sqlPaths];
 export function requireDisposableConfig(env=process.env){
  if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');

@@ -41,6 +41,11 @@ jobs:
           OA_DISPOSABLE_POSTGRES: '1'
         run: |
           OA_PLAYWRIGHT_MODULE="$GITHUB_WORKSPACE/app/node_modules/playwright/index.mjs" OA_PORTAL_OUTPUT="$RUNNER_TEMP/oa-portal-review" node scripts/check-member-access-browser.mjs
+      - name: Test retail guest contact capture and owner preference controls
+        env:
+          OA_DISPOSABLE_POSTGRES: '1'
+        run: |
+          OA_PLAYWRIGHT_MODULE="$GITHUB_WORKSPACE/app/node_modules/playwright/index.mjs" OA_PORTAL_OUTPUT="$RUNNER_TEMP/oa-portal-review" node scripts/check-guest-retail-browser.mjs
       - name: Save synthetic screenshots and checks
         if: always()
         uses: actions/upload-artifact@v4
