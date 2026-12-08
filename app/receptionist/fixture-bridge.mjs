@@ -17,9 +17,9 @@ export async function startFixtureBridge({synthetic,store,recognize,synthesize,o
  const server=net.createServer({pauseOnConnect:true},socket=>{
   if(closing||consumed||sockets.size>=1||socket.remoteAddress!=="127.0.0.1"){stats.rejected++;socket.destroy();return}
   sockets.add(socket);socket.setNoDelay(true);
-  let authenticated=false,finished=false,call=null,first=Buffer.alloc(0),total=0,busy=false;
+  let authenticated=false,finished=false,call=null,first=Buffer.alloc(0),total=0,busy=false,terminalQueued=false;
   const inputDecoder=paced?new AudioSocketDecoder({includeWire:true}):null;
-  const writer=paced?new PacedWriter({write:frame=>write(socket,frame),onDrain:()=>{if(call?.closed)complete()},onError:()=>socket.destroy()}):null;
+  const writer=paced?new PacedWriter({write:frame=>write(socket,frame),onDrain:()=>{if(terminalQueued)complete()},onError:()=>socket.destroy()}):null;
   if(writer)writers.add(writer);
   function complete(){if(!finished&&!socket.destroyed){finished=true;stats.completed++;socket.end()}}
   const deadline=setTimeout(()=>socket.destroy(),maxCallMs);
@@ -69,7 +69,7 @@ export async function startFixtureBridge({synthetic,store,recognize,synthesize,o
   async function send(results){
    for(const result of results){
     if(socket.destroyed)break;
-    if(paced){writer.enqueue(result.frames)}else{for(const frame of result.frames)await write(socket,frame)}
+    if(paced){if(result.frames.some(frame=>frame[0]===0))terminalQueued=true;writer.enqueue(result.frames)}else{for(const frame of result.frames)await write(socket,frame)}
     // Synthetic test observation only, never exposed through the network.
     onResult({action:result.action,message:result.message,requestId:result.requestId,phase:call.phase,lang:call.lang,frames:result.frames.length});
    }
