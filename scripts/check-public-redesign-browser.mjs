@@ -10,7 +10,7 @@ if(!modulePath)throw new Error('OA_PLAYWRIGHT_MODULE must point to installed Pla
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=resolve(process.env.OA_BROWSER_OUTPUT||'/tmp/oa-browser-review');
 const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html','contact.html','appointment-request.html','aesthetic-pricing.html','about.html','checkout.html','iv-combinations.html','pricing.html','shop.html','weight-loss.html'];
-const allowed=new Set([...pages,'styles.css','shop.js','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp','assets/public/oa-microneedling-consultation.webp','assets/public/oa-laser-hair-reduction.webp','assets/public/oa-prp-preparation.webp','assets/public/oa-skin-tightening-consultation.webp']);
+const allowed=new Set([...pages,'styles.css','shop.js','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp','assets/public/oa-microneedling-consultation.webp','assets/public/oa-laser-hair-reduction.webp','assets/public/oa-prp-preparation.webp','assets/public/oa-skin-tightening-consultation.webp','assets/public/oa-wellness-lifestyle.webp']);
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.js':'text/javascript; charset=utf-8'};
 const server=createServer(async(req,res)=>{
  try{
@@ -52,7 +52,7 @@ try{
    assert.equal(info.h1,1,path+' H1');
    assert.ok(info.scrollWidth<=info.viewport+2,path+' at '+width+'px overflows: '+JSON.stringify(info));
    assert.ok(await page.locator('header').getByRole('link',{name:'Wellness',exact:true}).isVisible(),path+' wellness navigation');
-   if(['index.html','aesthetics.html','iv-therapy.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html'].includes(path)){
+   if(['index.html','aesthetics.html','iv-therapy.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','wellness.html'].includes(path)){
     const photo=page.locator('.oa-hero-photo img');
     await photo.evaluate(image=>image.decode());
     assert.equal(await photo.evaluate(image=>image.naturalWidth),1200);
@@ -127,7 +127,7 @@ try{
   await context.close();
  }
  await writeFile(join(output,'browser-results.json'),JSON.stringify({checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External and non-read requests are blocked; local assets and fallback font layout only. All 20 pages captured at four widths. Local-only skincare planning bag, IV review safeguard, and empty membership preselection exercised. Screenshots require visual review.',results},null,2));
- console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; nine distinct local WebP assets and homepage service previews decoded successfully; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
+ console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; ten distinct local WebP assets and homepage service previews decoded successfully; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
 }finally{
  if(browser)await browser.close();
  await new Promise(ok=>server.close(ok));

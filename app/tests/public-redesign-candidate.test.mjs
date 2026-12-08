@@ -206,3 +206,19 @@ test('device descriptions name verified reference models without branding the il
  assert.match(botox,/href="https:\/\/www\.galderma\.com\/dysport"/);
  assert.match(botox,/href="https:\/\/www\.xeominaesthetic\.com\//);
 });
+
+
+test('Wellness has its own local illustrative lifestyle image and preserves its three independent pathways',()=>{
+ const body=main(read('wellness.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-wellness-lifestyle.webp',import.meta.url));
+ assert.equal(image.length,117180);
+ assert.equal(createHash('sha256').update(image).digest('hex'),'9135262d110a2a5b94ab2da6b25b1acff9ac322fa2da8be17464942bd2e98a99');
+ assert.equal(image.toString('ascii',0,4),'RIFF');
+ assert.equal(image.toString('ascii',8,12),'WEBP');
+ assert.match(body,/<img src="\/assets\/public\/oa-wellness-lifestyle\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.equal((body.match(/<img\b/g)||[]).length,1);
+ assert.equal((body.match(/<section\b/g)||[]).length,3);
+ for(const value of ['Orange Aesthetics &amp; Wellness','Pacific Urgent Care &amp; Family Medicine','Flourish Longer with Kaja','independent unpaid referral partner','No shared booking','https://pacific-uc.com/','https://flourishlonger.com/'])assert.ok(body.includes(value),value);
+ assert.doesNotMatch(main(read('index.html')), /oa-wellness-lifestyle|Flourish Longer|Pacific Urgent Care/);
+});
