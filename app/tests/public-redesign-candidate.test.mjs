@@ -157,8 +157,8 @@ test('PRP uses an optimized local illustrative still life and retains clinical e
 test('skin tightening has a distinct optimized local illustrative photo and preserves non-needling RF education and safety',()=>{
  const body=main(read('skin-tightening.html'));
  const image=readFileSync(new URL('../../assets/public/oa-skin-tightening-consultation.webp',import.meta.url));
- assert.equal(image.length,69318);
- assert.equal(createHash('sha256').update(image).digest('hex'),'9a7b49463497ccf8bd19647fae9d0429aa483c42d49bdff9cafdfc14d91cac32');
+ assert.equal(image.length,58326);
+ assert.equal(createHash('sha256').update(image).digest('hex'),'cbf94866004323a19880ba4b522ef697b66d97d00c90a7e0cb86a137917f77d0');
  assert.equal(image.toString('ascii',0,4),'RIFF');
  assert.equal(image.toString('ascii',8,12),'WEBP');
  assert.match(body,/<img src="\/assets\/public\/oa-skin-tightening-consultation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
@@ -221,4 +221,16 @@ test('Wellness has its own local illustrative lifestyle image and preserves its 
  assert.equal((body.match(/<section\b/g)||[]).length,3);
  for(const value of ['Orange Aesthetics &amp; Wellness','Pacific Urgent Care &amp; Family Medicine','Flourish Longer with Kaja','independent unpaid referral partner','No shared booking','https://pacific-uc.com/','https://flourishlonger.com/'])assert.ok(body.includes(value),value);
  assert.doesNotMatch(main(read('index.html')), /oa-wellness-lifestyle|Flourish Longer|Pacific Urgent Care/);
+});
+
+
+test('RF equipment illustration and treatment metadata distinguish the applicators and preserve service gates',()=>{
+ const skin=read('skin-tightening.html'),laser=read('laser-hair-removal.html');
+ assert.match(skin,/alt="Illustrative silver RF applicator with a transparent electrode tip and black collar beside a treatment machine"/);
+ assert.match(main(skin),/broad cooling attachment is distinct from the fractional RF treatment handpiece/);
+ assert.match(main(skin),/verify the applicable handpiece, device labeling and suitability/);
+ assert.match(skin,/<meta name="description" content="Explore non-needling radiofrequency skin tightening consultations and learn about laser skin rejuvenation under clinical review in Orange, CA\."/);
+ assert.match(main(skin),/not currently offered for treatment booking or pricing/);
+ assert.doesNotMatch(laser,/<meta name="description"[^>]*introductory treatment/);
+ assert.match(laser,/<meta name="description"[^>]*consultation-based pricing/);
 });
