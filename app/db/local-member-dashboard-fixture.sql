@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_member_grants (
  member_id uuid NOT NULL,
  subscription_id uuid NOT NULL,
  quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 100),
- status text NOT NULL CHECK(status IN ('paid','pending','refunded')),
+ status text NOT NULL CHECK(status IN ('paid','pending','review','refunded')),
  valid_from timestamptz NOT NULL,
  expires_at timestamptz NOT NULL CHECK(expires_at>valid_from),
  UNIQUE(member_id,id),
