@@ -130,3 +130,6 @@ header{overflow:visible}header .primary-nav{display:flex;align-items:center;just
 .oa-equipment-photo img{display:block;width:100%;height:auto;aspect-ratio:3/2;border:1px solid var(--line);border-radius:3px}
 .oa-equipment-photo figcaption{margin-top:6px;font-size:11px;line-height:1.45;color:var(--muted);text-align:right}
 @media(max-width:760px){.oa-public-v2 .oa-equipment-detail{grid-template-columns:minmax(0,1fr);gap:16px}.oa-public-v2 .oa-equipment-photo{max-width:300px}}
+
+/* RF microneedling secondary treatment scene: keep the existing compact card grid. */
+.oa-public-v2 .oa-rf-treatment-photo{align-self:center;max-width:340px;margin:12px 0 0}

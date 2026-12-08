@@ -121,7 +121,17 @@ test('microneedling uses a distinct optimized local illustrative consultation an
  assert.equal(image.toString('ascii',8,12),'WEBP');
  assert.match(body,/<img src="\/assets\/public\/oa-microneedling-consultation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
  assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
- assert.equal((body.match(/<img\b/g)||[]).length,1);
+ assert.equal((body.match(/<img\b/g)||[]).length,2);
+ const rf=readFileSync(new URL('../../assets/public/oa-rf-microneedling-treatment.webp',import.meta.url));
+ assert.equal(rf.length,72126);
+ assert.equal(createHash('sha256').update(rf).digest('hex'),'63f19dc07e468a3fc85f37fdd85191f9fe98abad1105716989a150e6c77a49f1');
+ assert.equal(rf.toString('ascii',0,4),'RIFF');
+ assert.equal(rf.toString('ascii',8,12),'WEBP');
+ assert.match(body,/<figure class="oa-equipment-photo oa-rf-treatment-photo"><img src="\/assets\/public\/oa-rf-microneedling-treatment\.webp" width="1200" height="800" alt="[^"]+" loading="lazy" decoding="async"><figcaption>Illustrative RF treatment scene<\/figcaption>/);
+ const rfCard=body.match(/<article class="oa-card"><h3>RF microneedling<\/h3>[\s\S]*?<\/article>/)?.[0]||'';
+ assert.ok(rfCard.includes('/assets/public/oa-rf-microneedling-treatment.webp'));
+ assert.deepEqual([...body.matchAll(/<img src="([^"]+)"/g)].map(m=>m[1]),['/assets/public/oa-microneedling-consultation.webp','/assets/public/oa-rf-microneedling-treatment.webp']);
+ assert.doesNotMatch(body,/oa-rf-treatment-scene\.webp|oa-skin-tightening-consultation\.webp/);
  assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|oa-wrinkle-relaxer-consultation\.webp|oa-filler-consultation\.webp|images\.unsplash\.com/);
  for(const value of ['Traditional microneedling','RF microneedling','Results and frequency','Downtime','RF-specific risks','fat loss','nerve injury','not FDA-authorized to deliver PRP','Ask for confirmed rates'])assert.ok(body.includes(value),value);
 });
