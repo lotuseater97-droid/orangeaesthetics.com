@@ -98,3 +98,23 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_callback_appointments (
 );
 ALTER TABLE oa_private.fixture_callback_appointments ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_callback_appointments FROM PUBLIC,anon,authenticated;
+
+-- Reception evidence is separate from the appointment lifecycle and clinical decisions.
+CREATE UNIQUE INDEX IF NOT EXISTS fixture_appointment_guest_key ON oa_private.fixture_appointment_requests(organization_id,appointment_id,is_guest);
+CREATE UNIQUE INDEX IF NOT EXISTS fixture_scan_member_key ON oa_private.fixture_checkin_scans(organization_id,member_id,id);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_appointment_arrivals (
+ organization_id uuid NOT NULL,
+ appointment_id uuid NOT NULL,
+ member_id uuid,
+ scan_id uuid UNIQUE,
+ is_guest boolean GENERATED ALWAYS AS (member_id IS NULL) STORED,
+ recorded_by uuid NOT NULL,
+ recorded_at timestamptz NOT NULL,
+ CHECK ((member_id IS NULL AND scan_id IS NULL) OR (member_id IS NOT NULL AND scan_id IS NOT NULL)),
+ PRIMARY KEY(organization_id,appointment_id),
+ FOREIGN KEY(organization_id,appointment_id,is_guest) REFERENCES oa_private.fixture_appointment_requests(organization_id,appointment_id,is_guest),
+ FOREIGN KEY(organization_id,appointment_id,member_id) REFERENCES oa_private.fixture_appointment_requests(organization_id,appointment_id,member_id),
+ FOREIGN KEY(organization_id,member_id,scan_id) REFERENCES oa_private.fixture_checkin_scans(organization_id,member_id,id)
+);
+ALTER TABLE oa_private.fixture_appointment_arrivals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_appointment_arrivals FROM PUBLIC,anon,authenticated;

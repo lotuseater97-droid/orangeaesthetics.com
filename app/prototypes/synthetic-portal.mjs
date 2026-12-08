@@ -4,7 +4,7 @@ import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
@@ -22,7 +22,7 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule']:[])];};
+const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
 const viewLabel=name=>name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -205,6 +205,42 @@ function renderAppointmentRequest(options){
  form.append(lookup);const slots=el('div','','appointment-slots');form.append(slots);form.addEventListener('submit',e=>e.preventDefault());
  for(const control of [date,service])control.addEventListener('change',()=>slots.replaceChildren());
  p.append(form);
+}
+function renderReception(data){
+ const p=panel('Today’s reception · '+data.date);
+ p.append(el('p','Pacific time. Record arrival only after reviewing the person and correct confirmed appointment. A recorded arrival does not verify clinical identity, authorize treatment, consume IV credits or settle payment.','fine'));
+ const grid=el('div','','metrics'),confirmed=data.records.filter(r=>r.status==='confirmed'),arrived=confirmed.filter(r=>r.arrival).length;
+ for(const [label,value] of [['Confirmed appointments shown',confirmed.length],['Arrived',arrived],['Awaiting arrival',confirmed.length-arrived],['Unlinked QR scans shown',data.unlinked.length]])metric(grid,label,value);
+ p.append(grid);
+ if(!data.complete)p.append(el('p','This view is truncated. Not all appointments or scans are shown; do not rely on displayed counts for completeness.','fine'));
+ const record=(id,scan,form,reviewed)=>{
+  if(busy||!form.reportValidity())return;
+  appointmentWrite('/api/staff/reception/arrive',{appointment_id:id,scan_id:scan,reviewed:reviewed.checked},'reception','Demo appointment arrival recorded.');
+ };
+ function reviewForm(id,scan,choices){
+  const form=el('form','','appointment-form');let select=null;
+  if(choices){
+   select=el('select');select.required=true;select.setAttribute('aria-label','Confirmed appointment');
+   const placeholder=el('option','Choose the correct visit');placeholder.value='';select.append(placeholder);
+   for(const choice of choices){const option=el('option',clinicDate(choice.starts_at)+' · '+human(choice.service_code));option.value=choice.appointment_id;select.append(option);}
+   form.append(select);
+  }
+  const box=el('label','','guest-optin'),reviewed=el('input');reviewed.type='checkbox';reviewed.required=true;
+  box.append(reviewed,el('span','I have reviewed the person present and selected the correct appointment.'));
+  const button=el('button',scan?'Link QR arrival':'Record guest arrival');button.type='submit';form.append(box,button);
+  form.addEventListener('submit',e=>{e.preventDefault();record(select?select.value:id,scan,form,reviewed);});
+  return form;
+ }
+ const schedule=panel('Today’s appointments');
+ table(schedule,['Time','Customer','Visit','Appointment','Arrival','Action'],data.records.map(r=>[
+  clinicDate(r.starts_at??r.requested_at),r.username+' · '+(r.source==='public_guest'?'Guest':'Member'),human(r.service_code),chip(r.status),
+  r.arrival?'Recorded · '+(r.arrival.method==='qr'?'QR':'Staff guest')+' · '+clinicDate(r.arrival.recorded_at):'Not recorded',
+  r.can_record_guest?reviewForm(r.id,null,null):r.status==='confirmed'&&!r.arrival&&r.source==='member'?'Review QR below':'—'
+ ]));
+ const scans=panel('Unlinked QR scans');
+ table(scans,['Member','Scanned','Match review'],data.unlinked.map(s=>[s.username,clinicDate(s.scanned_at),s.candidates.length?reviewForm(null,s.id,s.candidates):'No eligible same-day visit shown; review with staff']));
+ scans.append(el('p','Unmatched scans are retained. No automatic match, no assignment by name, no guest account creation. Refresh data to view new scans; this page does not overwrite an active review form.','fine'));
+ p.append(action('Open member check-in',()=>show('staffCheckin')),action('Open appointment schedule',()=>show('schedule')));
 }
 function renderSchedule(data){
  scheduleDate=data.date;
@@ -424,7 +460,7 @@ async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const opts=name==='expenses'?await api('/api/owner/expense-options'):name==='memberVisits'?await api(memberTimeSelection?'/api/member/appointment-options':'/api/member/service-requests'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
@@ -432,6 +468,7 @@ async function show(name,message=''){
   else if(name==='customers')renderCustomers(data);
   else if(name==='memberCheckin')renderMemberCheckin();
   else if(name==='staffCheckin')renderStaffCheckin(data);
+  else if(name==='reception')renderReception(data.reception);
   else if(name==='schedule')renderSchedule(data.schedule);
   else if(name==='callbacks')renderCallbackQueue(data.requests);
   else if(memberViews.includes(name))renderMemberDashboard(name,data.dashboard,memberTimeSelection?opts?.options:opts?.requests);

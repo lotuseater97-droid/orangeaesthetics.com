@@ -177,6 +177,55 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   const rows=(await db.query("SELECT a.id,a.service_code,a.requested_at,a.status,COALESCE(m.username,g.guest_name) AS username,r.provider_id,r.room_id,r.starts_at,r.ends_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id LEFT JOIN oa_private.fixture_member_accounts m ON m.id=f.member_id LEFT JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id LEFT JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND a.requested_at>=$2 AND a.requested_at<$3 ORDER BY a.requested_at,a.id LIMIT 100",[org,start,end])).rows;
   return {...options(),date,records:rows.map(r=>({...projection({...r,resource:resources.find(p=>p.provider_id===r.provider_id&&p.room_id===r.room_id)?.code??null}),username:r.username})),limit:100,complete:rows.length<100};
  }
+ // Daily reception is administrative only. QR credentials are consumed by the existing scan path.
+ function receptionDay(at){
+  const day=businessLocalTime(at).slice(0,10),next=new Date(day+'T00:00:00Z');
+  next.setUTCDate(next.getUTCDate()+1);
+  return {day,start:parseBusinessLocalTime(day+'T00:00'),end:parseBusinessLocalTime(next.toISOString().slice(0,10)+'T00:00')};
+ }
+ async function reception(actor){
+  staff(actor);
+  const {day,start,end}=receptionDay(now());
+  const args=[org,start,end];
+  const rows=(await db.query("SELECT a.id,a.service_code,a.requested_at,a.status,f.member_id,f.is_guest,COALESCE(m.username,g.guest_name) AS username,r.status AS reservation_status,r.provider_id,r.room_id,r.starts_at,r.ends_at,h.scan_id,h.recorded_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id LEFT JOIN oa_private.fixture_member_accounts m ON m.id=f.member_id LEFT JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id LEFT JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id LEFT JOIN oa_private.fixture_appointment_arrivals h ON h.organization_id=f.organization_id AND h.appointment_id=f.appointment_id WHERE f.organization_id=$1 AND a.requested_at>=$2 AND a.requested_at<$3 ORDER BY a.requested_at,a.id LIMIT 101",args)).rows;
+  const scans=(await db.query("SELECT s.id,s.member_id,s.scanned_at,m.username FROM oa_private.fixture_checkin_scans s JOIN oa_private.fixture_member_accounts m ON m.id=s.member_id WHERE s.organization_id=$1 AND s.scanned_at>=$2 AND s.scanned_at<$3 AND NOT EXISTS (SELECT 1 FROM oa_private.fixture_appointment_arrivals h WHERE h.organization_id=s.organization_id AND h.scan_id=s.id) ORDER BY s.scanned_at DESC,s.id LIMIT 101",args)).rows;
+  const complete=rows.length<=100&&scans.length<=100,visible=rows.slice(0,100),unlinked=scans.slice(0,100);
+  return {date:day,timezone:'America/Los_Angeles',complete,records:visible.map(row=>({
+   ...projection({...row,resource:resources.find(p=>p.provider_id===row.provider_id&&p.room_id===row.room_id)?.code??null}),
+   username:row.username,source:row.is_guest?'public_guest':'member',
+   arrival:row.recorded_at?{recorded_at:instant(row.recorded_at),method:row.scan_id?'qr':'staff_guest'}:null,
+   can_record_guest:row.is_guest&&row.status==='confirmed'&&row.reservation_status==='confirmed'&&!row.recorded_at
+  })),unlinked:unlinked.map(scan=>({
+   id:scan.id,username:scan.username,scanned_at:instant(scan.scanned_at),
+   candidates:visible.filter(row=>row.member_id===scan.member_id&&row.status==='confirmed'&&row.reservation_status==='confirmed'&&!row.recorded_at).map(row=>({appointment_id:row.id,service_code:row.service_code,starts_at:instant(row.starts_at)}))
+  }))};
+ }
+ async function arrive(actor,{appointment_id,scan_id,reviewed}){
+  const actorId=staff(actor);
+  if(!uuid.test(appointment_id??'')||(scan_id!==null&&(typeof scan_id!=='string'||!uuid.test(scan_id)))||reviewed!==true)invalid();
+  try{
+   return await tx(async({query:q})=>{
+    await lockSchedule(q);
+    const at=now(),{start,end}=receptionDay(at);
+    const row=(await q("SELECT a.id,a.status,a.requested_at,f.member_id,f.is_guest,r.status AS reservation_status FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id LEFT JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND a.id=$2 FOR UPDATE OF a",[org,appointment_id])).rows[0];
+    if(!row)fail('NOT_FOUND','Appointment unavailable');
+    if(row.status!=='confirmed'||row.reservation_status!=='confirmed'||row.requested_at<new Date(start)||row.requested_at>=new Date(end))conflict();
+    const prior=(await q('SELECT scan_id,recorded_at FROM oa_private.fixture_appointment_arrivals WHERE organization_id=$1 AND appointment_id=$2',[org,appointment_id])).rows[0];
+    if(prior){if(prior.scan_id!==scan_id)conflict();return {appointment_id,recorded_at:instant(prior.recorded_at),method:scan_id?'qr':'staff_guest'};}
+    if(row.is_guest){
+     if(scan_id!==null)invalid();
+    }else{
+     if(scan_id===null)invalid();
+     const scan=(await q('SELECT member_id,scanned_at FROM oa_private.fixture_checkin_scans WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,scan_id])).rows[0];
+     if(!scan||scan.member_id!==row.member_id||scan.scanned_at<new Date(start)||scan.scanned_at>=new Date(end)||scan.scanned_at>new Date(at))conflict();
+     if((await q('SELECT appointment_id FROM oa_private.fixture_appointment_arrivals WHERE scan_id=$1',[scan_id])).rows[0])conflict();
+    }
+    const recorded_at=new Date(at).toISOString();
+    await q('INSERT INTO oa_private.fixture_appointment_arrivals(organization_id,appointment_id,member_id,scan_id,recorded_by,recorded_at) VALUES($1,$2,$3,$4,$5,$6)',[org,appointment_id,row.member_id,scan_id,actorId,recorded_at]);
+    return {appointment_id,recorded_at,method:scan_id?'qr':'staff_guest'};
+   });
+  }catch(e){if(e?.code==='23505')conflict();throw e;}
+ }
  async function change(actor,{appointment_id,from_status,to_status,resource=null},asMember=false){
   const actor_id=asMember?member(actor):staff(actor);
   if(!uuid.test(appointment_id??'')||!['requested','under_review','confirmed'].includes(from_status)||!['under_review','confirmed','declined','cancelled'].includes(to_status)||!allowedNext('appointment',from_status).includes(to_status)||(asMember&&to_status!=='cancelled')||(to_status==='under_review'?!resources.some(p=>p.code===resource):resource!==null))invalid();
@@ -206,5 +255,5 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
    });
   }catch(e){if(e instanceof ReservationConflictError||e instanceof ReservationTransitionConflict||e?.code==='23P01')conflict();throw e;}
  }
- return Object.freeze({options,available,request,list,change,callbackSlots,bookCallback});
+ return Object.freeze({options,available,request,list,change,callbackSlots,bookCallback,reception,arrive});
 }

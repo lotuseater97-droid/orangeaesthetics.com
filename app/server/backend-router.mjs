@@ -52,6 +52,8 @@ const registrationRoutes=Object.freeze([
  {method:'GET',path:'/api/member/appointment-options',access:'test opt-in only; future time selection'},
  {method:'POST',path:'/api/member/appointment-request',access:'own demo account; administrative request'},
  {method:'POST',path:'/api/member/appointment-cancel',access:'own demo appointment; cancel only'},
+ {method:'GET',path:'/api/staff/reception',access:'MFA owner/manager; current clinic-day appointments and unlinked scans'},
+ {method:'POST',path:'/api/staff/reception/arrive',access:'MFA owner/manager; explicitly reviewed appointment arrival only'},
  {method:'GET',path:'/api/staff/schedule',access:'MFA owner/manager; local scheduling'},
  {method:'POST',path:'/api/staff/schedule/change',access:'MFA owner/manager; local reservation lifecycle'}
 ]);
@@ -268,6 +270,14 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     }
     if(!exact(payload,['appointment_id','from_status','to_status','resource']))fail('VALIDATION','Invalid schedule fields');
     return json(200,{appointment:await memberAuth.appointments.change(actor,payload)});
+   }
+   if(path==='/api/staff/reception'||path==='/api/staff/reception/arrive'){
+    queryParams(url,[]);
+    if(path==='/api/staff/reception')return json(200,{reception:await memberAuth.appointments.reception(actor)});
+    if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);
+    if(!exact(payload,['appointment_id','scan_id','reviewed']))fail('VALIDATION','Invalid arrival fields');
+    return json(200,{arrival:await memberAuth.appointments.arrive(actor,payload)});
    }
    if(path==='/api/staff/schedule'){
     queryParams(url,['date']);const date=url.searchParams.get('date')??memberAuth.appointments.options().today;

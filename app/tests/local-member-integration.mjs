@@ -512,3 +512,68 @@ test('ordinary synthetic runtime and public Worker do not expose registration',a
   }
  }
 });
+
+test('daily reception links same-day confirmed member QR scans and staff guest arrivals only',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ let now=Date.parse('2026-12-14T15:00:00.000Z'); // Monday 7 AM Pacific, before clinic opens.
+ const manager=randomBytes(32).toString('base64url'),ma=randomBytes(32).toString('base64url'),other=randomBytes(32).toString('base64url');
+ const memberAuth=createLocalMemberAuth({db,now:()=>now});
+ runtime=await startLocalBackend({memberAuth,now:()=>now,sessions:[[manager,i.manager,i.org],[ma,i.ma,i.org],[other,i.otherOwner,i.otherOrg]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+86400000*10}))});
+ const call=async(path,token,body)=>{
+  const response=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
+  return {status:response.status,json:await response.json()};
+ };
+ const mkMember=async()=>{
+  const credentials={username:name(),password:fakePassword()};
+  assert.equal((await call('/api/demo-member/signup',null,credentials)).status,201);
+  return (await call('/api/demo-member/login',null,credentials)).json.token;
+ };
+ const a=await mkMember(),b=await mkMember(),q='/api/staff/service-requests',p='/api/staff/reception';
+ const make=async(token,service_code)=>{
+  const res=await call('/api/member/service-requests/create',token,{service_code,callback_phone:'202-555-0109',request_id:randomUUID()});assert.equal(res.status,200);return res.json.request.id;
+ };
+ const book=async(id,date='2026-12-14')=>{
+  assert.equal((await call(q+'/change',manager,{id,from_status:'new',to_status:'contacted'})).status,200);
+  const options=await call(q+'/slots?'+new URLSearchParams({id,date}),manager);assert.equal(options.status,200);
+  const slot=options.json.options.slots[0];assert.ok(slot);
+  const booked=await call(q+'/book',manager,{id,starts_at:slot.start_at,resource:slot.resource,agreed:true});assert.equal(booked.status,200);return booked.json.appointment.id;
+ };
+ const aa=await book(await make(a,'iv_wellness')),bb=await book(await make(b,'laser')),future=await book(await make(a,'membership'),'2026-12-15');
+ const guest={name:'Demo Customer Arrival',email:'demo-arrival@example.invalid',phone:'202-555-0108',service:'Skin rejuvenation',website:''};
+ assert.equal((await call('/api/appointment-request',null,guest)).status,200);
+ const guestId=(await call(q,manager)).json.requests.records.find(r=>r.username===guest.name).id;
+ const gg=await book(guestId);
+ const code=(await call('/api/member/check-in/issue',a,{})).json.credential.token;
+ const scan=(await call('/api/staff/check-in/scan',ma,{token:code})).json.checkin.id;
+ const before=await call(p,manager);
+ assert.equal(before.status,200);assert.equal(before.json.reception.records.length,3);
+ assert.deepEqual(before.json.reception.unlinked[0].candidates.map(x=>x.appointment_id),[aa]);
+ const payload={appointment_id:aa,scan_id:scan,reviewed:true};
+ for(const token of [a,b,ma,other]){
+  assert.equal((await call(p,token)).status,403);
+  assert.equal((await call(p+'/arrive',token,payload)).status,403);
+ }
+ assert.equal((await call(p,null)).status,401);
+ const arrive=body=>call(p+'/arrive',manager,body);
+ assert.equal((await arrive({...payload,reviewed:false})).status,400);
+ assert.equal((await arrive({...payload,appointment_id:bb})).status,409);
+ assert.equal((await arrive({...payload,appointment_id:future})).status,409);
+ assert.equal((await arrive({...payload,appointment_id:gg})).status,400);
+ assert.equal((await arrive({...payload,scan_id:null})).status,400);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_appointment_arrivals')).rows[0].n,0);
+ const both=await Promise.all([arrive(payload),arrive(payload)]);
+ assert.deepEqual(both.map(x=>x.status),[200,200]);assert.deepEqual(both[0].json,both[1].json);
+ assert.equal((await arrive({appointment_id:gg,scan_id:null,reviewed:true})).status,200);
+ const after=(await call(p,manager)).json.reception;
+ assert.equal(after.unlinked.length,0);assert.equal(after.records.find(x=>x.id===aa).arrival.method,'qr');assert.equal(after.records.find(x=>x.id===gg).arrival.method,'staff_guest');assert.equal(after.records.find(x=>x.id===bb).arrival,null);
+ assert.ok(after.records.every(x=>x.status==='confirmed'));
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_appointment_arrivals')).rows[0].n,2);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,2);
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_appointment_arrivals')),{code:'42501'});
+ assert.equal((await call('/api/staff/schedule/change',manager,{appointment_id:bb,from_status:'confirmed',to_status:'cancelled',resource:null})).status,200);
+ assert.equal((await arrive({...payload,appointment_id:bb})).status,409);
+ now+=86400000;
+ assert.equal((await call(p,manager)).json.reception.records[0].id,future);
+ assert.equal((await arrive(payload)).status,409);
+});

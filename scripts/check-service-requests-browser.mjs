@@ -8,14 +8,14 @@ import {startDisposablePostgres} from '../app/db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../app/db/local-member-auth.mjs';
 import {startLocalBackend} from '../app/server/local-backend.mjs';
 import {syntheticIds as i} from '../app/lib/synthetic-business-store.mjs';
-import {businessLocalTime} from '../app/lib/business-local-time.mjs';
+import {businessLocalTime,parseBusinessLocalTime} from '../app/lib/business-local-time.mjs';
 const {chromium}=await import(pathToFileURL(process.env.OA_PLAYWRIGHT_MODULE).href);
 const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-callback-review';
 await mkdir(output,{recursive:true});
 const db=await startDisposablePostgres(),staffToken=randomBytes(32).toString('base64url');
-let runtime,browser;const results=[],errors=[],external=[];
+let runtime,browser,fixtureNow=Date.now();const results=[],errors=[],external=[];
 try{
- runtime=await startLocalBackend({sessions:[{token:staffToken,user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db})});
+ runtime=await startLocalBackend({sessions:[{token:staffToken,user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+60*86400000}],now:()=>fixtureNow,memberAuth:createLocalMemberAuth({db,now:()=>fixtureNow})});
  browser=await chromium.launch({headless:true});
  for(const width of [1280,375]){
   const contexts=await Promise.all([0,1].map(()=>browser.newContext({viewport:{width,height:900}})));
@@ -63,7 +63,7 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,prior);
    await row.getByRole('button',{name:'Arrange appointment',exact:true}).click();
    let date;
-   for(let d=3;d<12;d++){const local=businessLocalTime(Date.now()+d*86400000).slice(0,10);if(new Date(local+'T00:00:00Z').getUTCDay()===(width===1280?1:2)){date=local;break;}}
+   for(let d=3;d<12;d++){const local=businessLocalTime(fixtureNow+d*86400000).slice(0,10);if(new Date(local+'T00:00:00Z').getUTCDay()===(width===1280?1:2)){date=local;break;}}
    assert.ok(date);
    await staff.locator('#callback-booking-date').fill(date);
    await staff.getByRole('button',{name:'Find staff appointment times',exact:true}).click();await wait(staff,'Staff appointment times loaded.');
@@ -124,8 +124,31 @@ try{
    await go(staff,'Scheduling');await staff.locator('#schedule-date').fill(date);
    await staff.getByRole('button',{name:'View date'}).click();await wait(staff,'Synthetic records loaded.');
    assert.match(await staff.locator('tbody tr').filter({hasText:'Demo Customer Public-'+width}).innerText(),/confirmed/);
+   // Advance only the disposable backend clock to the confirmed visit date.
+   fixtureNow=Date.parse(parseBusinessLocalTime(date+'T08:00'));
+   await member.goto(runtime.origin+'/portal');
+   await member.locator('#member-login-username').fill(username);await member.locator('#member-login-password').fill(password);
+   await member.getByRole('button',{name:'Sign in as member',exact:true}).click();await wait(member,'Synthetic records loaded.');
+   await go(member,'My check-in');await member.getByRole('button',{name:'Generate check-in code',exact:true}).click();await wait(member,'Demo check-in code ready.');
+   const code=await member.locator('#member-checkin-code').innerText();
+   await staff.bringToFront();await go(staff,'Member check-in');
+   await staff.locator('#staff-checkin-code').fill(code);await staff.getByRole('button',{name:'Check in demo member',exact:true}).click();
+   await wait(staff,'Demo arrival recorded for '+username+'. Identity, benefits and clinical clearance are not verified.');
+   await go(staff,'Daily reception');
+   const scanRow=staff.locator('tbody tr').filter({has:staff.getByRole('button',{name:'Link QR arrival',exact:true})});
+   assert.equal(await scanRow.count(),1);
+   await scanRow.locator('select').selectOption({index:1});
+   await scanRow.getByRole('checkbox').check();
+   await scanRow.getByRole('button',{name:'Link QR arrival',exact:true}).click();await wait(staff,'Demo appointment arrival recorded.');
+   assert.match(await staff.locator('tbody tr').filter({hasText:username}).innerText(),/Recorded · QR/);
+   const guestArrival=staff.locator('tbody tr').filter({hasText:'Demo Customer Public-'+width});
+   await guestArrival.getByRole('checkbox').check();
+   await guestArrival.getByRole('button',{name:'Record guest arrival',exact:true}).click();await wait(staff,'Demo appointment arrival recorded.');
+   assert.match(await guestArrival.innerText(),/Recorded · Staff guest/);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_appointment_arrivals')).rows[0].n,prior+2);
+   await staff.screenshot({path:join(output,'daily-reception-'+width+'.png'),fullPage:true});
    for(const page of [member,staff])assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
-   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true,actualPublicForm:true,sharedQueue:true,noGuestAccount:true,guestStaffBooking:true,automaticCallbackCounts:true});
+   results.push({width,callbackOnly:true,timeSelectionDenied:true,staffContacted:true,agreementRequired:true,noReservationBeforeStaffConfirmation:true,staffConfirmed:true,actualPublicForm:true,sharedQueue:true,noGuestAccount:true,guestStaffBooking:true,automaticCallbackCounts:true,memberQrArrival:true,guestManualArrival:true});
   }finally{for(const c of contexts)await c.close();}
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
