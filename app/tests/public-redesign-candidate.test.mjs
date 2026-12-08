@@ -139,3 +139,17 @@ test('laser hair reduction has a distinct optimized illustrative photo and prese
  assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|oa-wrinkle-relaxer-consultation\.webp|oa-filler-consultation\.webp|oa-microneedling-consultation\.webp|images\.unsplash\.com/);
  for(const value of ['rather than promise permanent removal','four to six weeks','Protective eyewear','Burns, blistering, pigment changes','recent sun exposure','some hair can regrow','Pricing depends on the treatment area'])assert.ok(body.includes(value),value);
 });
+
+test('PRP uses an optimized local illustrative still life and retains clinical evidence limits and precautions',()=>{
+ const body=main(read('prp.html'));
+ const image=readFileSync(new URL('../../assets/public/oa-prp-preparation.webp',import.meta.url));
+ assert.equal(image.length,56812);
+ assert.equal(createHash('sha256').update(image).digest('hex'),'fc910853321dc9bbf6dca14e237f5e00cfcc9255167c00c5e341784a05bf79bb');
+ assert.equal(image.toString('ascii',0,4),'RIFF');
+ assert.equal(image.toString('ascii',8,12),'WEBP');
+ assert.match(body,/<img src="\/assets\/public\/oa-prp-preparation\.webp" width="1200" height="800" alt="[^"]+" fetchpriority="high"/);
+ assert.match(body,/<figcaption>Illustrative image<\/figcaption>/);
+ assert.equal((body.match(/<img\b/g)||[]).length,1);
+ assert.doesNotMatch(body,/oa-home-portrait\.webp|oa-aesthetics-consultation\.webp|oa-iv-infusion\.webp|oa-wrinkle-relaxer-consultation\.webp|oa-filler-consultation\.webp|oa-microneedling-consultation\.webp|oa-laser-hair-reduction\.webp|images\.unsplash\.com/);
+ for(const value of ['Hair regrowth is not guaranteed','not an FDA-authorized combined use','blood draw','This is not a universal schedule','bleeding and infection','Pricing and procedure availability are confirmed during consultation'])assert.ok(body.includes(value),value);
+});
