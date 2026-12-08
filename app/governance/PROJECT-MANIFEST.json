@@ -8,7 +8,7 @@
   "baseline": "278449515891321a193ecd5d1a309aefb927f84e",
   "governance": {
     "path": "AGENTS.md",
-    "blob": "65ddd40162cde1cb4564b762a70bb076dad211be",
+    "blob": "bfe3f814c6bb8e16b90bd4bb936f553e974392b1",
     "adapted_from": {
       "repository": "lotuseater97-droid/Forge",
       "commit": "cd28f4550316d63641bddc3772a53f0fd7876097",
@@ -20,16 +20,16 @@
   "work_order": "WORK-ORDER.md",
   "registry": {
     "path": "app/governance/BUILD-REGISTRY.json",
-    "blob": "e7bd33ccc4bdb3cefd6d0f544025807a716aef43",
+    "blob": "0a9d8e45b15ec232b10274f1eb15af0b3827ce9a",
     "task_count": 163
   },
   "architecture_decisions": "app/governance/ARCHITECTURE-DECISIONS.md",
   "build_records": "app/governance/build-records/",
   "profile": "app/governance/auto-continue/PROJECT_CONFIG.json",
   "migration": {
-    "date": "2026-12-03",
-    "rollback": "2dde5ceb674f2df33d6ad13c54177de5123758db",
-    "status": "owner-directed pre-start reconciliation v3; dependency/required-file/verification consistency; no native Forge compliance claim"
+    "date": "2026-12-08",
+    "rollback": "27651a3ea6f88916cece5e0e5c1e904582d90efd",
+    "status": "candidate public-release reconciliation; draft dispatch; no promotion or local checkpoint reset"
   },
   "activation": {
     "first_task": "OA-A01",
@@ -50,6 +50,6 @@
     "initial": "W01",
     "host_rotation": "separate controller dependency; not verified",
     "publisher": "separate authorized controller/publisher; not verified",
-    "prep_snapshot": "2dde5ceb674f2df33d6ad13c54177de5123758db"
+    "prep_snapshot": "cb940142319897f9c98074a591764a8ff2e14412"
   }
 }

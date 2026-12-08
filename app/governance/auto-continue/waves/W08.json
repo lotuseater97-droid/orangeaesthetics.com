@@ -4,13 +4,13 @@
     "project": "Orange Aesthetics",
     "repo": "lotuseater97-droid/orangeaesthetics.com",
     "ref": "orange-completion",
-    "governance": "65ddd40162cde1cb4564b762a70bb076dad211be"
+    "governance": "bfe3f814c6bb8e16b90bd4bb936f553e974392b1"
   },
   "governance_path": "AGENTS.md",
   "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
   "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
   "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
-  "initial_checkpoint_blob": "4d21dfae8d27889d207296865d4acd282f95865a",
+  "initial_checkpoint_blob": "338d7d7f965594d472bc18e42ccf5e047f047af9",
   "artifacts": {
     "artifact_01": "app/tests/oa-a11.test.mjs",
     "artifact_02": "app/tests/oa-a12.test.mjs",
@@ -31,7 +31,7 @@
         "OA-A10"
       ],
       "acceptance": [
-        "Match $99/$199/$399 and 15/20/25% eligible Orange-only discounts; distinguish plan entitlements, legal-pending 90-day rule and inquiry-only enrollment; test mobile.",
+        "Match $99/$199/$399 and 15/20/25% eligible Orange-only discounts, distinguish plan entitlements, legal-pending 90-day rule, inquiry-only enrollment and protected paid value; verify actual mobile comparison, no billing or forfeiture.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -46,7 +46,7 @@
         "OA-A07"
       ],
       "acceptance": [
-        "Check approved credentials, address/phone/hours, no public weight-loss medication prices, Pacific consultation and separate Flourish Longer link; flag unverified facts.",
+        "Verify retired provider stub and fixed local 308 to contact (no biography, nav or sitemap entry), approved contact and professional disclosures, no public weight-loss medication prices; distinct Wellness overview and contextual weight management through Pacific, Flourish Longer independent unpaid referral, verified external CTAs and no shared booking, billing or patient records. Preserve private provider roles and review unverified facts. Exercise redirect and real browser.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -61,7 +61,7 @@
         "OA-A07"
       ],
       "acceptance": [
-        "Inspect licensing/distinct Orange images, loading, alt text, headings, labels, contrast, keyboard, titles/descriptions/OG/schema and mobile performance; split by page group before edits.",
+        "Inspect all twelve imported local photos for provenance, accurate alt text, nonduplicative use, equipment-faithful unbranded reference confidence and responsive crop; preserve owner-approved PRP, separate RF and traditional handpieces. Authentic brand product imagery remains gated on verified genuine authorized assets. Verify titles, descriptions, OG/schema, sitemap/retired provider, search/footer accessibility, contrast, keyboard and mobile performance. Review exact source assets and all current changes; record actual image hashes, provenance and visual observations; no unsupported equipment claims or new assets outside approved paths.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -77,7 +77,7 @@
         "OA-S08"
       ],
       "acceptance": [
-        "Test contact-only fields, validation, origin/method, size/timeout/honeypot and unavailable/phone fallback using local mock; no actual message or real patient record.",
+        "Verify contact-only intake fields, validation, origin/method, size/timeout/honeypot and unavailable/phone fallback with local mock; search must not collect/submit personal or medical information. No actual message, real patient record or clinical intake.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -92,7 +92,7 @@
         "OA-A10"
       ],
       "acceptance": [
-        "Test quantities, removal, empty state, accessible responsive layout, reference price/stock wording and no real checkout or clinical storage.",
+        "Verify NEOCUTIS catalog accessible via top-level Shop and local search, quantities, removal, empty state, accessible responsive layout, reference pricing/stock wording and no real checkout, retail activation or clinical storage.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -130,7 +130,7 @@
         "OA-A17"
       ],
       "acceptance": [
-        "Complete static/Worker/dry-run/browser route matrix with evidence; no deployment; record independent defects for remediation and keep unverified gates open.",
+        "Independently audit exact current public candidate: all routes/redirects, self-canonicals and sitemap, all three product brands, pricing and safety disclosures, four-section homepage, Wellness/weight management and independent pathways, visible Shop, local search and uniform footer, 12 asset hashes/provenance/equipment-reference/full-size/crop checks, CTA/contact/hours, accessibility, literal zoom, actual responsive browser, static/Worker/dry-run and route matrix. Record defects and open clinical/legal gates; no deployment or false approval.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "Produce assigned audit/review artifact with actual evidence; no invented proof, skipped mandatory checks or implementation outside audit write paths. Record defects against existing remediation or bounded scope review."
       ],

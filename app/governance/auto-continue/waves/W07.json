@@ -4,13 +4,13 @@
     "project": "Orange Aesthetics",
     "repo": "lotuseater97-droid/orangeaesthetics.com",
     "ref": "orange-completion",
-    "governance": "65ddd40162cde1cb4564b762a70bb076dad211be"
+    "governance": "bfe3f814c6bb8e16b90bd4bb936f553e974392b1"
   },
   "governance_path": "AGENTS.md",
   "checkpoint_path": "app/governance/auto-continue/CHECKPOINT.json",
   "receipt_path": "app/governance/auto-continue/PROGRESS_RECEIPT.json",
   "work_order_path": "app/governance/auto-continue/NEXT_WORK_ORDER.json",
-  "initial_checkpoint_blob": "4d21dfae8d27889d207296865d4acd282f95865a",
+  "initial_checkpoint_blob": "338d7d7f965594d472bc18e42ccf5e047f047af9",
   "artifacts": {
     "artifact_01": "app/tests/oa-b04.test.mjs",
     "artifact_02": "app/db/synthetic-harness.mjs",
@@ -105,7 +105,7 @@
         "OA-B03"
       ],
       "acceptance": [
-        "Verify Home, Aesthetics, IV Therapy, Providers, Memberships, More and Pacific links across pages; keyboard/touch/focus, 375/768/1280px and 200% zoom; repair confirmed defects only.",
+        "Verify all 20 public headers have Home, Aesthetics, IV Therapy, Wellness dropdown (overview and medical weight management), Shop, Memberships and Request Appointment; no Providers, external redirect or More. Verify the local-only service/product search, keyboard/touch/focus, no-result/escape/link routing, no search query storage/transmission, consistent grouped footer, 375/768/1280px and literal 200% zoom. Retain native disclosure accessibility, visible Shop and direct Wellness overview URL. Exercise real browser; repair proven defects only.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -120,7 +120,7 @@
         "OA-A06"
       ],
       "acceptance": [
-        "Browser-check equal aesthetics and IV priority, tagline, editorial images, CTAs, layout and console; repair defects with screenshot evidence.",
+        "Verify four main homepage sections, balanced aesthetics and IV priority, original tagline, unique local hero and service-preview images, CTAs and approved landing structure; retain no partner promotion on home. Actual responsive browser and screenshot evidence; repair only confirmed defects.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -135,7 +135,7 @@
         "OA-A07"
       ],
       "acceptance": [
-        "Check names, device claims, candidate pricing, safety caveats, alt text, CTA and mobile links; no invented claims; verify approved sources.",
+        "Verify combined Botox/Dysport/Xeomin page with accurate U.S. brand distinctions, noninterchangeable units, individualized intervals, risks and $11/unit Botox only; others inquire. Preserve filler and laser education, approved equipment descriptions/claims, local image accuracy and consultation/mobile links. Authentic authorized product photos only; text and official links remain until genuine sources approved. No fabricated labels, pricing or indications.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -150,7 +150,7 @@
         "OA-A07"
       ],
       "acceptance": [
-        "Reconcile traditional/RF microneedling, PRP, RF-only, skin lightening and device descriptions against owner scope; add missing informational sections only from approved facts; flag unknown prices.",
+        "Reconcile traditional and RF microneedling, PRP, RF-only and separate non-ablative laser SR education; preserve approved PRP visual, distinct devices and unbranded equipment depiction. Exact AresLite SR indication/availability gated: no price, booking or unverified clearance/skin-lightening claims. Unknown Dr Skin Pen variant stays unverified. Confirm current pricing and clinical cautions without inventing rates; task-specific regression and browser evidence.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],
@@ -165,7 +165,7 @@
         "OA-A07"
       ],
       "acceptance": [
-        "Reconcile PlenishIV/Mini Myers-style terms, exact supplier identity, NAD+ separate, separate glutathione push and no unsafe combination or payment activation.",
+        "Reconcile PlenishIV/Mini Myers-style names, exact supplier identity, NAD+ separate, separate glutathione push, existing catalog and no unsafe combination or payment activation. Verify the current approved IV landing, menu and educational copy without duplicate Wellness prices; preserve all clinical gates.",
         "Use current pinned registry row's deliverables and write_paths. Save the existing task Build Record scope before source changes at the actual ready-order publication SHA. Perform meaningful checks; atomically commit required artifacts, final Build Record, receipt and pending checkpoint. Required exact-commit Static audit CI 428259083 and independent remote readback. No production activation or real data.",
         "All deliverables must exist and meet acceptance. Required receipt artifacts are newly assigned actual source/test deliverables. Existing files may stay byte-identical only with specific observed behavior and meaningful task-specific regression tests. Record exact before/after bytes of all deliverables and changed integration paths in Build Record execution evidence. Execute real runtime/database/browser integration where required. No artificial edits, placeholders, omitted checks or test-only claims for missing functionality."
       ],

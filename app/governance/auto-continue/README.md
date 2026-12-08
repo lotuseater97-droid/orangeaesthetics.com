@@ -1,5 +1,9 @@
 # Complete Auto Continue execution pack — v3
 
+## Candidate-only note — 2026-12-08
+
+These proposed profiles use the reconciled public release registry and governance pins, but the actual canonical branch and local host checkpoint are untouched. NEXT_WORK_ORDER.json is deliberately draft with no task. Do not run this candidate, reset any local checkpoint, or advance the queue. After exact candidate CI and independent review, reconcile actual stopped local workers and publish the authorized canonical ready order separately. Prior run procedure and all evidence requirements remain mandatory.
+
 All 157 nonhuman tasks are present in 30 exact-schema profiles. W01 starts at OA-A01. The single canonical pinned BUILD-REGISTRY.json defines task dependencies, deliverables, write_paths, and required changed receipt artifacts. Existing working files need not be artificially edited; all deliverables and changed integration paths require exact before/after evidence and meaningful regression tests. Static audit workflow 428259083 is mandatory. No human gate can be dispatched. No real data or production activation.
 
 ## Run procedure
