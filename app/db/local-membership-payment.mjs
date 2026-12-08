@@ -2,6 +2,7 @@
 import {randomBytes,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
+import {createLocalMembershipLedger} from './local-membership-ledger.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {parseVerifiedStripeEvent} from '../lib/webhook-signature.mjs';
 import {mayGrantMembershipCredit} from '../lib/stripe-events.mjs';
@@ -37,7 +38,8 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
    if(!plan||!Number.isSafeInteger(plan.price_cents)||plan.price_cents<=0||!Number.isSafeInteger(plan.credits)||plan.credits<1)fail('VALIDATION','Invalid test plan');
    if((await q("SELECT 1 FROM oa_private.fixture_member_subscriptions WHERE member_id=$1 AND state='active' AND period_end>$2",[member,at])).rows.length)fail('CONFLICT','Current membership period still open');
    if((await q("SELECT 1 FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state='pending' AND expires_at>$2",[member,at])).rows.length)fail('CONFLICT','Existing test invoice pending');
-   const previous=(await q("SELECT plan_code FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state='paid' ORDER BY period_end DESC LIMIT 1",[member])).rows[0];
+   const previous=(await q("SELECT plan_code,state FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state IN ('paid','refunded') ORDER BY period_end DESC LIMIT 1",[member])).rows[0];
+   if(previous?.state==='refunded')fail('CONFLICT','Refunded membership requires review');
    if(previous&&previous.plan_code!==plan.code)fail('CONFLICT','Plan change requires separate review');
    const row=(await q('INSERT INTO oa_private.fixture_membership_checkouts(member_id,cart_revision,invoice_ref,plan_code,amount_cents,credit_quantity,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',[member,expected_revision,'in_fixture_'+randomBytes(16).toString('hex'),plan.code,plan.price_cents,plan.credits,at,new Date(t+30*60000).toISOString()])).rows[0];
    return view(row);
@@ -64,7 +66,8 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
    if(order.state==='pending'){
     if(+order.expires_at<=t)fail('CONFLICT','Test invoice expired');
     if((await q("SELECT 1 FROM oa_private.fixture_member_subscriptions WHERE member_id=$1 AND state='active' AND period_end>$2",[order.member_id,at])).rows.length)fail('CONFLICT','Current membership period still open');
-    const previous=(await q("SELECT subscription_id,plan_code FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state='paid' ORDER BY period_end DESC LIMIT 1",[order.member_id])).rows[0];
+    const previous=(await q("SELECT subscription_id,plan_code,state FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state IN ('paid','refunded') ORDER BY period_end DESC LIMIT 1",[order.member_id])).rows[0];
+    if(previous?.state==='refunded')fail('CONFLICT','Refunded membership requires review');
     if(previous&&previous.plan_code!==order.plan_code)fail('CONFLICT','Plan change requires separate review');
     if(!mayGrantMembershipCredit({eventType:event.type,invoicePaid:true,subscriptionActive:true,periodKey:order.id,alreadyGranted:false}))fail('CONFLICT','Test credit grant not allowed');
     const end=nextMonth(t);
@@ -83,5 +86,37 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
    return view(result);
   });
  }
- return Object.freeze({reserve,reconcile});
+ // Signed full-refund fixture only. No provider-side refund is initiated.
+ async function reconcileRefund({rawBody,signature}={}){
+  if(typeof rawBody!=='string'||Buffer.byteLength(rawBody,'utf8')>16384)fail('VALIDATION','Invalid test refund event');
+  let event;
+  try{event=parseVerifiedStripeEvent(rawBody,signature,secret,Math.floor(time()/1000));}catch{fail('VALIDATION','Invalid test refund signature');}
+  const c=event.data.object;
+  if(event.livemode!==false||event.type!=='charge.refunded'||!/^evt_fixture_[a-f0-9]{32}$/.test(event.id)||c.object!=='charge'||!/^in_fixture_[a-f0-9]{32}$/.test(c.invoice??'')||!/^re_fixture_[a-f0-9]{32}$/.test(c.refund_id??'')||c.refunded!==true||c.currency!=='usd'||!Number.isSafeInteger(c.amount_refunded)||c.amount_refunded<=0||c.amount!==c.amount_refunded)fail('VALIDATION','Only verified full synthetic refunds are supported');
+  const fingerprint=createHash('sha256').update(JSON.stringify([event.type,c.invoice,c.refund_id,c.amount_refunded,c.currency])).digest('hex');
+  return transaction(async({query:q})=>{
+   const initial=(await q('SELECT member_id FROM oa_private.fixture_membership_checkouts WHERE invoice_ref=$1',[c.invoice])).rows[0];
+   if(!initial)fail('NOT_FOUND','Test invoice unavailable');
+   await lock(q,initial.member_id);
+   const order=(await q('SELECT * FROM oa_private.fixture_membership_checkouts WHERE invoice_ref=$1 FOR UPDATE',[c.invoice])).rows[0];
+   if(order.amount_cents!==c.amount_refunded||order.state==='pending')fail('CONFLICT','Refund does not match paid test invoice');
+   const replay=(await q('SELECT * FROM oa_private.fixture_membership_payment_events WHERE event_id=$1',[event.id])).rows[0];
+   if(replay&&(replay.checkout_id!==order.id||replay.fingerprint!==fingerprint))fail('CONFLICT','Payment event identity mismatch');
+   const existing=(await q('SELECT * FROM oa_private.fixture_membership_refunds WHERE checkout_id=$1',[order.id])).rows[0];
+   if(existing&&(existing.refund_ref!==c.refund_id||existing.amount_cents!==c.amount_refunded))fail('CONFLICT','Different refund already recorded');
+   const at=new Date(time()).toISOString();
+   if(!replay)await q('INSERT INTO oa_private.fixture_membership_payment_events(event_id,checkout_id,fingerprint,recorded_at) VALUES($1,$2,$3,$4)',[event.id,order.id,fingerprint,at]);
+   if(existing)return {checkout_id:order.id,state:'refunded',consumed_credits:existing.consumed_credits,requires_review:existing.consumed_credits>0,mode:'synthetic_test'};
+   if(order.state!=='paid')fail('CONFLICT','Paid invoice required');
+   const consumed=(await q("SELECT count(*)::int AS n FROM oa_private.fixture_member_redemptions WHERE member_id=$1 AND grant_id=$2 AND status='confirmed'",[order.member_id,order.grant_id])).rows[0].n;
+   const changed=(await q("UPDATE oa_private.fixture_member_grants SET status='refunded' WHERE id=$1 AND member_id=$2 AND status='paid' RETURNING id",[order.grant_id,order.member_id])).rows[0];
+   if(!changed)fail('CONFLICT','Paid grant unavailable');
+   await q("UPDATE oa_private.fixture_membership_checkouts SET state='refunded' WHERE id=$1",[order.id]);
+   // Historical refund must not suspend a subsequently renewed paid period.
+   await q("UPDATE oa_private.fixture_member_subscriptions SET state='past_due',payment_verified=false WHERE member_id=$1 AND id=$2 AND period_start=$3 AND period_end=$4",[order.member_id,order.subscription_id,order.period_start,order.period_end]);
+   await q('INSERT INTO oa_private.fixture_membership_refunds(checkout_id,event_id,refund_ref,amount_cents,consumed_credits,refunded_at) VALUES($1,$2,$3,$4,$5,$6)',[order.id,event.id,c.refund_id,c.amount_refunded,consumed,at]);
+   return {checkout_id:order.id,state:'refunded',consumed_credits:consumed,requires_review:consumed>0,mode:'synthetic_test'};
+  });
+ }
+ return Object.freeze({reserve,reconcile,reconcileRefund,...createLocalMembershipLedger({db,now})});
 }
