@@ -133,3 +133,17 @@ header{overflow:visible}header .primary-nav{display:flex;align-items:center;just
 
 /* RF microneedling secondary treatment scene: keep the existing compact card grid. */
 .oa-public-v2 .oa-rf-treatment-photo{align-self:center;max-width:340px;margin:12px 0 0}
+
+/* Prescription product comparison: text-first layout until authentic product photographs are authorized. */
+.oa-public-v2 .oa-injectable-grid{align-items:stretch}
+.oa-public-v2 .oa-injectable-card{gap:16px;align-items:stretch;min-width:0}
+.oa-injectable-name{border-bottom:1px solid var(--line);padding-bottom:16px}
+.oa-public-v2 .oa-injectable-name h3{font-size:clamp(25px,2.6vw,36px);margin:0 0 5px;overflow-wrap:anywhere}
+.oa-public-v2 .oa-injectable-card .oa-injectable-ingredient{margin:0 0 9px;font-size:14px;overflow-wrap:anywhere;color:var(--sea)}
+.oa-injectable-rx{display:inline-block;font-size:12px;line-height:1.5;color:var(--muted)}
+.oa-injectable-copy{flex:1}
+.oa-public-v2 .oa-injectable-card .oa-injectable-copy p{margin:0 0 12px;flex:none}
+.oa-public-v2 .oa-injectable-card .oa-injectable-copy p:last-child{margin-bottom:0}
+.oa-public-v2 .oa-injectable-card .oa-injectable-price{font-weight:700;color:var(--sea);margin:0;flex:none}
+.oa-injectable-links{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:14px}
+.oa-public-v2 .oa-injectable-links a{text-decoration:underline;overflow-wrap:anywhere;line-height:1.5}

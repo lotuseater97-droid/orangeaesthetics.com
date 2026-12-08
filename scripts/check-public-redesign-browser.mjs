@@ -84,6 +84,21 @@ try{
     assert.equal(await summary.locator('..').evaluate(el=>el.open),false);
     await summary.blur();
    }
+   if(path==='botox.html'){
+    const cards=page.locator('.oa-injectable-card');
+    assert.equal(await cards.count(),3);
+    assert.deepEqual(await cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-product'))),['botox','dysport','xeomin']);
+    for(const card of await cards.all()){
+      assert.ok(await card.isVisible());
+      assert.ok(await card.locator('h3').isVisible());
+      assert.equal(await card.locator('.oa-injectable-links a').count(),2);
+      assert.ok(await card.locator('.oa-injectable-price').isVisible());
+      const dimensions=await card.evaluate(node=>({scroll:node.scrollWidth,client:node.clientWidth}));
+      assert.ok(dimensions.scroll<=dimensions.client+2,'injectable card overflow at '+width+'px');
+    }
+    assert.ok(await page.locator('#injectable-safety').isVisible());
+    assert.match(await page.locator('#injectable-safety').innerText(),/boxed warning/);
+   }
    if(path==='skin-tightening.html'){
     const hero=page.locator('.oa-hero-photo img');
     const detail=page.locator('.oa-equipment-detail .oa-equipment-photo img');
@@ -163,7 +178,7 @@ try{
   await context.close();
  }
  await writeFile(join(output,'browser-results.json'),JSON.stringify({checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External and non-read requests are blocked; local assets and fallback font layout only. All 20 pages captured at four widths. Local-only skincare planning bag, IV review safeguard, and empty membership preselection exercised. Screenshots require visual review.',results},null,2));
- console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; twelve distinct local WebP assets, RF treatment and equipment details and homepage service previews decoded successfully; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
+ console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; twelve distinct local WebP assets, RF treatment and equipment details and homepage service previews decoded successfully; injectable card layout and visible safety disclosure verified; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
 }finally{
  if(browser)await browser.close();
  await new Promise(ok=>server.close(ok));

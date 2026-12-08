@@ -220,7 +220,7 @@ test('device descriptions name verified reference models without branding the il
  const botox=main(read('botox.html'));
  for(const value of ['Official Botox Cosmetic product information','Official Dysport product information','Official Xeomin product information','Units are not interchangeable','difficulty breathing','Botox $11 per unit'])assert.ok(botox.includes(value),value);
  assert.match(botox,/href="https:\/\/www\.botoxcosmetic\.com\//);
- assert.match(botox,/href="https:\/\/www\.galderma\.com\/dysport"/);
+ assert.match(botox,/href="https:\/\/www\.dysportusa\.com\/faqs"/);
  assert.match(botox,/href="https:\/\/www\.xeominaesthetic\.com\//);
 });
 
@@ -250,4 +250,24 @@ test('RF equipment illustration and treatment metadata distinguish the applicato
  assert.match(main(skin),/not currently offered for treatment booking or pricing/);
  assert.doesNotMatch(laser,/<meta name="description"[^>]*introductory treatment/);
  assert.match(laser,/<meta name="description"[^>]*consultation-based pricing/);
+});
+
+
+test('injectable comparison distinguishes three U.S. product labels, pricing and immediate safety disclosure',()=>{
+ const body=main(read('botox.html'));
+ const cards=[...body.matchAll(/<article class="oa-card oa-injectable-card" data-product="([^"]+)" aria-labelledby="([^"]+)">([\s\S]*?)<\/article>/g)];
+ assert.deepEqual(cards.map(c=>c[1]),['botox','dysport','xeomin']);
+ const expected=[['Botox Cosmetic','OnabotulinumtoxinA','platysma bands','485d9b71-6881-42c5-a620-a4360c7192ab','$11 per unit'],['Dysport','AbobotulinumtoxinA','younger than 65','97513722-8426-4ce3-b85d-0e08e436a140','Ask for current pricing'],['Xeomin','IncobotulinumtoxinA','accessory proteins','ccdc3aae-6e2d-4cd0-a51c-8375bfee9458','Ask for current pricing']];
+ cards.forEach((c,i)=>{
+  assert.ok(c[3].includes('id="'+c[2]+'"'));
+  for(const v of expected[i])assert.ok(c[3].includes(v),v);
+  assert.ok(c[3].includes('Prescription treatment'));
+  assert.ok(c[3].includes('U.S. approved cosmetic uses'));
+  assert.doesNotMatch(c[3],/<img\b|<svg\b|\bBuy now\b/);
+ });
+ assert.equal((body.match(/id="injectable-safety"/g)||[]).length,1);
+ assert.ok(body.indexOf('id="injectable-safety"')>body.indexOf('data-product="xeomin"'));
+ assert.ok(body.indexOf('id="injectable-safety"')<body.indexOf('<h2>What to expect</h2>'));
+ for(const v of ['boxed warning','life-threatening','difficulty breathing','Units are not interchangeable','three months','Botox $11 per unit','Cow’s milk protein allergy'])assert.ok(body.includes(v),v);
+ assert.equal((body.match(/<img\b/g)||[]).length,1);
 });
