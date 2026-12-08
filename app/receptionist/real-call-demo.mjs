@@ -6,11 +6,13 @@ const [enModel,esModel]=process.argv.slice(2);
 const worker=await OfflineAsr.start({synthetic:true,enModel,esModel});
 const store=new DemoStore();
 const digit=d=>encodeFrame(3,Buffer.from(d));
-const create=()=>new DemoCall({synthetic:true,store,recognize:async req=>{const start=performance.now();const result=await worker.recognize(req);console.log(JSON.stringify({lang:req.lang,recognized:result.text,confidence:result.confidence,workerMs:Math.round(performance.now()-start)}));return result},synthesize:synthesizeLocal});
+const create=()=>new DemoCall({synthetic:true,store,autoTurns:true,recognize:async req=>{const start=performance.now();const result=await worker.recognize(req);console.log(JSON.stringify({lang:req.lang,recognized:result.text,confidence:result.confidence,workerMs:Math.round(performance.now()-start)}));return result},synthesize:synthesizeLocal});
 async function speak(call,phrase){
  const pcm=await synthesizeLocal({text:phrase,lang:call.lang,synthetic:true});
- for(let i=0;i<pcm.length;i+=320)await call.feed(encodeFrame(16,pcm.subarray(i,i+320)));
- return call.finishSpeech()
+ let responses=[];
+ for(let i=0;i<pcm.length;i+=320)responses.push(...await call.feed(encodeFrame(16,pcm.subarray(i,i+320))));
+ for(let i=0;i<35&&!responses.length;i++)responses.push(...await call.feed(encodeFrame(16,Buffer.alloc(320))));
+ assert.equal(responses.length,1,"Expected one automatically detected speech turn");return responses[0]
 }
 async function number(call){let r;for(const d of "2025550101#")r=await call.feed(digit(d));assert.equal(call.phase,"confirm");assert.ok(r[0].frames.length>0);return r[0]}
 try{
@@ -32,5 +34,5 @@ try{
   await call.feed(encodeFrame(0));
  }
  assert.equal(store.inbox().length,2);
- console.log("REAL OFFLINE AUDIO E2E: English callback and Spanish service request both persisted; synthesized responses emitted; no real carrier connected.");
+ console.log("REAL OFFLINE AUDIO E2E: English callback and Spanish service request both persisted with automatic speech boundaries; synthesized responses emitted; no real carrier connected.");
 }finally{worker.close();store.close()}

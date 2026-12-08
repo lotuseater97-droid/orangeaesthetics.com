@@ -7,6 +7,7 @@ on:
       - 'app/receptionist/vosk_adapter.py'
       - 'app/receptionist/speech_grammar.py'
       - 'app/receptionist/call-controller.mjs'
+      - 'app/receptionist/turn-detector.mjs'
       - 'app/receptionist/offline-asr.mjs'
       - 'app/receptionist/asr-worker.py'
       - 'app/receptionist/local-tts.mjs'
