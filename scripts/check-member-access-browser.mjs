@@ -193,6 +193,8 @@ try{
    await go('Receipts');assert.match(await page.locator('#content').innerText(),/Test orders and payment history/);assert.match(await page.locator('#content').innerText(),/one-time purchase/i);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'member-test-payment-history-'+width+'.png'),fullPage:true});
+   await go('Membership');await page.getByRole('button',{name:'Stop future simulated renewals',exact:true}).click();await wait('Future simulated renewals stopped.');
+   assert.match(await page.locator('#content').innerText(),/Future simulated renewal stopped effective/);assert.equal((await call('/api/member/dashboard')).data.dashboard.sample_credit_balance,1);
    await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out. Demo session revoked.');
    await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(ownerToken);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');
    await go('Orders & payments');
