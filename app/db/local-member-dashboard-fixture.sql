@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_incremental_refunds (
  checkout_id uuid NOT NULL REFERENCES oa_private.fixture_membership_checkouts(id),
  event_id text NOT NULL UNIQUE REFERENCES oa_private.fixture_membership_payment_events(event_id),
  amount_cents integer NOT NULL CHECK(amount_cents>0),
+ consumed_credits integer NOT NULL CHECK(consumed_credits>=0),
  refunded_at timestamptz NOT NULL
 );
 CREATE TABLE IF NOT EXISTS oa_private.fixture_test_purchase_refunds (
