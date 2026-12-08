@@ -105,6 +105,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  const routes=backendRoutes({memberRegistration:!!memberAuth});
  if(memberAuth?.membershipPayment)routes.push({method:'POST',path:'/api/member/test-membership-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.purchaseCheckout)routes.push({method:'POST',path:'/api/member/test-purchase-checkout',access:'explicit disposable test only; own cart'});
+ if(memberAuth?.checkoutReview)routes.push({method:'GET',path:'/api/member/test-orders',access:'own disposable test orders'},{method:'POST',path:'/api/member/test-checkout-confirm',access:'explicit local simulator only'},{method:'GET',path:'/api/owner/test-commerce',access:'MFA owner disposable accounting'});
  const trusted=sessions.map(s=>{
   if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
   return {digest:hash(s.token),user_id:s.user_id,organization_id:s.organization_id,expiresAt:s.expiresAt,mfaVerified:s.mfaVerified,active:s.active};
@@ -196,7 +197,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     return json(200,{arrival:await memberAuth.checkin.scanStation(match[1],payload)});
    }
    const token=getToken(req),actor=await identity(token);
-   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role),memberTimeSelection:actor.localMember===true&&memberAuth?.memberTimeSelection===true});}
+   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role),memberTimeSelection:actor.localMember===true&&memberAuth?.memberTimeSelection===true,...(memberAuth?.checkoutReview?{checkoutSimulation:actor.localMember===true,commerceReview:actor.role==='owner'&&actor.organization_id===syntheticIds.org}:{})});}
    if(path==='/api/owner/membership-review'){
     queryParams(url,[]);await owner(token);return json(200,{review:await memberAuth.membershipReview(actor)});
    }
@@ -222,6 +223,14 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     const payload=await readJson(req);if(!exact(payload,['token']))fail('VALIDATION','Invalid scan fields');
     return json(200,{checkin:await memberAuth.checkin.scan(actor,payload)});
    }
+   if(path==='/api/owner/test-commerce'){queryParams(url,[]);await owner(token);return json(200,{commerce:await memberAuth.checkoutReview.owner(actor)});}
+   if(path==='/api/member/test-orders'||path==='/api/member/test-checkout-confirm'){
+    queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
+    if(path.endsWith('test-orders'))return json(200,{orders:await memberAuth.checkoutReview.own(actor)});
+    if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);if(!exact(payload,['kind','order_id','expected_amount_cents']))fail('VALIDATION','Invalid test confirmation');
+    return json(200,{checkout:await memberAuth.checkoutReview.confirm(actor,payload)});
+   }
    if(path==='/api/member/test-purchase-checkout'){
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true||req.headers.origin!==origin)fail('FORBIDDEN','Registered same-origin demo member required');
     const payload=await readJson(req);if(!exact(payload,['expected_revision']))fail('VALIDATION','Invalid test checkout fields');
@@ -229,7 +238,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    }
    if(path==='/api/member/test-membership-checkout'){
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true||req.headers.origin!==origin)fail('FORBIDDEN','Registered same-origin demo member required');
-    const payload=await readJson(req);if(!exact(payload,['expected_revision']))fail('VALIDATION','Invalid test checkout fields');
+    const payload=await readJson(req);if(!exact(payload,['expected_revision'])&&!(memberAuth.checkoutReview&&exact(payload,['expected_revision','separate'])&&payload.separate===true))fail('VALIDATION','Invalid test checkout fields');
     return json(200,{checkout:await memberAuth.membershipPayment.reserve(actor,payload)});
    }
    if(path==='/api/member/cart'||path==='/api/member/cart/update'){
