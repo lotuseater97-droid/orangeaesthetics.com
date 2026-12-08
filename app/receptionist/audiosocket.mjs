@@ -15,13 +15,13 @@ export function encodeFrame(type,payload=Buffer.alloc(0)){
  const h=Buffer.alloc(3);h[0]=type;h.writeUInt16BE(payload.length,1);return Buffer.concat([h,payload]);
 }
 export class AudioSocketDecoder{
- constructor(){this.pending=Buffer.alloc(0);this.ended=false;this.failed=false;this.seenUuid=false}
+ constructor({includeWire=false}={}){this.includeWire=includeWire;this.pending=Buffer.alloc(0);this.ended=false;this.failed=false;this.seenUuid=false}
  push(chunk){
   if(!Buffer.isBuffer(chunk)||chunk.length>262144||this.failed||this.ended)throw Error("Decoder closed or invalid chunk");
   try{
    this.pending=Buffer.concat([this.pending,chunk]);const frames=[];
    while(this.pending.length>=3){const type=this.pending[0],len=this.pending.readUInt16BE(1);if(this.pending.length<3+len)break;
-    const frame=validateFrame(type,this.pending.subarray(3,3+len));this.pending=this.pending.subarray(3+len);
+    const frame=validateFrame(type,this.pending.subarray(3,3+len));if(this.includeWire)frame.wire=Buffer.from(this.pending.subarray(0,3+len));this.pending=this.pending.subarray(3+len);
     if(frame.kind==="uuid"){if(this.seenUuid)throw Error("Duplicate stream UUID");this.seenUuid=true}
     else if(!this.seenUuid&&frame.kind!=="error"&&frame.kind!=="end")throw Error("Missing stream UUID");
     frames.push(frame);if(["end","error"].includes(frame.kind)){this.ended=true;if(this.pending.length)throw Error("Trailing data after termination");break}
