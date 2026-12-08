@@ -17,10 +17,14 @@ export async function createPortalAssetHandler({memberPreview=false}={}){
   for(const [path,file,type] of [['/guest-checkout','../prototypes/guest-retail.html','text/html; charset=utf-8'],['/guest-retail.mjs','../prototypes/guest-retail.mjs','text/javascript; charset=utf-8']]){
    assets.set(path,{type,body:await readFile(new URL(file,import.meta.url))});
   }
-  for(const path of ['/shop.html','/checkout.html','/memberships.html','/pricing.html']){
+  for(const path of ['/shop.html','/checkout.html','/memberships.html','/pricing.html','/appointment-request.html']){
    let html=await readFile(new URL('../..'+path,import.meta.url),'utf8');
    html=html.replace(/<link rel="canonical"[^>]*>/g,'').replace(/href="\/styles\.css\?[^"]+"/g,'href="/styles.css"');
    html=html.replace(/data-demo-signup href="\/contact\.html">Ask about free account access/g,'data-demo-signup href="/portal#checkout">Create free demo account').replace(/data-demo-login href="\/contact\.html">Contact us about your membership/g,'data-demo-login href="/portal#checkout-login">Sign in to demo account');
+   if(path==='/appointment-request.html'){
+    html=html.replace('<form id="appointment-form"','<p class="note"><strong>Fictional details only:</strong> Demo Customer A, demo-guest@example.invalid, 202-555-0100. No actual callback, email or booking is sent.</p><form id="appointment-form"');
+    html=html.replace('autocomplete="name"','autocomplete="off" placeholder="Demo Customer A"').replace('autocomplete="email"','autocomplete="off" placeholder="demo-guest@example.invalid"').replace('autocomplete="tel"','autocomplete="off" placeholder="202-555-0100"');
+   }
    if(path==='/checkout.html')html=html.replace('data-guest-preview href="/contact.html">Ask about guest checkout','data-guest-preview href="/guest-checkout">Continue as guest');
    // Only known public plan links become local checkout intents. Public files retain inquiry fallback.
    if(path==='/memberships.html'){
@@ -29,7 +33,7 @@ export async function createPortalAssetHandler({memberPreview=false}={}){
    html=html.replace(/<body[^>]*>/,m=>m+'<div style="padding:10px;background:#fff0d6;text-align:center">LOCAL DEMO ONLY — fake records, no actual orders or payments.</div>');
    assets.set(path,{type:'text/html; charset=utf-8',body:html,preview:true});
   }
-  for(const path of ['/styles.css','/shop.js','/site-search.js']){
+  for(const path of ['/styles.css','/shop.js','/site-search.js','/appointment-request-client.js']){
    let body=await readFile(new URL('../..'+path,import.meta.url),'utf8');
    if(path==='/styles.css')body=body.replace(/^@import[^\n]*\n/,'');
    assets.set(path,{type:path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8',body,preview:true});

@@ -16,7 +16,7 @@ const view=r=>({id:r.id,service_code:r.service_code,callback_phone:r.callback_ph
 export function createLocalServiceRequests({db,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
  const tx=createPostgresTransactionRunner({pool:db.pool});
- const stamp=()=>new Date(now()).toISOString();
+ const stamp=()=>new Date(now()).toISOString(),guestAttempts=[];
  async function event(q,id,actor,type,from,to){
   await q('INSERT INTO oa_private.fixture_service_request_events(organization_id,service_request_id,actor_id,actor_type,from_status,to_status,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,id,actor,type,from,to,stamp()]);
  }
@@ -35,14 +35,35 @@ export function createLocalServiceRequests({db,now=()=>Date.now()}={}){
    await event(q,row.id,id,'member',null,'new');return view(row);
   });
  }
+ // Identical real-form contract, but accepts prescribed fictional data only.
+ // Never return a customer/request identifier or indicate whether an account exists.
+ async function guestRequest({name,email,phone,service,website}){
+  if(typeof website!=='string')fail('VALIDATION','Invalid guest fields');
+  if(website)return;
+  const serviceCode=services.find(s=>s.label===service)?.code;
+  if(typeof name!=='string'||!/^Demo Customer [A-Za-z0-9-]{1,32}$/.test(name)||typeof email!=='string'||!/^demo-[a-z0-9-]{3,48}@example\.invalid$/.test(email)||typeof phone!=='string'||!/^202-555-01[0-9]{2}$/.test(phone)||!serviceCode)fail('VALIDATION','Invented contact details and a known service required');
+  const at=now();
+  while(guestAttempts.length&&guestAttempts[0]<=at-60000)guestAttempts.shift();
+  if(guestAttempts.length>=60)fail('RATE_LIMIT','Too many disposable requests');
+  guestAttempts.push(at);
+  await tx(async({query:q})=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))',['oa-demo-guest-callback:'+org]);
+   const old=(await q("SELECT id FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND member_id IS NULL AND guest_name=$2 AND guest_email=$3 AND callback_phone=$4 AND service_code=$5 AND status IN ('new','contacted')",[org,name,email,phone,serviceCode])).rows[0];
+   if(old)return;
+   const count=(await q("SELECT count(*)::int AS n FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND member_id IS NULL AND status IN ('new','contacted')",[org])).rows[0].n;
+   if(count>=100)fail('RATE_LIMIT','Disposable callback queue is full');
+   const row=(await q('INSERT INTO oa_private.fixture_service_requests(organization_id,member_id,guest_name,guest_email,request_id,service_code,callback_phone,created_at) VALUES($1,NULL,$2,$3,gen_random_uuid(),$4,$5,$6) RETURNING id',[org,name,email,serviceCode,phone,stamp()])).rows[0];
+   await event(q,row.id,row.id,'guest',null,'new');
+  });
+ }
  async function own(actor){
   const id=member(actor),rows=(await db.query('SELECT * FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 50',[org,id])).rows;
   return {services,records:rows.map(view),booking:'disabled',limit:50};
  }
  async function queue(actor){
   staff(actor);
-  const rows=(await db.query("SELECT r.*,a.username,l.appointment_id,p.status AS appointment_status,p.requested_at AS appointment_at FROM oa_private.fixture_service_requests r JOIN oa_private.fixture_member_accounts a ON a.id=r.member_id LEFT JOIN oa_private.fixture_callback_appointments l ON l.organization_id=r.organization_id AND l.service_request_id=r.id LEFT JOIN public.oa_appointments p ON p.organization_id=l.organization_id AND p.id=l.appointment_id WHERE r.organization_id=$1 ORDER BY CASE r.status WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 ELSE 2 END,r.created_at,r.id LIMIT 100",[org])).rows;
-  return {services,records:rows.map(r=>({...view(r),username:r.username,appointment_id:r.appointment_id??null,appointment_status:r.appointment_status??null,appointment_at:r.appointment_at?.toISOString()??null})),limit:100};
+  const rows=(await db.query("SELECT r.*,COALESCE(a.username,r.guest_name) AS username,l.appointment_id,p.status AS appointment_status,p.requested_at AS appointment_at FROM oa_private.fixture_service_requests r LEFT JOIN oa_private.fixture_member_accounts a ON a.id=r.member_id LEFT JOIN oa_private.fixture_callback_appointments l ON l.organization_id=r.organization_id AND l.service_request_id=r.id LEFT JOIN public.oa_appointments p ON p.organization_id=l.organization_id AND p.id=l.appointment_id WHERE r.organization_id=$1 ORDER BY CASE r.status WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 ELSE 2 END,r.created_at,r.id LIMIT 100",[org])).rows;
+  return {services,records:rows.map(r=>({...view(r),username:r.username,source:r.member_id?'member':'public_guest',email:r.guest_email??null,appointment_id:r.appointment_id??null,appointment_status:r.appointment_status??null,appointment_at:r.appointment_at?.toISOString()??null})),limit:100};
  }
  async function change(actor,{id,from_status,to_status}){
   const actorId=staff(actor);
@@ -53,5 +74,5 @@ export function createLocalServiceRequests({db,now=()=>Date.now()}={}){
    await event(q,id,actorId,'staff',from_status,to_status);return view(row);
   });
  }
- return Object.freeze({request,own,queue,change});
+ return Object.freeze({request,guestRequest,own,queue,change});
 }

@@ -46,6 +46,7 @@ export const demoAppointmentServices=()=>services.map(x=>({...x}));
 export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeSelectionForTests=false}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
  const tx=createPostgresTransactionRunner({pool:db.pool});
+ const lockSchedule=q=>q('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))',['oa-demo-schedule:'+org]);
  const today=()=>businessLocalTime(now()).slice(0,10);
  const limitDate=()=>businessLocalTime(now()+30*86400000).slice(0,10);
  const bookingDate=date=>{
@@ -75,6 +76,7 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   const id=member(actor);
   if(!serviceFor(service_code)||!uuid.test(request_id??'')||typeof requested_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(requested_at)||!Number.isFinite(Date.parse(requested_at))||new Date(requested_at).toISOString()!==requested_at)invalid();
   return tx(async({query:q})=>{
+   await lockSchedule(q);
    const account=(await q('SELECT id,username FROM oa_private.fixture_member_accounts WHERE id=$1 FOR UPDATE',[id])).rows[0];
    if(!account)fail('UNAUTHENTICATED','Demo member unavailable');
    const old=(await q('SELECT a.* FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id WHERE f.organization_id=$1 AND f.member_id=$2 AND f.request_id=$3',[org,id,request_id])).rows[0];
@@ -102,6 +104,7 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   if(typeof id!=='string'||!uuid.test(id))invalid();
   const row=(await q('SELECT id,member_id,service_code,status FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND id=$2',[org,id])).rows[0];
   if(!row)fail('NOT_FOUND','Callback unavailable');
+  if(!row.member_id)fail('CONFLICT','Guest appointment requires staff handling outside this demo');
   return row;
  }
  async function callbackSlots(actor,{id,date}){
@@ -117,6 +120,7 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   if(agreed!==true||!pair||typeof starts_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(starts_at)||!Number.isFinite(Date.parse(starts_at))||new Date(starts_at).toISOString()!==starts_at)invalid();
   try{
    return await tx(async({query:q})=>{
+    await lockSchedule(q);
     // All member booking operations share the account lock before locking the callback.
     const target=await readCallback(q,id);
     const account=(await q('SELECT id,username FROM oa_private.fixture_member_accounts WHERE id=$1 FOR UPDATE',[target.member_id])).rows[0];
@@ -168,6 +172,7 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   if(!uuid.test(appointment_id??'')||!['requested','under_review','confirmed'].includes(from_status)||!['under_review','confirmed','declined','cancelled'].includes(to_status)||!allowedNext('appointment',from_status).includes(to_status)||(asMember&&to_status!=='cancelled')||(to_status==='under_review'?!resources.some(p=>p.code===resource):resource!==null))invalid();
   try{
    return await tx(async({query:q})=>{
+    await lockSchedule(q);
     const row=(await q('SELECT a.id,a.service_code,a.requested_at,a.status,f.member_id FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id WHERE f.organization_id=$1 AND a.id=$2 FOR UPDATE OF a',[org,appointment_id])).rows[0];
     if(!row||(asMember&&row.member_id!==actor_id))fail('NOT_FOUND','Appointment unavailable');
     if(row.status!==from_status)conflict();

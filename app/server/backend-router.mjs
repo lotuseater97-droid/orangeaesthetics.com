@@ -41,6 +41,7 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/staff/check-in/scan',access:'MFA fixture staff; scan only'},
  {method:'GET',path:'/api/staff/check-in/history',access:'MFA fixture staff; own scan history and station arrival queue'},
  {method:'POST',path:'/api/demo-station/check-in',access:'expiring arrival-only station credential; native local client'},
+ {method:'POST',path:'/api/appointment-request',access:'disposable public callback only; fictional data'},
  {method:'GET',path:'/api/member/service-requests',access:'own callback requests; no scheduling'},
  {method:'POST',path:'/api/member/service-requests/create',access:'own service interest and callback number'},
  {method:'GET',path:'/api/staff/service-requests',access:'MFA owner/manager callback queue'},
@@ -148,6 +149,14 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    if(method!==route.method)return json(405,{error:'METHOD'},{allow:route.method});
    if(method==='GET'&&((req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||req.headers['transfer-encoding']!==undefined))fail('VALIDATION','GET body prohibited');
    if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false,memberRegistration:!!memberAuth,fixtureTokenAccess:trusted.length>0});}
+   if(path==='/api/appointment-request'){
+    queryParams(url,[]);
+    if(req.headers.origin!==origin||req.headers.authorization!==undefined)fail('FORBIDDEN','Anonymous same-origin fixture required');
+    const payload=await readJson(req);
+    if(!exact(payload,['name','email','phone','service','website']))fail('VALIDATION','Invalid public callback fields');
+    await memberAuth.serviceRequests.guestRequest(payload);
+    return json(200,{message:'Received'});
+   }
    if(path==='/api/demo-guest-retail/checkout'){
     queryParams(url,[]);
     if(req.headers.origin!==origin||req.headers.authorization!==undefined)fail('FORBIDDEN','Anonymous same-origin fixture required');

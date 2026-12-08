@@ -26,10 +26,17 @@ ALTER TABLE oa_private.fixture_appointment_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_appointment_requests,oa_private.fixture_appointment_events FROM PUBLIC,anon,authenticated;
 
 -- Service interest and callback queue, deliberately separate from appointment reservations.
+-- An unverified public guest is not an account, clinical contact, or marketing recipient.
 CREATE TABLE IF NOT EXISTS oa_private.fixture_service_requests (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  organization_id uuid NOT NULL,
- member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
+ member_id uuid REFERENCES oa_private.fixture_member_accounts(id),
+ guest_name text,
+ guest_email text,
+ CHECK ((member_id IS NOT NULL AND guest_name IS NULL AND guest_email IS NULL) OR
+        (member_id IS NULL AND guest_name IS NOT NULL AND guest_email IS NOT NULL
+         AND guest_name ~ '^Demo Customer [A-Za-z0-9-]{1,32}$'
+         AND guest_email ~ '^demo-[a-z0-9-]{3,48}@example[.]invalid$')),
  request_id uuid NOT NULL,
  service_code text NOT NULL CHECK(service_code IN ('injectables','skin_rejuvenation','laser','iv_wellness','membership','other_consultation')),
  callback_phone text NOT NULL CHECK(callback_phone ~ '^202-555-01[0-9]{2}$'),
@@ -44,12 +51,15 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_service_request_events (
  organization_id uuid NOT NULL,
  service_request_id uuid NOT NULL,
  actor_id uuid NOT NULL,
- actor_type text NOT NULL CHECK(actor_type IN ('member','staff')),
+ actor_type text NOT NULL CHECK(actor_type IN ('member','staff','guest')),
  from_status text,
  to_status text NOT NULL CHECK(to_status IN ('new','contacted','closed')),
  occurred_at timestamptz NOT NULL,
  FOREIGN KEY(organization_id,service_request_id) REFERENCES oa_private.fixture_service_requests(organization_id,id)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS fixture_public_callback_open_exact
+ ON oa_private.fixture_service_requests(organization_id,guest_name,guest_email,callback_phone,service_code)
+ WHERE member_id IS NULL AND status IN ('new','contacted');
 CREATE INDEX IF NOT EXISTS fixture_service_request_queue_idx ON oa_private.fixture_service_requests(organization_id,status,created_at);
 ALTER TABLE oa_private.fixture_service_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_service_request_events ENABLE ROW LEVEL SECURITY;
