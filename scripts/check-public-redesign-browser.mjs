@@ -9,9 +9,9 @@ const modulePath=process.env.OA_PLAYWRIGHT_MODULE;
 if(!modulePath)throw new Error('OA_PLAYWRIGHT_MODULE must point to installed Playwright module');
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=resolve(process.env.OA_BROWSER_OUTPUT||'/tmp/oa-browser-review');
-const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html','contact.html','appointment-request.html','aesthetic-pricing.html'];
-const allowed=new Set([...pages,'styles.css','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp','assets/public/oa-microneedling-consultation.webp','assets/public/oa-laser-hair-reduction.webp','assets/public/oa-prp-preparation.webp','assets/public/oa-skin-tightening-consultation.webp']);
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp'};
+const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html','contact.html','appointment-request.html','aesthetic-pricing.html','about.html','checkout.html','iv-combinations.html','pricing.html','shop.html','weight-loss.html'];
+const allowed=new Set([...pages,'styles.css','shop.js','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp','assets/public/oa-microneedling-consultation.webp','assets/public/oa-laser-hair-reduction.webp','assets/public/oa-prp-preparation.webp','assets/public/oa-skin-tightening-consultation.webp']);
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.js':'text/javascript; charset=utf-8'};
 const server=createServer(async(req,res)=>{
  try{
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return;}
@@ -33,7 +33,7 @@ try{
  const widths=[375,768,1280,640];
  for(const width of widths){
   const context=await browser.newContext({viewport:{width,height:width<700?812:900},deviceScaleFactor:1,isMobile:false,hasTouch:width===375});
-  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await context.route('**/*',route=>new URL(route.request().url()).origin===origin&&['GET','HEAD'].includes(route.request().method())?route.continue():route.abort());
   const page=await context.newPage();
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -84,14 +84,50 @@ try{
     assert.equal(await summary.locator('..').evaluate(el=>el.open),false);
     await summary.blur();
    }
-   if(['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html'].includes(path))await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
+   // Save all public pages at each width, before any interaction changes the default view.
+   await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
+   if(path==='shop.html'){
+    const add=page.locator('#products .catalog-add').first();
+    const copy=page.locator('#bag-copy'),clear=page.locator('#bag-clear');
+    assert.ok(await copy.isDisabled());
+    assert.ok(await clear.isDisabled());
+    await add.click();
+    assert.match(await page.locator('#bag-items').innerText(),/Bio Serum Firm/);
+    assert.match(await page.locator('#bag-total').innerText(),/290\.00/);
+    assert.ok(await copy.isEnabled());
+    assert.ok(await clear.isEnabled());
+    await clear.click();
+    assert.ok(await copy.isDisabled());
+    assert.ok(await clear.isDisabled());
+    assert.match(await page.locator('#bag-items').innerText(),/Choose products/);
+   }
+   if(path==='iv-combinations.html'){
+    assert.equal(await page.locator('#compat-rows tr').count(),15);
+    await page.locator('#base').selectOption('basic_hydration');
+    await page.locator('#addon').selectOption('glutathione_push');
+    await page.locator('#check').click();
+    assert.match(await page.locator('#result').innerText(),/Requires review/);
+    assert.match(await page.locator('#result').innerText(),/not been cleared for automatic ordering/);
+    await page.locator('#addon').selectOption('');
+    await page.locator('#check').click();
+    assert.match(await page.locator('#result').innerText(),/requires individual clinician screening/);
+   }
+   if(path==='appointment-request.html'){
+    // No data entry or submission: only test the existing membership preselection.
+    const memberPage=await page.goto(origin+'/appointment-request.html?membership=wellness',{waitUntil:'domcontentloaded'});
+    assert.equal(memberPage.status(),200);
+    assert.equal(await page.locator('#service').inputValue(),'Membership');
+    assert.equal(await page.locator('#full-name').inputValue(),'');
+    assert.equal(await page.locator('#email').inputValue(),'');
+    assert.equal(await page.locator('#phone').inputValue(),'');
+   }
    assert.deepEqual(errors,[],path+' browser errors');
    results.push({page:path,width,h1:info.h1,scrollWidth:info.scrollWidth,viewport:info.viewport,result:'PASS'});
   }
   await context.close();
  }
- await writeFile(join(output,'browser-results.json'),JSON.stringify({checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External requests are blocked; local assets and fallback font layout only. Screenshots require visual review.',results},null,2));
- console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; nine distinct local WebP assets and homepage service previews decoded successfully; keyboard navigation checked; no external services.');
+ await writeFile(join(output,'browser-results.json'),JSON.stringify({checks:results.length,viewports:widths,notes:'640px is a narrow-layout proxy for 200% zoom on 1280px, not literal browser zoom. External and non-read requests are blocked; local assets and fallback font layout only. All 20 pages captured at four widths. Local-only skincare planning bag, IV review safeguard, and empty membership preselection exercised. Screenshots require visual review.',results},null,2));
+ console.log('Public browser review passed: '+results.length+' page/viewport combinations; '+widths.join(', ')+'px; nine distinct local WebP assets and homepage service previews decoded successfully; keyboard navigation and local planning/review interactions checked; no external services or real submissions.');
 }finally{
  if(browser)await browser.close();
  await new Promise(ok=>server.close(ok));

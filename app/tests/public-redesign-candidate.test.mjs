@@ -167,3 +167,12 @@ test('skin tightening has a distinct optimized local illustrative photo and pres
  assert.doesNotMatch(body,/images\.unsplash\.com/);
  for(const value of ['What is non-needling RF?','no fixed schedule or result is promised','burns, blisters, pigment changes','implanted devices','No skin-lightening outcome is guaranteed','Pricing is consultation-based'])assert.ok(body.includes(value),value);
 });
+
+test('shop retains a nontransactional catalog without unverified stock-photo branding',()=>{
+ const body=main(read('shop.html'));
+ assert.doesNotMatch(body,/images\.unsplash\.com/);
+ assert.match(body,/For planning only\. No reservation, order, or payment is made/);
+ assert.match(body,/No online product orders or payments are accepted through this page yet/);
+ assert.equal((body.match(/class="catalog-add"/g)||[]).length,14);
+ assert.match(read('shop.html'),/<script src="\/shop\.js" defer>/);
+});
