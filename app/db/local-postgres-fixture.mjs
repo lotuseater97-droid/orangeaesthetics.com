@@ -3,6 +3,7 @@
 import {Pool} from 'pg';
 import {randomBytes} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 const adminUser='oa_fixture_admin',controlDatabase='oa_fixture_control';
 const adminPassword='oa_fixture_ci_only_not_a_secret';
 const providerKeys=['DATABASE_URL','NEON_DEV_DATABASE_URL','STRIPE_SECRET_KEY','STRIPE_TEST_SECRET_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_PUBLISHABLE_KEY','OIDC_ISSUER','OIDC_AUDIENCE','OIDC_JWKS_URL','SESSION_SECRET'];
@@ -28,8 +29,21 @@ export async function startDisposablePostgres({env=process.env}={}){
   if(closed)return;closed=true;
   const errors=[];
   for(const p of [pool,inspectionPool])if(p)try{await p.end();}catch(e){errors.push(e);}
-  if(createdDatabase)try{await admin.query('DROP DATABASE '+safeName(database)+' WITH (FORCE)');}catch(e){errors.push(e);}
-  if(createdOwner)try{await admin.query('DROP ROLE '+safeName(owner));}catch(e){errors.push(e);}
+  if(createdDatabase)try{
+   // pool.end() closes sockets, but server-side disconnect may still be in flight.
+   // Never forcibly terminate a connection during ordinary fixture teardown.
+   let drained=false;
+   for(let attempt=0;attempt<50;attempt++){
+    const active=await admin.query('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=$1',[database]);
+    if(active.rows[0].n===0){drained=true;break;}
+    await delay(100);
+   }
+   if(!drained)throw Error('Fixture sessions did not close before database cleanup');
+   await admin.query('DROP DATABASE '+safeName(database));
+   const remaining=await admin.query('SELECT 1 FROM pg_database WHERE datname=$1',[database]);
+   if(remaining.rows.length!==0)throw Error('Fixture database cleanup not confirmed');
+  }catch(e){errors.push(e);}
+  if(createdOwner)try{await admin.query('DROP ROLE '+safeName(owner));const remaining=await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[owner]);if(remaining.rows.length!==0)throw Error('Fixture owner cleanup not confirmed');}catch(e){errors.push(e);}
   try{await admin.end();}catch(e){errors.push(e);}
   if(errors.length)throw new AggregateError(errors,'Disposable PostgreSQL teardown failed');
  };
