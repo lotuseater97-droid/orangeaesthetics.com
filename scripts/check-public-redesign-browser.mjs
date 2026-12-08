@@ -11,7 +11,7 @@ if(!modulePath)throw new Error('OA_PLAYWRIGHT_MODULE must point to installed Pla
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=resolve(process.env.OA_BROWSER_OUTPUT||'/tmp/oa-browser-review');
 const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','memberships.html','contact.html','appointment-request.html','aesthetic-pricing.html','about.html','checkout.html','iv-combinations.html','pricing.html','shop.html','weight-loss.html'];
-const allowed=new Set([...pages,'styles.css','shop.js','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp','assets/public/oa-microneedling-consultation.webp','assets/public/oa-laser-hair-reduction.webp','assets/public/oa-prp-preparation.webp','assets/public/oa-skin-tightening-consultation.webp','assets/public/oa-rf-treatment-scene.webp','assets/public/oa-wellness-lifestyle.webp','assets/public/oa-rf-microneedling-treatment.webp']);
+const allowed=new Set([...pages,'styles.css','shop.js','site-search.js','assets/public/oa-home-portrait.webp','assets/public/oa-aesthetics-consultation.webp','assets/public/oa-iv-infusion.webp','assets/public/oa-wrinkle-relaxer-consultation.webp','assets/public/oa-filler-consultation.webp','assets/public/oa-microneedling-consultation.webp','assets/public/oa-laser-hair-reduction.webp','assets/public/oa-prp-preparation.webp','assets/public/oa-skin-tightening-consultation.webp','assets/public/oa-rf-treatment-scene.webp','assets/public/oa-wellness-lifestyle.webp','assets/public/oa-rf-microneedling-treatment.webp']);
 const offline=process.env.OA_OFFLINE_OUTPUT?await createOfflineReview({root,output:process.env.OA_OFFLINE_OUTPUT,pages,allowed}):null;
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.js':'text/javascript; charset=utf-8'};
 const server=createServer(async(req,res)=>{
@@ -60,7 +60,11 @@ try{
    });
    assert.equal(info.h1,1,path+' H1');
    assert.ok(info.scrollWidth<=info.viewport+2,path+' at '+width+'px overflows: '+JSON.stringify(info));
-   assert.ok(await page.locator('header').getByRole('link',{name:'Wellness',exact:true}).isVisible(),path+' wellness navigation');
+   assert.ok(await page.locator('header .oa-wellness-nav summary').isVisible(),path+' Wellness navigation');
+   assert.ok(await page.locator('header').getByRole('link',{name:'Shop',exact:true}).isVisible(),path+' Shop navigation');
+   await page.locator('#oa-service-search').waitFor({state:'visible'});
+   assert.equal(await page.locator('footer.oa-site-footer').count(),1);
+   assert.equal(await page.locator('footer a[href="/weight-loss.html"]').count(),1);
    if(['index.html','aesthetics.html','iv-therapy.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','wellness.html'].includes(path)){
     const photo=page.locator('.oa-hero-photo img');
     await photo.evaluate(image=>image.decode());
@@ -88,7 +92,7 @@ try{
     await summary.focus();
     await page.keyboard.press('Enter');
     assert.equal(await summary.locator('..').evaluate(el=>el.open),true);
-    assert.ok(await page.getByRole('link',{name:'Botox, Dysport & Xeomin',exact:true}).isVisible());
+    assert.ok(await page.locator('header').getByRole('link',{name:'Botox, Dysport & Xeomin',exact:true}).isVisible());
     await page.keyboard.press('Enter');
     assert.equal(await summary.locator('..').evaluate(el=>el.open),false);
     await summary.blur();
@@ -164,9 +168,9 @@ try{
    }
    contrastChecks.push({page:path,width,matched:contrast.found.length});
    // Native details must have consistent visible and accessibility state.
-   // Test both groups at each viewport on every marketing route.
+   // Test all three groups at each viewport on every marketing route.
    const groups=page.locator('header .nav-group');
-   assert.equal(await groups.count(),2,path+' navigation groups');
+   assert.equal(await groups.count(),3,path+' navigation groups');
    for(const group of await groups.all()){
     const summary=group.locator('summary'),submenu=group.locator('.nav-submenu');
     assert.equal(await group.evaluate(el=>el.open),false,path+' initially closed');
@@ -175,6 +179,12 @@ try{
     await page.keyboard.press('Enter');
     assert.equal(await group.evaluate(el=>el.open),true,path+' opens via keyboard');
     assert.ok(await submenu.isVisible(),path+' open menu visible');
+    if(await group.locator('summary').innerText()==='Wellness'){
+      const menuBox=await submenu.boundingBox();
+      assert.ok(menuBox&&menuBox.x>=-2&&menuBox.x+menuBox.width<=width+2,path+' Wellness menu viewport at '+width);
+      assert.equal(await submenu.locator('a[href="/weight-loss.html"]').count(),1);
+      assert.ok(await submenu.locator('a[href="/wellness.html"]').isVisible());
+    }
     await page.keyboard.press('Enter');
     assert.equal(await group.evaluate(el=>el.open),false,path+' closes via keyboard');
     assert.equal(await submenu.isVisible(),false,path+' closed menu hidden');
@@ -185,10 +195,32 @@ try{
     await summary.blur();
    }
    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
-   navigationChecks.push({page:path,width,groups:2});
+   navigationChecks.push({page:path,width,groups:3});
    // Save all public pages at each width, before any interaction changes the default view.
    await page.screenshot({path:join(output,basename(path,'.html')+'-'+width+'.png'),fullPage:true,animations:'disabled'});
    if(offline&&width===1280)await offline.capture(page,path);
+   if(path==='index.html'){
+    const input=page.locator('#oa-service-search'),panel=page.locator('#oa-search-results'),links=panel.locator('a');
+    for(const [query,destination] of [['botox','/botox.html'],['weight loss','/weight-loss.html'],['NEOCUTIS','/shop.html'],['NAD+','/pricing.html'],['lumière','/shop.html']]){
+     await input.fill(query);
+     assert.ok(await panel.isVisible(),query);
+     assert.equal(await links.first().getAttribute('href'),destination,query);
+     const box=await panel.boundingBox();
+     assert.ok(box&&box.x>=-2&&box.x+box.width<=width+2,'search panel fits viewport at '+width);
+    }
+    await input.fill('unknown-test-service');
+    assert.equal(await links.count(),0);
+    assert.match(await panel.locator('[role="status"]').innerText(),/No matching services/);
+    await input.fill('weight loss');
+    await input.press('Enter');
+    assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('href')),'/weight-loss.html');
+    await page.keyboard.press('Escape');
+    assert.equal(await panel.isVisible(),false);
+    await input.fill('NEOCUTIS');
+    await links.first().click();
+    assert.equal(new URL(page.url()).pathname,'/shop.html');
+    await page.goto(origin+'/index.html',{waitUntil:'domcontentloaded'});
+   }
    if(path==='shop.html'){
     const add=page.locator('#products .catalog-add').first();
     const copy=page.locator('#bag-copy'),clear=page.locator('#bag-clear');

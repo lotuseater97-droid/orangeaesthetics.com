@@ -6,8 +6,32 @@ import worker from '../../worker.mjs';
 const read=(path)=>readFileSync(new URL('../../'+path,import.meta.url),'utf8');
 const pages=['index.html','aesthetics.html','iv-therapy.html','wellness.html','botox.html','fillers.html','microneedling.html','laser-hair-removal.html','prp.html','skin-tightening.html','about.html','aesthetic-pricing.html','appointment-request.html','checkout.html','contact.html','iv-combinations.html','memberships.html','pricing.html','shop.html','weight-loss.html'];
 const main=(html)=>html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1]||'';
-test('every marketing page has direct Wellness navigation, three-brand injectables, and no provider link',()=>{
- for(const page of pages){const html=read(page),nav=html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/i)?.[0]||'';assert.match(nav,/<\/details><a href="\/wellness\.html"(?: aria-current="page")?>Wellness<\/a>/,page);assert.match(nav,/Botox, Dysport &amp; Xeomin/,page);assert.doesNotMatch(html,/href="\/provider\.html"/,page);assert.match(nav,/\/skin-tightening\.html/,page);}
+test('each public page has visible Shop navigation, a Wellness submenu, consistent footer and local search',()=>{
+ let footer;
+ for(const page of pages){
+  const html=read(page),nav=html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/i)?.[0]||'';
+  const current=target=>page===target?' aria-current="page"':'';
+  const wellness='<details class="nav-group oa-wellness-nav"><summary>Wellness</summary><div class="nav-submenu"><a href="/wellness.html"'+current('wellness.html')+'>Wellness overview</a><a href="/weight-loss.html"'+current('weight-loss.html')+'>Medical weight management</a></div></details>';
+  const shop='<a href="/shop.html"'+current('shop.html')+'>Shop</a>';
+  assert.ok(nav.includes(wellness+shop),page);
+  assert.match(nav,/Botox, Dysport &amp; Xeomin/,page);
+  assert.doesNotMatch(html,/href="\/provider\.html"/,page);
+  assert.match(nav,/\/skin-tightening\.html/,page);
+  assert.match(html,/<div class="oa-site-search" role="search" hidden>/,page);
+  assert.match(html,/<label[^>]*for="oa-service-search">Search treatments and services<\/label>/,page);
+  assert.match(html,/<input id="oa-service-search" type="search"[^>]*autocomplete="off"/,page);
+  assert.match(html,/<script src="\/site-search\.js" defer><\/script>/,page);
+  const actual=html.match(/<footer\b[\s\S]*?<\/footer>/)?.[0];
+  assert.ok(actual,page+' footer');
+  if(footer)assert.equal(actual,footer,page+' shared footer');else footer=actual;
+ }
+ for(const path of ['/shop.html','/weight-loss.html','/wellness.html','/contact.html','/appointment-request.html'])assert.ok(footer.includes('href="'+path+'"'),path);
+ assert.match(main(read('wellness.html')),/<a class="text-link" href="\/weight-loss\.html">Medical weight management/);
+ const source=read('site-search.js');
+ assert.doesNotMatch(source,/\b(?:fetch|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|innerHTML)\b/);
+ const targets=[...source.matchAll(/'\/([a-z-]+\.html)'/g)].map(match=>match[1]);
+ assert.equal(targets.length,17);
+ for(const path of targets)assert.ok(pages.includes(path),path);
 });
 test('home contains exactly four main sections, two core service paths, pricing and appointment; no partner promotion',()=>{
  const html=main(read('index.html'));assert.equal((html.match(/<section\b/g)||[]).length,4);assert.equal((html.match(/<h1\b/g)||[]).length,1);for(const value of ['Where beauty','Medical Aesthetics','IV Therapy','$11','$99','Request appointment'])assert.ok(html.includes(value),value);
