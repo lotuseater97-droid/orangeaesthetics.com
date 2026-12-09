@@ -4,17 +4,18 @@ import {encodeFrame} from "./audiosocket.mjs";
 import {OfflineAsr} from "./offline-asr.mjs";
 import {RecoverableAsr} from "./recoverable-asr.mjs";
 import {synthesizeLocal} from "./local-tts.mjs";
+import {createPiperRenderer} from "./piper-render.mjs";
 import {createVoiceRenderer,loadPromptPack} from "./voice-pack.mjs";
 import {startPreview} from "./local-preview.mjs";
 import {checkLocal} from "./local-doctor.mjs";
 import {parseArgs} from "node:util";
 import {pathToFileURL} from "node:url";
 const digit=d=>encodeFrame(3,Buffer.from(d));
-export function createVoiceRuntime({synthetic,asr,render=synthesizeLocal,fixtureSpeech=synthesizeLocal}={}){
+export function createVoiceRuntime({synthetic,asr,render=synthesizeLocal,fixtureSpeech=synthesizeLocal,voiceLabel="eSpeak NG"}={}){
  if(synthetic!==true||!asr||typeof asr.recognize!=="function"||typeof asr.status!=="function"||typeof asr.stop!=="function"||typeof render!=="function"||typeof fixtureSpeech!=="function")throw Error("Explicit synthetic runtime required");
  let busy=false,stopped=false,runs=0,last="NOT_RUN",active=null;
  return {
-  status(){return {enabled:!stopped,busy,runs,last,worker:asr.status(),synthetic:true}},
+  status(){return {enabled:!stopped,busy,runs,last,voiceLabel,worker:asr.status(),synthetic:true}},
   run({synthetic,lang,store}={}){
    if(synthetic!==true||!["en","es"].includes(lang)||!store||busy||stopped)return Promise.reject(Error("Synthetic voice test unavailable"));
    busy=true;runs++;
@@ -55,19 +56,20 @@ export function createVoiceRuntime({synthetic,asr,render=synthesizeLocal,fixture
   async stop(){stopped=true;await asr.stop();if(active)await active.catch(()=>{})}
  }
 }
-export async function startRuntime({synthetic,enModel,esModel,voicePack,port=8765,python,stateDir=null}={}){
+export async function startRuntime({synthetic,enModel,esModel,voicePack,port=8765,python,stateDir=null,piperRoot=null}={}){
  if(synthetic!==true)throw Error("Explicit synthetic runtime required");
- const ready=checkLocal({synthetic:true,enModel,esModel,python});
+ const ready=checkLocal({synthetic:true,enModel,esModel,python,piperRoot});
  if(!ready.ready)throw Error("Prerequisites missing: "+ready.checks.filter(c=>!c.ok).map(c=>c.name).join(", "));
  const pack=voicePack?loadPromptPack({synthetic:true,directory:voicePack}):null;
  const asr=new RecoverableAsr({synthetic:true,create:()=>OfflineAsr.start({synthetic:true,enModel,esModel,python})});
- const voice=createVoiceRuntime({synthetic:true,asr,render:createVoiceRenderer({synthetic:true,pack})});
+ const fallback=piperRoot===null?synthesizeLocal:createPiperRenderer({synthetic:true,root:piperRoot,python});
+ const voice=createVoiceRuntime({synthetic:true,asr,render:createVoiceRenderer({synthetic:true,pack,fallback}),voiceLabel:piperRoot===null?"eSpeak NG":"Piper neural (candidate)"});
  try{return await startPreview({port,voiceRuntime:voice,stateDir})}catch(e){await voice.stop();throw e}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const {values}=parseArgs({strict:true,options:{synthetic:{type:"boolean"},"en-model":{type:"string"},"es-model":{type:"string"},"voice-pack":{type:"string"},python:{type:"string"},port:{type:"string"}}});
+ const {values}=parseArgs({strict:true,options:{synthetic:{type:"boolean"},"en-model":{type:"string"},"es-model":{type:"string"},"voice-pack":{type:"string"},"piper-root":{type:"string"},python:{type:"string"},port:{type:"string"}}});
  try{
-  const app=await startRuntime({synthetic:values.synthetic,enModel:values["en-model"],esModel:values["es-model"],voicePack:values["voice-pack"],python:values.python,port:values.port===undefined?8765:Number(values.port)});
+  const app=await startRuntime({synthetic:values.synthetic,enModel:values["en-model"],esModel:values["es-model"],voicePack:values["voice-pack"],piperRoot:values["piper-root"]??null,python:values.python,port:values.port===undefined?8765:Number(values.port)});
   console.log("Synthetic voice and staff workspace: "+app.url+" — no live phone or SMS. Press Ctrl+C to stop.");
   let stopping=false;const stop=async()=>{if(stopping)return;stopping=true;await app.close();process.exitCode=0};
   process.once("SIGINT",stop);process.once("SIGTERM",stop);
