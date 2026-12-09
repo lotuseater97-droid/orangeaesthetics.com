@@ -1,6 +1,6 @@
 // Fake retail contact capture; real local database and actual Chromium.
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
@@ -14,7 +14,10 @@ const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-guest-review';await mkdir(ou
 const db=await startDisposablePostgres(),token=randomBytes(32).toString('base64url');
 let runtime,browser;const results=[],errors=[],external=[];
 try{
- runtime=await startLocalBackend({sessions:[{token,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+300000}],memberAuth:createLocalMemberAuth({db})});
+ const auth=createLocalMemberAuth({db,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true});
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},sku='neocutis_bio_serum_firm_30ml';
+ await auth.retailOperations.receive(owner,{sku,quantity:1,request_id:randomUUID(),unit_cost_cents:10000});
+ runtime=await startLocalBackend({sessions:[{token,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+300000}],memberAuth:auth});
  browser=await chromium.launch({headless:true});
  for(const width of [1280,375]){
   const context=await browser.newContext({viewport:{width,height:900}});
@@ -58,6 +61,78 @@ try{
   results.push({width,guestWithoutAccount:true,optionalEmail:true,ownerOnly:true,suppression:width===1280});
   await context.close();
  }
+ // Separate paid flow, including recovery from an entirely new browser context.
+ const open=async width=>{
+  const context=await browser.newContext({viewport:{width,height:900}});
+  await context.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));return {context,page};
+ };
+ const stock=async()=>(await auth.retailOperations.owner(owner)).records.find(r=>r.sku===sku);
+ for(const width of [1280,375]){
+  let {context,page}=await open(width);
+  await page.goto(runtime.origin+'/shop.html');
+  await page.locator('#products .catalog-add').first().click();
+  await page.locator('#bag-review').click();await page.waitForURL('**/checkout.html#retail-checkout');
+  await page.getByRole('link',{name:'Continue as guest',exact:true}).click();
+  await page.locator('#guest-test-purchase').check();
+  await page.locator('#guest-last').fill('Customer Paid-'+width);
+  await page.locator('#guest-email').fill('demo-paid-'+width+'@example.invalid');
+  const response=page.waitForResponse(r=>r.url().endsWith('/test-reserve')&&r.request().method()==='POST');
+  await page.getByRole('button',{name:'Save demo checkout'}).click();assert.equal((await response).status(),200);
+  await page.locator('#guest-proof-code').waitFor({state:'visible'});
+  const code=await page.locator('#guest-proof-code').inputValue(),orderId=code.split('.')[0];
+  assert.match(code,/^[a-f0-9-]{36}\.[a-f0-9]{64}$/);assert.equal((await stock()).reserved,1);
+  assert.ok(await page.evaluate(code=>!location.href.includes(code)&&!JSON.stringify(sessionStorage).includes(code)&&!JSON.stringify(localStorage).includes(code),code));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+  // Do not save screenshots containing recovery secrets.
+  await context.close();({context,page}=await open(width));
+  await page.goto(runtime.origin+'/guest-checkout');
+  await page.locator('#guest-recovery-code').fill(code);
+  await page.getByRole('button',{name:'Recover test order'}).click();
+  await page.waitForFunction(()=>document.getElementById('guest-status').textContent.includes('Status: pending.'));
+  const paid=page.waitForResponse(r=>r.url().endsWith('/test-confirm')&&r.request().method()==='POST');
+  await page.getByRole('button',{name:'Confirm simulated payment'}).click();assert.equal((await paid).status(),200);
+  await page.waitForFunction(()=>document.getElementById('guest-status').textContent.includes('Simulated payment verified:'));
+  assert.match(await page.locator('#guest-status').innerText(),/\$290\.00/);
+  await page.goto(runtime.origin+'/portal');
+  await page.locator('#fixture-token').fill(token);await page.getByRole('button',{name:'Open workspace'}).click();
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Synthetic records loaded.');
+  await page.getByRole('button',{name:'Orders & payments',exact:true}).click();
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Synthetic records loaded.');
+  const row=page.locator('tbody tr').filter({hasText:'Guest '+orderId.slice(0,8)});
+  const review=async()=>{await row.locator('summary').first().click();};
+  await review();
+  const handoff=page.waitForResponse(r=>r.url().endsWith('/test-retail-fulfill')&&r.request().method()==='POST');
+  await row.getByRole('button',{name:'Record simulated skincare handoff'}).click();assert.equal((await handoff).status(),200);
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Simulated skincare handoff recorded.');
+  assert.equal((await stock()).on_hand,0);
+  await review();await row.getByRole('button',{name:'Review simulated refund'}).click();
+  const refund=page.waitForResponse(r=>r.url().endsWith('/test-refund')&&r.request().method()==='POST');
+  await row.getByRole('button',{name:'Confirm simulated refund'}).click();assert.equal((await refund).status(),200);
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Simulated refund recorded.');
+  assert.equal((await stock()).on_hand,0);
+  await review();await row.getByLabel('Return disposition').selectOption('resellable');
+  await row.getByText('I reviewed the invented physical return and disposition.',{exact:false}).locator('input').check();
+  const returned=page.waitForResponse(r=>r.url().endsWith('/test-retail-return')&&r.request().method()==='POST');
+  await row.getByRole('button',{name:'Record simulated physical return'}).click();assert.equal((await returned).status(),200);
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Simulated physical return recorded.');
+  assert.equal((await stock()).on_hand,1);
+  await page.getByRole('button',{name:'Customers & marketing',exact:true}).click();
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Synthetic records loaded.');
+  const customer=page.locator('tbody tr').filter({hasText:'demo-paid-'+width+'@example.invalid'});
+  assert.match(await customer.innerText(),/refunded/);assert.ok(!(await customer.innerText()).includes(code));
+  await page.screenshot({path:join(output,'guest-paid-owner-'+width+'.png'),fullPage:true});
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await context.close();
+  ({context,page}=await open(width));await page.goto(runtime.origin+'/guest-checkout');
+  await page.locator('#guest-recovery-code').fill(code);await page.getByRole('button',{name:'Recover test order'}).click();
+  await page.waitForFunction(()=>document.getElementById('guest-status').textContent.includes('Status: refunded.'));
+  assert.match(await page.locator('#guest-status').innerText(),/recorded refunds \$290\.00/);
+  assert.equal(await page.locator('#guest-confirm').isVisible(),false);
+  await context.close();
+  results.push({width,paidGuest:true,independentContextRecovery:true,ownerHandoff:true,ownerRefund:true,reviewedReturn:true,history:true});
+ }
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,0);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,2);
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'guest-retail-results.json'),JSON.stringify({synthetic:true,results},null,2));
  console.log('Guest retail demo passed: cart, no signup, optional preference, owner review, suppression and responsive layout.');

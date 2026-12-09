@@ -53,9 +53,31 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   if(!order)fail('NOT_FOUND','Own test checkout unavailable');
   return settle(order,membership,expected_amount_cents);
  }
+ const guestProofAttempts=[];
+ function guestProof(order_id,checkout_token){
+  if(!uuid.test(order_id??'')||typeof checkout_token!=='string'||!/^[a-f0-9]{64}$/.test(checkout_token))fail('VALIDATION','Invalid guest order proof');
+  const t=now();
+  while(guestProofAttempts.length&&guestProofAttempts[0]<=t-60000)guestProofAttempts.shift();
+  if(guestProofAttempts.length>=60)fail('RATE_LIMIT','Wait before another demo order request');
+  guestProofAttempts.push(t);
+  return createHash('sha256').update(checkout_token).digest('hex');
+ }
+ async function recoverGuest({order_id,checkout_token}={}){
+  const hash=guestProof(order_id,checkout_token),at=now();
+  // Never return the guest email, name, preference, payment reference or proof.
+  const row=(await db.query(`WITH orders AS (${orders})
+   SELECT o.id,o.state,o.amount_cents,o.subtotal_cents,o.refunded_cents,o.created_at,o.expires_at,o.lines,o.stock_managed,o.retail_status,o.iv_pending,o.iv_status,o.payment_source,l.invoice_id
+   FROM orders o JOIN oa_private.fixture_member_test_purchases p ON p.id=o.id AND o.kind='purchase'
+   JOIN oa_private.fixture_guest_retail_drafts d ON d.id=p.guest_draft_id AND d.organization_id=$3
+   LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.purchase_id=o.id AND l.organization_id=$3
+   WHERE o.id=$1 AND p.member_id IS NULL AND p.guest_token_hash=$2`,[order_id,hash,syntheticIds.org])).rows[0];
+  if(!row)fail('NOT_FOUND','Guest test checkout unavailable');
+  const o=decorate(row,at);
+  return {id:o.id,state:o.state,status:o.status,amount_cents:o.amount_cents,refunded_cents:o.refunded_cents,retail_status:o.retail_status,invoice_id:o.invoice_id,expires_at:o.expires_at,lines:o.lines,mode:'synthetic_test',email_verified:false};
+ }
  async function confirmGuest({order_id,checkout_token,expected_amount_cents}={}){
   if(!uuid.test(order_id??'')||typeof checkout_token!=='string'||!/^[a-f0-9]{64}$/.test(checkout_token)||!Number.isSafeInteger(expected_amount_cents)||expected_amount_cents<1)fail('VALIDATION','Invalid guest test confirmation');
-  const hash=createHash('sha256').update(checkout_token).digest('hex');
+  const hash=guestProof(order_id,checkout_token);
   const order=(await db.query('SELECT id,checkout_ref AS reference,state,amount_cents FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND guest_draft_id IS NOT NULL AND member_id IS NULL AND guest_token_hash=$2',[order_id,hash])).rows[0];
   if(!order)fail('NOT_FOUND','Guest test checkout unavailable');
   return settle(order,false,expected_amount_cents);
@@ -163,5 +185,5 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   if(Object.values(incurred_expense_breakdown).some(n=>!Number.isSafeInteger(n))||!Number.isSafeInteger(known_cost_result))fail('INTERNAL','Known cost subtotal exceeds safe range');
   return {finance:{...r.finance,...recognition,labor,supplier_coverage,payroll_coverage,expense_breakdown,incurred_expense_breakdown,known_result_after_recorded_costs_cents:known_cost_result,paid_expense_categories:r.paid_expense_categories.map(c=>({...c,treatment:expenseTreatment(c.category)})),net_recorded_cash_before_other_costs_cents:cash.net_cash_before_other_costs_cents,known_delivered_margin_before_other_costs_cents:recognition.earned_net_known_cents-recognition.known_cogs_cents,profitability_available:false,reason:'Partial cumulative test result; reviewed membership recognition and refund attribution are not accounting-policy approval. Unsubmitted time, unmatched payroll, returns, unknown costs, actual fees, capital items, taxes and other income may remain unreconciled.'},totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,returns:r.returns.slice(0,100),returns_complete:r.returns.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
  }
- return Object.freeze({own,confirm,confirmGuest,owner,refund});
+ return Object.freeze({own,confirm,confirmGuest,recoverGuest,owner,refund});
 }
