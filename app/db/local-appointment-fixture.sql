@@ -142,18 +142,26 @@ REVOKE ALL ON oa_private.fixture_paid_iv_fulfillment FROM PUBLIC,anon,authentica
 -- Accounting reviews only; cannot change clinical state, collected payments or credit grants.
 CREATE TABLE IF NOT EXISTS oa_private.fixture_purchase_refund_reviews (
  id uuid PRIMARY KEY,
- refund_ref text NOT NULL UNIQUE REFERENCES oa_private.fixture_test_purchase_refunds(refund_ref),
+ refund_ref text NOT NULL REFERENCES oa_private.fixture_test_purchase_refunds(refund_ref),
+ revision integer NOT NULL CHECK(revision>0),
+ supersedes_id uuid UNIQUE REFERENCES oa_private.fixture_purchase_refund_reviews(id),
  review_note text NOT NULL CHECK(length(review_note) BETWEEN 1 AND 240),
  reviewed_by uuid NOT NULL,
- reviewed_at timestamptz NOT NULL
+ reviewed_at timestamptz NOT NULL,
+ UNIQUE(refund_ref,revision),
+ CHECK((revision=1)=(supersedes_id IS NULL))
 );
 CREATE TABLE IF NOT EXISTS oa_private.fixture_purchase_refund_lines (
  review_id uuid NOT NULL REFERENCES oa_private.fixture_purchase_refund_reviews(id),
  sku text NOT NULL,
  amount_cents integer NOT NULL CHECK(amount_cents>0),
- return_id uuid UNIQUE REFERENCES oa_private.fixture_retail_returns(request_id),
- PRIMARY KEY(review_id,sku)
+ return_id uuid REFERENCES oa_private.fixture_retail_returns(request_id),
+ PRIMARY KEY(review_id,sku),
+ UNIQUE(review_id,return_id)
 );
+CREATE OR REPLACE VIEW oa_private.fixture_current_purchase_refund_reviews WITH (security_invoker=true) AS
+ SELECT DISTINCT ON (refund_ref) * FROM oa_private.fixture_purchase_refund_reviews ORDER BY refund_ref,revision DESC;
+REVOKE ALL ON oa_private.fixture_current_purchase_refund_reviews FROM PUBLIC,anon,authenticated;
 CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_earned_reviews (
  id uuid PRIMARY KEY,
  checkout_id uuid NOT NULL REFERENCES oa_private.fixture_membership_checkouts(id),

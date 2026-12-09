@@ -1222,6 +1222,16 @@ test('reviewed mixed refund allocation and membership recognition retain cash re
  await reviews.membership(owner,{...recognition,request_id:randomUUID(),expected_review_id:recognition.request_id,expected_refunded_cents:1000,earned_cents:3000});
  report=await auth.checkoutReview.owner(owner);assert.equal(report.finance.reviewed_membership_earned_cents,3000);assert.equal(report.finance.membership_net_unrecognized_cents,5900);assert.equal(report.finance.earned_net_known_cents+report.finance.deferred_net_known_cents+report.finance.unallocated_refund_net_cents,report.totals.net_cents);
  const list=await reviews.list(owner);assert.equal(list.refunds[0].allocations[0].return_id,returned.request_id);assert.equal(list.memberships[0].earned_cents,3000);
+ now=Date.parse('2026-12-09T16:00:00Z');
+ const amended={...data,request_id:randomUUID(),expected_review_id:data.request_id,allocations:[{sku,amount_cents:28000,return_id:returned.request_id},{sku:iv,amount_cents:1000,return_id:null}],review_note:'Invented correction of line attribution'};
+ const correction=await reviews.allocateRefund(owner,amended);assert.equal(correction.revision,2);assert.deepEqual(await reviews.allocateRefund(owner,amended),correction);
+ await assert.rejects(()=>reviews.allocateRefund(owner,{...amended,request_id:randomUUID()}),{code:'CONFLICT'});
+ const latest=await reviews.list(owner);assert.equal(latest.refunds[0].review_revision,2);assert.equal(latest.refunds[0].review_history.length,2);
+ assert.equal(latest.refunds[0].review_history[1].allocations[0].amount_cents,29000);
+ const current=await auth.checkoutReview.owner(owner);assert.equal(current.finance.earned_net_known_cents,4000);assert.equal(current.totals.refund_cents,30000);
+ const adjustment=await auth.financialReport.report(owner,{period:'day',anchor:'2026-12-09'});assert.equal(adjustment.movement.earned,1000);assert.equal(adjustment.movement.refunds,0);
+ const preceding=await auth.financialReport.report(owner,{period:'day',anchor:'2026-12-08'});assert.equal(preceding.closing.earned,3000);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_purchase_refund_reviews WHERE refund_ref=$1',[ref])).rows[0].n,2);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_membership_earned_reviews')),{code:'42501'});
 });
 

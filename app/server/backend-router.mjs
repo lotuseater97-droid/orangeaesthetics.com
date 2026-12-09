@@ -380,7 +380,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     await owner(token);queryParams(url,[]);const service=memberAuth.financialReviews;
     if(method==='GET')return json(200,{reviews:await service.list(actor)});
     if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');const body=await readJson(req);
-    if(path.endsWith('/refund')){if(!exact(body,['request_id','refund_ref','allocations','review_note','reviewed']))fail('VALIDATION','Invalid refund allocation');return json(200,{review:await service.allocateRefund(actor,body)});}
+    if(path.endsWith('/refund')){if(!exact(body,['request_id','refund_ref','allocations','review_note','reviewed'])&&!exact(body,['request_id','refund_ref','expected_review_id','allocations','review_note','reviewed']))fail('VALIDATION','Invalid refund allocation');return json(200,{review:await service.allocateRefund(actor,body)});}
     if(path.endsWith('/membership')){if(!exact(body,['request_id','checkout_id','expected_review_id','expected_refunded_cents','earned_cents','review_note','reviewed']))fail('VALIDATION','Invalid membership review');return json(200,{review:await service.membership(actor,body)});}
     if(path.endsWith('/iv-cost')){if(!exact(body,['request_id','purchase_id','expected_review_id','cost_cents','review_note','reviewed']))fail('VALIDATION','Invalid IV cost review');return json(200,{review:await service.ivCost(actor,body)});}
     fail('NOT_FOUND','Unknown financial review');

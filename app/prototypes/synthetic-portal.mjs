@@ -590,10 +590,18 @@ function renderStaffTime(data,sheets){
  }
  if(!own){
   const week=timeInput('date','Export workweek Monday'),csv=el('textarea');csv.readOnly=true;csv.setAttribute('aria-label','Synthetic payroll preparation CSV');csv.hidden=true;
-  let prepared=null;const download=action('Download prepared payroll CSV',()=>{
-   if(!prepared||prepared.week!==week.value)return;
-   const href=URL.createObjectURL(new Blob([prepared.csv],{type:'text/csv;charset=utf-8'})),link=el('a');
-   link.href=href;link.download='orange-aesthetics-synthetic-payroll-'+prepared.week+'.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+  let prepared=null;const download=action('Download prepared payroll CSV',async()=>{
+   if(busy||!prepared||prepared.week!==week.value)return;
+   const stamp=epoch,prior=prepared;lock(true);setStatus('Revalidating approved payroll…');
+   try{
+    const current=(await api('/api/owner/test-time/export?'+new URLSearchParams({week_start:prior.week}))).export;
+    if(stamp!==epoch)return;
+    if(current.csv!==prior.csv){prepared=null;csv.value='';csv.hidden=true;download.hidden=true;setStatus('Payroll changed. Prepare and review the updated CSV before downloading.');return;}
+    const href=URL.createObjectURL(new Blob([current.csv],{type:'text/csv;charset=utf-8'})),link=el('a');
+    link.href=href;link.download='orange-aesthetics-synthetic-payroll-'+prior.week+'.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+    setStatus('Synthetic payroll preparation ready. No disbursement.');
+   }catch(e){if(stamp===epoch){prepared=null;csv.value='';csv.hidden=true;download.hidden=true;setStatus(errorText(e));}}
+   finally{if(stamp===epoch)lock(false);}
   });download.hidden=true;
   week.addEventListener('input',()=>{prepared=null;csv.value='';csv.hidden=true;download.hidden=true;});
   list.append(week,action('Prepare payroll CSV',async()=>{if(busy)return;const stamp=epoch;lock(true);prepared=null;download.hidden=true;csv.hidden=true;setStatus('Preparing synthetic payroll…');try{
@@ -648,11 +656,16 @@ function renderFinancialReviews(data){
  if(!data.complete)root.append(el('p','Showing most recent 100 records per type.','fine'));
  for(const r of data.refunds){
   const d=el('details');d.append(el('summary','Refund '+r.refund_ref.slice(-8)+' · '+money(r.amount_cents)),el('p','Allocate the exact already recorded refund to original net order lines; optionally link the matching physical return.'));
-  if(r.review_id)table(d,['Item','Allocated amount','Return'],r.allocations.map(x=>[human(x.sku),money(x.amount_cents),x.return_id?.slice(-8)??'—']));
-  else{
-   const inputs=r.lines.map(l=>{const field=el('div'),amount=timeInput('number','Refund allocation USD '+human(l.sku),'0'),select=timeSelect('Physical return '+human(l.sku),[['','No linked return'],...r.available_returns.filter(t=>t.sku===l.sku).map(t=>[t.request_id,t.request_id.slice(-8)+' · '+t.quantity+' units'])]);amount.min='0';amount.step='0.01';field.append(el('p',human(l.sku)+' · original '+money(l.total_cents)),amount,select);d.append(field);return {l,amount,select};});
+  if(r.review_id){
+   d.append(el('p','Current reviewed allocation, revision '+r.review_revision));
+   table(d,['Item','Allocated amount','Return'],r.allocations.map(x=>[human(x.sku),money(x.amount_cents),x.return_id?.slice(-8)??'—']));
+   const history=el('details');history.append(el('summary','Retained refund review history (latest 20)'));
+   for(const h of r.review_history){history.append(el('p','Revision '+h.revision+' · '+textDate(h.reviewed_at)+' · '+h.review_note));table(history,['Item','Amount','Return'],h.allocations.map(x=>[human(x.sku),money(x.amount_cents),x.return_id?.slice(-8)??'—']));}d.append(history);
+  }
+  {
+   const inputs=r.lines.map(l=>{const field=el('div'),previous=r.allocations.find(x=>x.sku===l.sku),amount=timeInput('number','Refund allocation USD '+human(l.sku),((previous?.amount_cents??0)/100).toFixed(2)),select=timeSelect('Physical return '+human(l.sku),[['','No linked return'],...r.available_returns.filter(t=>t.sku===l.sku).map(t=>[t.request_id,t.request_id.slice(-8)+' · '+t.quantity+' units'])]);amount.min='0';amount.step='0.01';select.value=previous?.return_id??'';field.append(el('p',human(l.sku)+' · original '+money(l.total_cents)),amount,select);d.append(field);return {l,amount,select};});
    const f=financialReviewFields(d);
-   d.append(action('Record reviewed refund allocation',()=>{const allocations=inputs.map(x=>({sku:x.l.sku,amount_cents:reviewCents(x.amount),return_id:x.select.value||null}));if(allocations.some(x=>x.amount_cents===null||x.amount_cents===0&&x.return_id)||allocations.reduce((n,x)=>n+x.amount_cents,0)!==r.amount_cents||!f.check.checked||!f.note.value.trim()){setStatus('Allocate exact refund total and review evidence.');return;}stockWrite('/api/owner/test-finance-reviews/refund',{request_id:crypto.randomUUID(),refund_ref:r.refund_ref,allocations:allocations.filter(x=>x.amount_cents>0),review_note:f.note.value,reviewed:true},'Refund allocation recorded.');}));
+   d.append(action(r.review_id?'Record reviewed refund correction':'Record reviewed refund allocation',()=>{const allocations=inputs.map(x=>({sku:x.l.sku,amount_cents:reviewCents(x.amount),return_id:x.select.value||null}));if(allocations.some(x=>x.amount_cents===null||x.amount_cents===0&&x.return_id)||allocations.reduce((n,x)=>n+x.amount_cents,0)!==r.amount_cents||!f.check.checked||!f.note.value.trim()){setStatus('Allocate exact refund total and review evidence.');return;}stockWrite('/api/owner/test-finance-reviews/refund',{request_id:crypto.randomUUID(),refund_ref:r.refund_ref,expected_review_id:r.review_id??null,allocations:allocations.filter(x=>x.amount_cents>0),review_note:f.note.value,reviewed:true},'Refund allocation recorded.');}));
   }
   root.append(d);
  }
