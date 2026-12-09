@@ -304,3 +304,17 @@ ALTER TABLE oa_private.fixture_retail_cost_allocations ENABLE ROW LEVEL SECURITY
 ALTER TABLE oa_private.fixture_retail_returns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_retail_return_allocations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_retail_cost_allocations,oa_private.fixture_retail_returns,oa_private.fixture_retail_return_allocations FROM PUBLIC,anon,authenticated;
+
+-- Test-only expense evidence attached to the existing business expense register.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_expense_payment_evidence (
+ expense_id uuid PRIMARY KEY,
+ organization_id uuid NOT NULL,
+ request_id uuid NOT NULL UNIQUE,
+ paid_on date NOT NULL,
+ review_note text NOT NULL CHECK(length(review_note) BETWEEN 1 AND 240),
+ actor_id uuid NOT NULL,
+ recorded_at timestamptz NOT NULL,
+ FOREIGN KEY(organization_id,expense_id) REFERENCES public.oa_expenses(organization_id,id)
+);
+ALTER TABLE oa_private.fixture_expense_payment_evidence ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_expense_payment_evidence FROM PUBLIC,anon,authenticated;

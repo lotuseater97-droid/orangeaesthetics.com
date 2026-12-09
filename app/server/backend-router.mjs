@@ -109,6 +109,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/member/test-stock',access:'own demo member stock availability'},{method:'GET',path:'/api/owner/test-retail',access:'MFA owner retail stock'},{method:'POST',path:'/api/owner/test-retail-receive',access:'MFA owner test stock receipt'},{method:'POST',path:'/api/owner/test-retail-return',access:'MFA owner reviewed physical return'},{method:'POST',path:'/api/staff/test-retail-fulfill',access:'MFA owner or manager test skincare handoff'});
  if(memberAuth?.paidIvFulfillment)routes.push({method:'GET',path:'/api/staff/test-paid-iv',access:'verified test staff IV workflow'},{method:'POST',path:'/api/staff/test-paid-iv/authorize',access:'fixture clinician separate review'},{method:'POST',path:'/api/staff/test-paid-iv/complete',access:'fixture clinician separate completion'});
  if(memberAuth?.staffTimekeeping)routes.push({method:'GET',path:'/api/staff/test-time',access:'own staff time records'},{method:'POST',path:'/api/staff/test-time/clock',access:'own server-time punch'},{method:'POST',path:'/api/staff/test-time/correction',access:'own correction request'},{method:'GET',path:'/api/owner/test-time',access:'owner workforce time review'},{method:'POST',path:'/api/owner/test-time/correction',access:'owner reviewed correction'},{method:'POST',path:'/api/owner/test-time/rate',access:'owner fixture pay rate'},{method:'GET',path:'/api/staff/test-time/week',access:'own or owner weekly wage preview'},{method:'POST',path:'/api/staff/test-time/submit',access:'own weekly submission'},{method:'GET',path:'/api/staff/test-time/sheets',access:'own or owner timesheet review'},{method:'POST',path:'/api/owner/test-time/decide',access:'owner timesheet and premium review'},{method:'GET',path:'/api/owner/test-time/export',access:'owner current approved payroll preparation'});
+ if(memberAuth?.expenses)routes.push({method:'GET',path:'/api/owner/test-expenses/report',access:'MFA owner dated synthetic expense report'},{method:'POST',path:'/api/owner/test-expenses/paid',access:'MFA owner records invented paid expense evidence'});
  const trusted=sessions.map(s=>{
   if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
   return {digest:hash(s.token),user_id:s.user_id,organization_id:s.organization_id,expiresAt:s.expiresAt,mfaVerified:s.mfaVerified,active:s.active};
@@ -200,7 +201,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     return json(200,{arrival:await memberAuth.checkin.scanStation(match[1],payload)});
    }
    const token=getToken(req),actor=await identity(token);
-   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role),memberTimeSelection:actor.localMember===true&&memberAuth?.memberTimeSelection===true,...(memberAuth?.checkoutReview?{checkoutSimulation:actor.localMember===true,commerceReview:actor.role==='owner'&&actor.organization_id===syntheticIds.org}:{}) ,...(memberAuth?.retailOperations?{retailOperations:actor.organization_id===syntheticIds.org&&(actor.localMember===true||actor.role==='owner')}:{}) ,...(memberAuth?.paidIvFulfillment?{paidIvFulfillment:actor.organization_id===syntheticIds.org&&['owner','manager','clinician'].includes(actor.role)}:{}) ,...(memberAuth?.staffTimekeeping?{staffTimekeeping:actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role)}:{})});}
+   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role),memberTimeSelection:actor.localMember===true&&memberAuth?.memberTimeSelection===true,...(memberAuth?.checkoutReview?{checkoutSimulation:actor.localMember===true,commerceReview:actor.role==='owner'&&actor.organization_id===syntheticIds.org}:{}) ,...(memberAuth?.retailOperations?{retailOperations:actor.organization_id===syntheticIds.org&&(actor.localMember===true||actor.role==='owner')}:{}) ,...(memberAuth?.paidIvFulfillment?{paidIvFulfillment:actor.organization_id===syntheticIds.org&&['owner','manager','clinician'].includes(actor.role)}:{}) ,...(memberAuth?.staffTimekeeping?{staffTimekeeping:actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role)}:{}) ,...(memberAuth?.expenses?{persistentExpenses:actor.organization_id===syntheticIds.org&&actor.role==='owner'}:{})});}
    if(path==='/api/owner/membership-review'){
     queryParams(url,[]);await owner(token);return json(200,{review:await memberAuth.membershipReview(actor)});
    }
@@ -365,24 +366,29 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     queryParams(url,['collection','limit']);await workforce(token);
     const collection=url.searchParams.get('collection'),limit=limitValue(url);
     if(['invoices','expenses'].includes(collection))await owner(token);
+    if(collection==='expenses'&&memberAuth?.expenses&&actor.organization_id===syntheticIds.org)return json(200,{collection,limit,...await memberAuth.expenses.list(actor,{limit})});
     const records=await read.list({sessionToken:token,collection,limit});
     return json(200,{collection,records,limit,complete:false});
    }
    if(path==='/api/owner/overview'){queryParams(url,[]);await owner(token);return json(200,{overview:await store.overview(actor.organization_id)});}
    if(path==='/api/owner/audit'){queryParams(url,['limit']);await owner(token);return json(200,{records:await store.listAudit(actor.organization_id,limitValue(url))});}
-   if(path==='/api/owner/expense-options'){queryParams(url,[]);await owner(token);return json(200,{options:await store.expenseOptions(actor.organization_id)});}
+   if(path==='/api/owner/expense-options'){queryParams(url,[]);await owner(token);return json(200,{options:memberAuth?.expenses&&actor.organization_id===syntheticIds.org?await memberAuth.expenses.options(actor):await store.expenseOptions(actor.organization_id)});}
+   if(path==='/api/owner/test-expenses/report'){queryParams(url,['start','end']);await owner(token);return json(200,{report:await memberAuth.expenses.report(actor,{start:url.searchParams.get('start'),end:url.searchParams.get('end')})});}
+   if(path==='/api/owner/test-expenses/paid'){queryParams(url,[]);await owner(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');const body=await readJson(req);if(!exact(body,['id','request_id','paid_on','review_note','reviewed']))fail('VALIDATION','Invalid paid evidence');return json(200,{record:await memberAuth.expenses.recordPaid(actor,body)});}
    queryParams(url,[]);await owner(token);
    if(req.headers.origin!==origin)fail('FORBIDDEN','Mutation requires explicit same origin');
    const key=req.headers['idempotency-key'];try{requireIdempotencyKey(key);}catch{fail('VALIDATION','Idempotency key required');}
    const payload=await readJson(req);
    if(path==='/api/business/expenses'){
     if(!exact(payload,['vendor_id','category','amount_cents','incurred_on'])||!uuid.test(payload.vendor_id??''))fail('VALIDATION','Invalid draft fields');
+    if(memberAuth?.expenses&&actor.organization_id===syntheticIds.org)return json(200,{record:await memberAuth.expenses.write(actor,{operation:'create',payload,key})});
     return json(200,{record:await writes.write({token,kind:'expense',operation:'create',payload,idempotency_key:key})});
    }
    if(transition){
-    if(!uuid.test(transition[1])||!exact(payload,['to'])||!['submitted','approved','rejected'].includes(payload.to))fail('VALIDATION','Unsupported review action');
+    if(!uuid.test(transition[1])||!exact(payload,['to'])||!['submitted','approved','rejected',...(memberAuth?.expenses&&actor.organization_id===syntheticIds.org?['draft']:[])].includes(payload.to))fail('VALIDATION','Unsupported review action');
     // Existing workflow validates the actual state inside the transaction. A replay
     // with the same idempotency key returns the committed result without mutating again.
+    if(memberAuth?.expenses&&actor.organization_id===syntheticIds.org)return json(200,{record:await memberAuth.expenses.write(actor,{operation:'transition',id:transition[1],to:payload.to,key})});
     return json(200,{record:await writes.write({token,kind:'expense',operation:'transition',id:transition[1],to:payload.to,idempotency_key:key})});
    }
    fail('NOT_FOUND','Unavailable');

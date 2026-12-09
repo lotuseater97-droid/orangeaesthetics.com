@@ -13,7 +13,7 @@ try{
  db=await startDisposablePostgres();
  const simulate=process.env.OA_DEMO_CHECKOUT_SIMULATION==='1';
  const retail=process.env.OA_DEMO_RETAIL_OPERATIONS==='1';if(retail&&!simulate)throw Error('Retail operations require checkout simulation');
- const memberAuth=createLocalMemberAuth({db,enableStaffTimekeepingForTests:process.env.OA_DEMO_STAFF_TIMEKEEPING==='1',...(simulate?{membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:retail}:{})});
+ const memberAuth=createLocalMemberAuth({db,enableExpenseOperationsForTests:process.env.OA_DEMO_EXPENSE_OPERATIONS==='1',enableStaffTimekeepingForTests:process.env.OA_DEMO_STAFF_TIMEKEEPING==='1',...(simulate?{membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:retail}:{})});
  if(process.env.OA_DEMO_STATION_TOKEN)await memberAuth.checkin.provisionStation(process.env.OA_DEMO_STATION_TOKEN);
  const sessions=[];
  if(process.env.OA_SYNTHETIC_OWNER_TOKEN)sessions.push({token:process.env.OA_SYNTHETIC_OWNER_TOKEN,user_id:syntheticIds.owner,organization_id:syntheticIds.org,active:true,mfaVerified:true,expiresAt:Date.now()+8*60*60*1000});
