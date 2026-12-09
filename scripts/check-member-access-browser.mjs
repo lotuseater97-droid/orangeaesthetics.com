@@ -280,7 +280,7 @@ try{
  await runtime.close();runtime=null;
  let staffNow=Date.parse('2026-12-21T16:00:00Z');
  const staffStart=staffNow,staffWeek='2026-12-21';
- const staffAuth=createLocalMemberAuth({db,now:()=>staffNow,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableStaffTimekeepingForTests:true});
+ const staffAuth=createLocalMemberAuth({db,now:()=>staffNow,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableStaffTimekeepingForTests:true,enableExpenseOperationsForTests:true});
  runtime=await startLocalBackend({now:()=>staffNow,memberAuth:staffAuth,sessions:[[ownerToken,i.owner],[managerToken,i.manager],[maToken,i.ma]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:staffStart+30*86400000}))});
  for(const [width,credential,staffName,approvedCount] of [[1280,maToken,'Medical assistant',1],[375,managerToken,'Manager',2]]){
   staffNow=staffStart;
@@ -329,10 +329,28 @@ try{
    await page.getByLabel('Export workweek Monday',{exact:true}).fill(staffWeek);
    await page.getByRole('button',{name:'Prepare payroll CSV',exact:true}).click();await wait('Synthetic payroll preparation ready. No disbursement.');
    assert.match(await page.getByLabel('Synthetic payroll preparation CSV',{exact:true}).inputValue(),/SYNTHETIC_PREPARATION_ONLY/);
+   const downloadPromise=page.waitForEvent('download');
+   await page.getByRole('button',{name:'Download prepared payroll CSV',exact:true}).click();
+   const download=await downloadPromise;assert.equal(download.suggestedFilename(),'orange-aesthetics-synthetic-payroll-'+staffWeek+'.csv');assert.equal(await download.failure(),null);
    const commerce=(await req('/api/owner/test-commerce',ownerToken)).commerce;assert.equal(commerce.finance.labor.known_approved_gross_cents,21000*approvedCount);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'staff-payroll-preparation-'+width+'.png'),fullPage:true});
-   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true});
+   await page.locator('#workspace-nav').getByRole('button',{name:'Expenses',exact:true}).click();await wait('Synthetic records loaded.');
+   await page.locator('#expense-category').selectOption('rent');await page.locator('#expense-amount').fill(width===1280?'12.34':'23.45');await page.locator('#expense-date').fill('2026-12-27');
+   await page.getByRole('button',{name:'Save draft',exact:true}).click();await wait('Synthetic action saved.');
+   const expense=()=>page.locator('#content tbody tr').filter({hasText:width===1280?'$12.34':'$23.45'});
+   await expense().getByRole('button',{name:'Submit for review',exact:true}).click();await wait('Synthetic action saved.');
+   await expense().getByRole('button',{name:'Approve draft',exact:true}).click();await wait('Synthetic action saved.');
+   await expense().getByLabel('Recorded expense payment date',{exact:true}).fill('2026-12-28');
+   await expense().getByLabel('Invented payment review note',{exact:true}).fill('Reviewed invented rent record');
+   await expense().getByRole('checkbox',{name:'I reviewed this invented payment evidence.'}).check();
+   await expense().getByRole('button',{name:'Record simulated expense payment',exact:true}).click();await wait('Synthetic action saved.');
+   await page.getByLabel('Expense report start',{exact:true}).fill('2026-12-28');await page.getByLabel('Expense report end',{exact:true}).fill('2026-12-28');
+   await page.getByRole('button',{name:'Review paid expense report',exact:true}).click();await wait('Expense report loaded.');
+   assert.match(await page.locator('#content').innerText(),width===1280?/Paid expenses in period: \$12\.34/:/Paid expenses in period: \$35\.79/);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'owner-expenses-'+width+'.png'),fullPage:true});
+   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true,payrollDownload:true,persistentExpenses:true});
   }finally{await context.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);

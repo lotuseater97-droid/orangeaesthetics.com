@@ -557,7 +557,19 @@ function renderStaffTime(data,sheets){
    c.append(action('Approve test timesheet',()=>decide('approved')),action('Reject test timesheet',()=>decide('rejected')));
   }list.append(c);
  }
- if(!own){const week=timeInput('date','Export workweek Monday');const csv=el('textarea');csv.readOnly=true;csv.setAttribute('aria-label','Synthetic payroll preparation CSV');csv.hidden=true;list.append(week,action('Prepare payroll CSV',async()=>{if(busy)return;const stamp=epoch;lock(true);try{const result=(await api('/api/owner/test-time/export?'+new URLSearchParams({week_start:week.value}))).export;if(stamp===epoch){csv.value=result.csv;csv.hidden=false;setStatus('Synthetic payroll preparation ready. No disbursement.');}}catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}}),csv);}
+ if(!own){
+  const week=timeInput('date','Export workweek Monday'),csv=el('textarea');csv.readOnly=true;csv.setAttribute('aria-label','Synthetic payroll preparation CSV');csv.hidden=true;
+  let prepared=null;const download=action('Download prepared payroll CSV',()=>{
+   if(!prepared||prepared.week!==week.value)return;
+   const href=URL.createObjectURL(new Blob([prepared.csv],{type:'text/csv;charset=utf-8'})),link=el('a');
+   link.href=href;link.download='orange-aesthetics-synthetic-payroll-'+prepared.week+'.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+  });download.hidden=true;
+  week.addEventListener('input',()=>{prepared=null;csv.value='';csv.hidden=true;download.hidden=true;});
+  list.append(week,action('Prepare payroll CSV',async()=>{if(busy)return;const stamp=epoch;lock(true);prepared=null;download.hidden=true;csv.hidden=true;setStatus('Preparing synthetic payroll…');try{
+   const result=(await api('/api/owner/test-time/export?'+new URLSearchParams({week_start:week.value}))).export;
+   if(stamp===epoch){prepared={week:result.week_start,csv:result.csv};csv.value=result.csv;csv.hidden=false;download.hidden=false;setStatus('Synthetic payroll preparation ready. No disbursement.');}
+  }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}}),download,csv);
+ }
 }
 function renderPaidIv(data){
  const p=panel('Paid IV fulfillment rehearsal');

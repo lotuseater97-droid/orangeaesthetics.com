@@ -1052,6 +1052,15 @@ test('paid IV test completion requires independent clinician review of a matchin
  const completed=await Promise.all([call(p+'/complete',clinician,{order_id:first.id,reviewed_completion:true}),call(p+'/complete',clinician,{order_id:first.id,reviewed_completion:true})]);
  assert.deepEqual(completed.map(x=>x.status),[200,200]);assert.deepEqual(completed[0].json,completed[1].json);
  assert.equal(completed[0].json.iv.status,'completed_test');
+ const financePath='/api/owner/test-finance-reviews/iv-cost',cost={request_id:randomUUID(),purchase_id:first.id,expected_review_id:null,cost_cents:4200,review_note:'Invented aggregate direct supplies cost',reviewed:true};
+ assert.equal((await call(financePath,clinician,cost)).status,403);
+ assert.equal((await call(financePath,owner,{...cost,purchase_id:second.id})).status,409);
+ const costResult=await call(financePath,owner,cost);assert.equal(costResult.status,200);assert.deepEqual((await call(financePath,owner,cost)).json,costResult.json);
+ let costs=(await call('/api/owner/test-commerce',owner)).json.commerce.finance;
+ assert.equal(costs.known_iv_direct_cost_cents,4200);assert.equal(costs.unknown_iv_cost_count,0);
+ assert.equal((await call(financePath,owner,{...cost,request_id:randomUUID(),cost_cents:4400})).status,409);
+ assert.equal((await call(financePath,owner,{...cost,request_id:randomUUID(),expected_review_id:cost.request_id,cost_cents:4400})).status,200);
+ costs=(await call('/api/owner/test-commerce',owner)).json.commerce.finance;assert.equal(costs.known_iv_direct_cost_cents,4400);
  const own=(await call('/api/member/test-orders',a)).json.orders.records.find(r=>r.id===first.id);
  assert.equal(own.iv_pending,false);assert.equal(own.fulfillment,'completed_test');assert.equal(own.clinical_clearance,'not_granted');
  assert.equal((await db.query("SELECT status FROM public.oa_appointments WHERE id=$1",[appointment_id])).rows[0].status,'confirmed');
@@ -1164,6 +1173,15 @@ test('persistent expense register records approved test payment, reconciles date
  const outside=(await api('/api/owner/test-expenses/report?start=2026-11-01&end=2026-11-30',ownerToken)).json.report;assert.equal(outside.total_cents,0);
  const commerce=(await api('/api/owner/test-commerce',ownerToken)).json.commerce;
  assert.equal(commerce.finance.paid_operating_expenses_cents,45000);assert.equal(commerce.finance.expense_breakdown.operating,45000);assert.equal(commerce.finance.net_recorded_cash_before_other_costs_cents,-45000);
+ for(const [category,amount] of [['skincare_inventory',12000],['iv_inventory',3500],['gross_payroll',8000],['employer_payroll_cost',1000],['processing_fee',500]]){
+  const created=await api(base,ownerToken,{...payload,category,amount_cents:amount});assert.equal(created.status,200);const id=created.json.record.id;
+  for(const to of ['submitted','approved'])assert.equal((await api(base+'/'+id+'/transition',ownerToken,{to})).status,200);
+  assert.equal((await api(paid,ownerToken,{...pay,id,request_id:randomUUID()})).status,200);
+ }
+ const classified=(await api('/api/owner/test-commerce',ownerToken)).json.commerce.finance;
+ assert.equal(classified.expense_breakdown.inventory,15500);assert.equal(classified.expense_breakdown.wages,8000);
+ assert.equal(classified.known_result_after_recorded_costs_cents,-46500);assert.equal(classified.net_recorded_cash_before_other_costs_cents,-70000);
+ assert.equal(classified.profitability_available,false);
  assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_audit_events WHERE organization_id=$1 AND entity_type='expense' AND entity_id=$2",[i.org,id])).rows[0].n,4);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_expense_payment_evidence')),{code:'42501'});
 });
