@@ -1,12 +1,18 @@
-name: Receptionist local Parakeet diagnostic
+name: Receptionist local CPU recognition diagnostic
 on:
   push:
     branches: ['feature/receptionist']
     paths:
-      - 'app/receptionist/parakeet_worker.py'
-      - 'app/receptionist/test_parakeet_worker.py'
+      - 'app/receptionist/zipformer_es_worker.py'
+      - 'app/receptionist/test_zipformer_es_worker.py'
       - '.github/workflows/receptionist-parakeet-eval.yml'
   workflow_dispatch:
+    inputs:
+      evaluation:
+        description: 'Explicit CPU diagnostic; Parakeet retained only for new evidence'
+        type: choice
+        options: [zipformer-es, parakeet-v8]
+        default: zipformer-es
 permissions:
   contents: read
 jobs:
@@ -57,6 +63,7 @@ jobs:
           fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
           fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
       - name: Install pinned CPU candidate and verify official archive
+        if: github.event_name == 'workflow_dispatch' && inputs.evaluation == 'parakeet-v8'
         run: |
           python -m pip install 'sherpa-onnx==2.0.2'
           python -m pip freeze
@@ -68,6 +75,7 @@ jobs:
           tar -xjf "$name.tar.bz2"
           sha256sum "$name"/*.onnx "$name/tokens.txt"
       - name: Compare direct local Parakeet against current Vosk using identical synthetic PCM
+        if: github.event_name == 'workflow_dispatch' && inputs.evaluation == 'parakeet-v8'
         run: |
           python -m unittest discover -s app/receptionist -p 'test_parakeet_worker.py'
           for dataset in dev8 v8; do
@@ -75,4 +83,29 @@ jobs:
             python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-$dataset.json --out /tmp/oa-$dataset-pcm --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --parakeet-model /tmp/oa-parakeet/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+          done
+      - name: Install pinned Spanish-only streaming model into disposable runner
+        if: github.event_name == 'push' || inputs.evaluation == 'zipformer-es'
+        run: |
+          python -m pip install 'sherpa-onnx==2.0.2'
+          mkdir -p /tmp/oa-zipformer-es
+          cd /tmp/oa-zipformer-es
+          revision=6a6d7bfe214ae13c634bd6c5d6aea75ca4650754
+          for file in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt README.md; do
+            curl --fail --location --retry 2 --max-time 120 -o "$file" "https://huggingface.co/surus-ai/zipformer-30m-es-rioplatense-streaming/resolve/$revision/$file"
+          done
+          echo "e8210ffd60304d36ada64edad06bdf84034d9e50ef4db0a57957d936b37f1825  encoder.int8.onnx" | sha256sum -c -
+          echo "6d5bddd89178d8bc7fdb0445c2cc6de1d38280cba5f64beaff30f142d2c171cd  decoder.int8.onnx" | sha256sum -c -
+          echo "c75462936fdacc6432d1c8a1df7f3b38ebc477aafec4cfbe61b9458cc98e2a0e  joiner.int8.onnx" | sha256sum -c -
+          sha256sum tokens.txt README.md
+          python -m pip freeze
+      - name: Compare explicit Spanish-only recognizer to the repaired default
+        if: github.event_name == 'push' || inputs.evaluation == 'zipformer-es'
+        run: |
+          python -m unittest discover -s app/receptionist -p 'test_zipformer_es_worker.py'
+          for dataset in dev8 v8; do
+            node app/receptionist/guided-task-benchmark.mjs --cases --$dataset > /tmp/oa-$dataset.json
+            python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-$dataset.json --out /tmp/oa-$dataset-pcm --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
+            node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset
+            node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --zipformer-es /tmp/oa-zipformer-es
           done

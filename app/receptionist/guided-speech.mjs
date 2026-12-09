@@ -6,7 +6,7 @@ export const SPEECH_CONTEXTS=Object.freeze(["legacy","menu","price","service","r
 export function contextFor(phase){return ["menu","price","service"].includes(phase)?phase:"restricted"}
 export function phraseMap(lang,context){
  if(!["en","es"].includes(lang)||!SPEECH_CONTEXTS.includes(context)||context==="legacy")throw Error("Invalid guided context");
- const groups=[definitions.common[lang]];
+ const groups=[context==="menu"?definitions.common[lang]:Object.fromEntries(Object.entries(definitions.common[lang]).filter(([key])=>!["english","spanish","ingles","espanol"].includes(key)))];
  if(context==="menu")groups.push(definitions.menu[lang]);
  if(context==="price"||context==="service")groups.push(definitions.selection[lang]);
  if(["menu","price","service"].includes(context))groups.push(Object.fromEntries(Object.entries(definitions.numbers[lang]).filter(([digit])=>context!=="menu"||Number(digit)<=6)));

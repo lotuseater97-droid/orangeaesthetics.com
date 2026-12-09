@@ -153,6 +153,8 @@ function step(state,event,catalog={},approved=null){
  if(phrase(t,["emergency","911","emergencia","chest pain","dolor de pecho","can t breathe","cannot breathe","can not breathe","no puedo respirar","me cuesta respirar"])){reset();return reply(l().emergency,"emergency")}
  if(phrase(t,["side effects","reaction","symptoms","efectos secundarios","reaccion","sintomas","medical advice","medical question","is it safe","safe","safety","dose","dosage","risk","risks","contraindication","pregnant","pregnancy","embarazada","embarazo","dosis","riesgos"])){reset();return reply(l().clinical,"clinical_handoff")}
  if(s.phase==="menu"&&event.type==="keypad"&&t==="9"){s={...fresh(s.lang==="en"?"es":"en"),stopped:s.stopped};return reply(l().welcome)}
+ // Spoken language changes belong to the main menu; never discard an in-progress selection or number.
+ if(event.channel==="call"&&event.type==="speech"&&s.phase!=="menu"&&["spanish","espanol","2 espanol","english","ingles"].includes(t))return unknown();
  if(["spanish","espanol","2 espanol"].includes(t)){s={...fresh("es"),stopped:s.stopped};return reply(l().welcome)}
  if(["english","ingles"].includes(t)){s={...fresh("en"),stopped:s.stopped};return reply(l().welcome)}
  if(["menu","main menu","back","atras","inicio"].includes(t)){reset();return reply(l().menu)}

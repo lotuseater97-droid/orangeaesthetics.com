@@ -37,7 +37,10 @@ def grammar_for(model, lang, context="legacy"):
         if context not in ("menu", "price", "service", "restricted"):
             raise ValueError("Unsupported speech context")
         definitions = json.loads(Path(__file__).with_name("guided-phrases.json").read_text(encoding="utf-8"))
-        groups = [definitions["common"][lang]]
+        common = definitions["common"][lang]
+        if context != "menu":
+            common = {key: aliases for key, aliases in common.items() if key not in ("english", "spanish", "ingles", "espanol")}
+        groups = [common]
         if context == "menu":
             groups.append(definitions["menu"][lang])
         if context in ("price", "service"):

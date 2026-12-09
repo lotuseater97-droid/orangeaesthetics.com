@@ -62,3 +62,36 @@ test("announced visit-request phrase is recognized exactly in both menu language
   assert.equal(guidedText(speech(phrase,.64),lang,"menu"),"");assert.equal(guidedText(speech(phrase),lang,"restricted"),"");
  }
 });
+test("spoken language changes are main-menu-only and cannot reset an in-progress request or quote",()=>{
+ const event=(text,type="speech")=>({synthetic:true,channel:"call",sessionId:"demo-lang",eventId:"demo-1",type,text,confidence:.95});
+ for(const [lang,words] of [["en",["English","Spanish"]],["es",["inglés","español"]]]){
+  for(const word of words){
+   const canonical=guidedText(speech(word),lang,"menu");
+   assert.ok(canonical,word);
+   for(const phase of ["price","service","restricted"])assert.equal(guidedText(speech(word),lang,phase),"");
+   const catalog={botox:{approved:true,en:"DEMO quote",es:"PRECIO DEMO"}};
+   for(const digit of ["2","4","5"]){
+    let r=step(fresh(lang),event(digit,"keypad"),catalog);
+    const original=r.state;
+    const rejected=step(original,event(canonical),catalog);
+    assert.equal(rejected.state.phase,original.phase);assert.equal(rejected.state.lang,lang);
+    assert.equal(rejected.state.service,original.service);assert.equal(rejected.request,null);
+    assert.equal(rejected.state.retries,original.retries+1);
+   }
+   let r=step(fresh(lang),event("2","keypad"),catalog);
+   r=step(r.state,event("1"),catalog);
+   assert.equal(r.state.phase,"price_confirm");
+   const rejected=step(r.state,event(canonical),catalog);
+   assert.equal(rejected.state.phase,"price_confirm");assert.equal(rejected.state.service,"botox");assert.equal(rejected.request,null);
+   assert.doesNotMatch(rejected.message,/DEMO quote|PRECIO DEMO/);
+   r=step(fresh(lang),event("4","keypad"),catalog);
+   r=step(r.state,event("1","keypad"),catalog);
+   r=step(r.state,event("2025550101","keypad"),catalog);
+   assert.equal(r.state.phase,"confirm");
+   const pending=step(r.state,event(canonical),catalog);
+   assert.equal(pending.state.phase,"confirm");assert.equal(pending.state.phone,"2025550101");assert.equal(pending.state.service,"botox");assert.equal(pending.request,null);
+   assert.equal(step(pending.state,event("1","keypad"),catalog).request.service,"botox");
+  }
+  assert.equal(step(fresh(lang),event("9","keypad")).state.lang,lang==="en"?"es":"en");
+ }
+});

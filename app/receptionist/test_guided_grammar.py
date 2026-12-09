@@ -36,3 +36,9 @@ class GuidedTests(unittest.TestCase):
         for lang,phrase in (("en","request a visit"),("es","solicitar cita")):
             self.assertIn(phrase,json.loads(grammar_for(Model(),lang,"menu")[0]))
             self.assertNotIn(phrase,json.loads(grammar_for(Model(),lang,"restricted")[0]))
+    def test_language_switching_vocab_only_in_main_menu(self):
+        for lang, words in (("en", ("english", "spanish")), ("es", ("inglés", "español"))):
+            for word in words:
+                self.assertIn(word, json.loads(grammar_for(Model(), lang, "menu")[0]))
+                for context in ("price", "service", "restricted"):
+                    self.assertNotIn(word, json.loads(grammar_for(Model(), lang, context)[0]))
