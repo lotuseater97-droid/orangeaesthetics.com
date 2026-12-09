@@ -1,6 +1,7 @@
 /* Synthetic SMS transport/outbox. No network, credentials, real numbers or actual message delivery. */
 import {createHash,randomUUID} from "node:crypto";
 import {fictionalPhone,isSmsStop} from "./engine.mjs";
+import {planSmsSegments,joinFixtureSegments} from "./sms-segments.mjs";
 const ID=/^demo-[A-Za-z0-9_-]{1,80}$/;
 const pending=["SIMULATED_PENDING","SIMULATED_RETRY"];
 const terminal=["SIMULATED_DELIVERED","SIMULATED_FAILED","SIMULATED_CANCELED"];
@@ -33,6 +34,7 @@ export function cancelPending(db,contact,keepStop=false){
 function enqueue(db,{contact,body,kind,now,actor=null,contentVersion=null,messageId="demo-"+randomUUID()}){
  id(messageId);id(contact);clock(now);
  if(typeof body!=="string"||!body||body.length>1200||!["reply","opt_out_confirmation","help","manual"].includes(kind))throw Error("Invalid synthetic SMS reply");
+ planSmsSegments(body);
  if(contentVersion!==null&&(!Number.isSafeInteger(contentVersion)||contentVersion<1))throw Error("Invalid content version");
  db.prepare("INSERT INTO sms_fixture_outbox(id,contact,body,kind,status,attempts,next_at,created,actor,content_version) VALUES (?,?,?,?,?,?,?,?,?,?)").run(messageId,contact,body,kind,"SIMULATED_PENDING",0,now,now,actor,contentVersion);
  return messageId
@@ -58,12 +60,21 @@ export class FixtureSmsTransport{
   const contact=this.contact(sender);id(providerEventId);clock(now);
   return this.store.handle({synthetic:true,channel:"sms",type:"text",sessionId:contact,contactId:contact,eventId:providerEventId,text},now,{synthetic:true,transport:"fixture",sender,sequence})
  }
+ receiveMultipart({parts,...event}={}){return this.receive({...event,text:joinFixtureSegments(parts)})}
+ recoverPending(now=Date.now()){
+  clock(now);const db=this.store.db;db.exec("BEGIN IMMEDIATE");
+  try{let canceled=0;for(const row of db.prepare("SELECT id,contact,kind,content_version FROM sms_fixture_outbox WHERE status IN ('SIMULATED_PENDING','SIMULATED_RETRY')").all()){
+   if(!this.senders.has("+"+row.contact.slice("demo-sms-".length)))continue;
+   const stopped=Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(row.contact)?.stopped);
+   if(stopped&&!["opt_out_confirmation","help"].includes(row.kind)||row.content_version!==null&&this.store.catalog?.isCurrent?.(row.content_version,now)!==true){db.prepare("UPDATE sms_fixture_outbox SET status='SIMULATED_CANCELED',next_at=0 WHERE id=?").run(row.id);canceled++}
+  }db.exec("COMMIT");return {synthetic:true,canceled}}catch(e){db.exec("ROLLBACK");throw e}
+ }
  outbox(){return this.store.db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created,id").all()}
  dashboard(now=Date.now()){
   clock(now);const db=this.store.db;
   const contacts=[...this.senders].map(sender=>{const contact=this.contact(sender),r=db.prepare("SELECT last_sequence FROM sms_fixture_contacts WHERE contact=?").get(contact);return {sender,contact,seen:!!r,lastSequence:r?.last_sequence??0,stopped:Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(contact)?.stopped)}});
   const ids=new Set(contacts.map(c=>c.contact));
-  const outbox=db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact)).map(r=>({...r,due:pending.includes(r.status)&&r.next_at<=now,contentStale:pending.includes(r.status)&&r.content_version!==null&&!(this.store.catalog?.isCurrent?.(r.content_version,now)===true)}));
+  const outbox=db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact)).map(r=>{const {encoding,segmentCount}=planSmsSegments(r.body);return {...r,encoding,segmentCount,due:pending.includes(r.status)&&r.next_at<=now,contentStale:pending.includes(r.status)&&r.content_version!==null&&!(this.store.catalog?.isCurrent?.(r.content_version,now)===true)}});
   const inbound=db.prepare("SELECT id,contact,sequence,body,created FROM sms_fixture_inbound ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact));
   return {synthetic:true,now,contacts,outbox,inbound}
  }
