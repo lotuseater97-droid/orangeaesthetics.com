@@ -11,13 +11,13 @@ import {syntheticIds as i} from '../app/lib/synthetic-business-store.mjs';
 const modulePath=process.env.OA_PLAYWRIGHT_MODULE;if(!modulePath)throw Error('Playwright module required');
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-guest-review';await mkdir(output,{recursive:true});
-const db=await startDisposablePostgres(),token=randomBytes(32).toString('base64url');
+const db=await startDisposablePostgres(),token=randomBytes(32).toString('base64url'),managerToken=randomBytes(32).toString('base64url');
 let runtime,browser;const results=[],errors=[],external=[];
 try{
  const auth=createLocalMemberAuth({db,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true});
  const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},sku='neocutis_bio_serum_firm_30ml';
  await auth.retailOperations.receive(owner,{sku,quantity:1,request_id:randomUUID(),unit_cost_cents:10000});
- runtime=await startLocalBackend({sessions:[{token,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+300000}],memberAuth:auth});
+ runtime=await startLocalBackend({sessions:[{token,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+300000},{token:managerToken,user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+300000}],memberAuth:auth});
  browser=await chromium.launch({headless:true});
  for(const width of [1280,375]){
   const context=await browser.newContext({viewport:{width,height:900}});
@@ -155,6 +155,57 @@ try{
  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,2);
  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_guest_purchase_claims')).rows[0].n,2);
  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,2);
+ // Targeted desktop/mobile procurement: existing stock receipts, independent review and retained reductions.
+ const manager={role:'manager',user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true};
+ for(const [width,product] of [[1280,'neocutis_bio_cream_firm_50ml'],[375,'neocutis_bio_serum_firm_30ml']]){
+  const {context,page}=await open(width);
+  try{
+   const wait=message=>page.waitForFunction(m=>document.getElementById('status').textContent===m,message);
+   const signIn=async credential=>{
+    await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(credential);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');
+    await page.getByRole('button',{name:'Inventory',exact:true}).click();await wait('Synthetic records loaded.');
+   };
+   const reviewed=async scope=>{
+    await scope.getByLabel('Invented accounting review note',{exact:true}).fill('Invented browser procurement review');
+    await scope.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();
+   };
+   const panel=()=>page.getByRole('heading',{name:'Supplier purchases and reorder management (test)',exact:true}).locator('..');
+   await signIn(managerToken);
+   const before=(await auth.retailOperations.owner(owner)).records.find(r=>r.sku===product).on_hand;
+   await panel().getByLabel('Purchase SKU',{exact:true}).selectOption(product);
+   await panel().getByLabel('Purchase quantity',{exact:true}).fill('4');await panel().getByLabel('Purchase unit cost USD',{exact:true}).fill('25.00');
+   await reviewed(panel().locator(':scope > div').filter({has:page.getByLabel('Invented accounting review note',{exact:true})}).first());
+   const created=page.waitForResponse(r=>r.url().endsWith('/test-purchase-create')&&r.request().method()==='POST');
+   await panel().getByRole('button',{name:'Submit test purchase request',exact:true}).click();const result=await created;assert.equal(result.status(),200);const id=(await result.json()).record.id;await wait('Test purchase submitted.');
+   const card=()=>page.locator('[data-supplier-purchase="'+id+'"]');
+   await card().locator('summary').click();assert.equal(await card().getByRole('button',{name:'Approve test purchase',exact:true}).count(),0);
+   await page.getByRole('button',{name:'Sign out',exact:true}).click();await signIn(token);
+   const review=async()=>{await card().locator('summary').click();await reviewed(card());};
+   await review();await card().getByRole('button',{name:'Approve test purchase',exact:true}).click();await wait('Test purchase status recorded.');
+   await review();await card().getByRole('button',{name:'Record test order placed',exact:true}).click();await wait('Test purchase status recorded.');
+   await review();await card().getByLabel('Delivery quantity '+product.replaceAll('_',' '),{exact:true}).fill('1');
+   await card().getByRole('button',{name:'Record test delivery '+product.replaceAll('_',' '),exact:true}).click();await wait('Test supplier delivery recorded.');
+   const reorder=page.getByRole('heading',{name:'Stock reorder policies (test)',exact:true}).locator('..');
+   const productName=(await auth.retailOperations.owner(owner)).records.find(r=>r.sku===product).name;
+   const policyRow=reorder.locator('tbody tr').filter({has:page.getByRole('cell',{name:productName,exact:true})});
+   await policyRow.locator('summary').click();
+   await policyRow.getByLabel('Reorder threshold '+productName,{exact:true}).fill(String(before+1));
+   await policyRow.getByLabel('Target stock '+productName,{exact:true}).fill(String(before+5));
+   await policyRow.getByLabel('Pack size '+productName,{exact:true}).fill('2');await reviewed(policyRow);
+   await policyRow.getByRole('button',{name:'Save reorder policy',exact:true}).click();await wait('Test reorder policy saved.');
+   let opts=await auth.businessRegisters.purchaseOptions(owner);
+   let row=opts.stock.find(s=>s.sku===product);assert.equal(row.committed,3);assert.equal(row.suggested_quantity,0);
+   await review();await card().getByRole('button',{name:'Review cancellation of all remaining units',exact:true}).click();
+   await card().getByRole('button',{name:'Record reviewed purchase reduction',exact:true}).click();await wait('Test purchase reduction recorded.');
+   opts=await auth.businessRegisters.purchaseOptions(owner);row=opts.stock.find(s=>s.sku===product);
+   assert.equal(row.on_hand,before+1);assert.equal(row.committed,0);assert.equal(row.suggested_quantity,4);
+   const order=opts.records.find(o=>o.id===id);assert.equal(order.total_cents,10000);assert.equal(order.effective_cents,2500);assert.equal(order.status,'received');assert.equal(order.reductions.length,1);
+   assert.equal((await auth.businessRegisters.purchaseOptions(manager)).records.find(o=>o.id===id).can_reduce,false);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'procurement-reorder-'+width+'.png'),fullPage:true});
+   results.push({width,procurement:true,independentApproval:true,partialDelivery:true,retainedReduction:true,reorderPolicy:true});
+  }finally{await context.close();}
+ }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'guest-retail-results.json'),JSON.stringify({synthetic:true,results},null,2));
  console.log('Guest retail demo passed: cart, no signup, optional preference, owner review, suppression and responsive layout.');

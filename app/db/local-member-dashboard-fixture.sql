@@ -345,7 +345,7 @@ REVOKE ALL ON oa_private.fixture_supplier_receipt_matches FROM PUBLIC,anon,authe
 
 -- Synthetic supplier procurement. Existing retail receipt/movement and expense registers remain authoritative.
 ALTER TABLE oa_private.fixture_business_record_actions DROP CONSTRAINT IF EXISTS fixture_business_record_actions_kind_check;
-ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy'));
+ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy','purchase_reduce'));
 CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_orders (
  id uuid PRIMARY KEY,
  organization_id uuid NOT NULL REFERENCES public.oa_organizations(id),
@@ -391,3 +391,15 @@ ALTER TABLE oa_private.fixture_supplier_purchase_lines ENABLE ROW LEVEL SECURITY
 ALTER TABLE oa_private.fixture_supplier_purchase_receipts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_reorder_policies ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_supplier_purchase_orders,oa_private.fixture_supplier_purchase_lines,oa_private.fixture_supplier_purchase_receipts,oa_private.fixture_reorder_policies FROM PUBLIC,anon,authenticated;
+
+-- Retained reviewed reductions only: never edit the approved original quantities or prior stock receipts.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_reductions (
+ action_id uuid NOT NULL REFERENCES oa_private.fixture_business_record_actions(request_id) DEFERRABLE INITIALLY DEFERRED,
+ purchase_id uuid NOT NULL,
+ sku text NOT NULL,
+ quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10000),
+ PRIMARY KEY(action_id,sku),
+ FOREIGN KEY(purchase_id,sku) REFERENCES oa_private.fixture_supplier_purchase_lines(purchase_id,sku)
+);
+ALTER TABLE oa_private.fixture_supplier_purchase_reductions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_supplier_purchase_reductions FROM PUBLIC,anon,authenticated;

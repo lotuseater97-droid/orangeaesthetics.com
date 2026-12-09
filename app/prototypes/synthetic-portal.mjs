@@ -207,22 +207,36 @@ function renderProcurement(data){
   if(!vendor.value||items.some(l=>!Number.isSafeInteger(l.quantity)||l.quantity<1||l.unit_cost_cents===null)||new Set(items.map(l=>l.sku)).size!==items.length||!review.check.checked||!review.note.value.trim()){setStatus('Review unique skincare items, quantities, unit costs and supplier evidence.');return;}
   registerWrite('/api/staff/test-purchase-create',{vendor_id:vendor.value,lines:items,review_note:review.note.value,reviewed:true},'Test purchase submitted.');
  }));
- table(root,['Purchase','Supplier','Status','Ordered value','Received value','Matched value','Review'],data.records.map(o=>{
+ table(root,['Purchase','Supplier','Status','Original value','Current commitment','Received value','Matched value','Review'],data.records.map(o=>{
   const d=el('details');d.dataset.supplierPurchase=o.id;d.append(el('summary','Review purchase'),el('p','Delivery: '+human(o.delivery_status)+(o.supplier_match_complete?' · receipt/expense evidence reconciled':' · supplier matching incomplete')));
-  table(d,['SKU','Ordered','Received','Matched','Unit cost'],o.lines.map(l=>[human(l.sku),l.quantity,l.received_quantity,l.matched_quantity,money(l.unit_cost_cents)]));
+  table(d,['SKU','Original','Cancelled','Current','Received','Matched','Unit cost'],o.lines.map(l=>[human(l.sku),l.quantity,l.cancelled_quantity,l.effective_quantity,l.received_quantity,l.matched_quantity,money(l.unit_cost_cents)]));
+  d.append(el('p','Cancelled value '+money(o.cancelled_cents)+'; outstanding delivery '+money(o.remaining_cents)+'. Original approval is retained.'));
+  if(o.reductions.length)table(d,['Reviewed reduction','Quantity','Recorded','Evidence'],o.reductions.map(h=>[human(h.sku),h.quantity,textDate(h.recorded_at),h.review_note]));
   const r=financialReviewFields(d),ready=()=>r.check.checked&&r.note.value.trim();
   for(const [to,allowed,label] of [['approved',o.can_approve,'Approve test purchase'],['ordered',o.can_order,'Record test order placed'],['cancelled',o.can_cancel,'Cancel unreceived test purchase']]){
    if(allowed)d.append(action(label,()=>{if(!ready()){setStatus('Review the invented purchase evidence.');return;}registerWrite('/api/staff/test-purchase-change',{id:o.id,expected_status:o.status,to,review_note:r.note.value,reviewed:true},'Test purchase status recorded.');}));
   }
-  if(role==='owner'&&o.status==='ordered')for(const l of o.lines.filter(l=>l.received_quantity<l.quantity)){
-   const qty=timeInput('number','Delivery quantity '+human(l.sku),'1');qty.min='1';qty.max=String(l.quantity-l.received_quantity);
+  if(role==='owner'&&o.status==='ordered')for(const l of o.lines.filter(l=>l.received_quantity<l.effective_quantity)){
+   const qty=timeInput('number','Delivery quantity '+human(l.sku),'1');qty.min='1';qty.max=String(l.effective_quantity-l.received_quantity);
    d.append(el('p','Partial delivery: '+human(l.sku)),qty,action('Record test delivery '+human(l.sku),()=>{
-    const quantity=Number(qty.value);if(!ready()||!Number.isSafeInteger(quantity)||quantity<1||quantity>l.quantity-l.received_quantity){setStatus('Review delivery evidence within the outstanding quantity.');return;}
+    const quantity=Number(qty.value);if(!ready()||!Number.isSafeInteger(quantity)||quantity<1||quantity>l.effective_quantity-l.received_quantity){setStatus('Review delivery evidence within the outstanding quantity.');return;}
     registerWrite('/api/owner/test-purchase-receive',{id:o.id,sku:l.sku,quantity,expected_received:l.received_quantity,review_note:r.note.value,reviewed:true},'Test supplier delivery recorded.');
    }));
   }
-  return [o.id.slice(-8),o.vendor,chip(o.status),money(o.total_cents),money(o.received_cents),money(o.matched_cents),d];
+  if(o.can_reduce){
+   const fields=o.lines.filter(l=>l.effective_quantity>l.received_quantity).map(l=>{
+    const qty=timeInput('number','Reduce outstanding '+human(l.sku),'0');qty.min='0';qty.max=String(l.effective_quantity-l.received_quantity);qty.step='1';
+    d.append(el('p','Undelivered units: '+human(l.sku)+' — '+qty.max),qty);return {l,qty};
+   });
+   d.append(el('p','Reduce only undelivered quantities. Additional units or price changes require a new independently approved order. No vendor communication or payment is made.','fine'),action('Review cancellation of all remaining units',()=>{for(const x of fields)x.qty.value=x.qty.max;}),action('Record reviewed purchase reduction',()=>{
+    const reductions=fields.map(({l,qty})=>({sku:l.sku,quantity:Number(qty.value),expected_effective:l.effective_quantity,expected_received:l.received_quantity}));
+    if(!ready()||reductions.some((l,j)=>!Number.isSafeInteger(l.quantity)||l.quantity<0||l.quantity>Number(fields[j].qty.max))||!reductions.some(l=>l.quantity>0)){setStatus('Review valid undelivered quantities and evidence.');return;}
+    registerWrite('/api/owner/test-purchase-reduce',{id:o.id,expected_status:o.status,reductions:reductions.filter(l=>l.quantity>0),review_note:r.note.value,reviewed:true},'Test purchase reduction recorded.');
+   }));
+  }
+  return [o.id.slice(-8),o.vendor,chip(o.status),money(o.total_cents),money(o.effective_cents),money(o.received_cents),money(o.matched_cents),d];
  }));
+ if(!data.reduction_history_complete)root.append(el('p','Reduction history display limited to 500 recent lines; original records remain retained.','fine'));
  if(!data.complete)root.append(el('p','Showing most recent 100 orders. Suggestions include all current pending/committed quantities.','fine'));
  const p=panel('Stock reorder policies (test)');
  p.append(el('p','Suggestions use available inventory plus pending and committed quantities, not a separate stock count. No order is created automatically.','fine'));
