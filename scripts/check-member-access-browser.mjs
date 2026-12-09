@@ -496,7 +496,7 @@ try{
   const preview=async()=>{await card().getByLabel('Workweek Monday Clinician',{exact:true}).fill(nightWeek);await card().getByRole('button',{name:'Preview week',exact:true}).click();};
   await signIn(ownerToken);await preview();
   await card().getByRole('heading',{name:'Proposed ordinary overnight allocation — not yet approved',exact:true}).waitFor();
-  await card().getByLabel('Invented accounting review note',{exact:true}).fill('Invented overnight workday and meal/rest review');
+  await card().getByRole('textbox',{name:'Invented accounting review note',exact:true}).fill('Invented overnight workday and meal/rest review');
   await card().getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();
   await card().getByRole('button',{name:'Record reviewed overnight allocation',exact:true}).click();await wait('Test overnight allocation reviewed.');
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');await signIn(clinicianToken);await preview();
@@ -518,6 +518,92 @@ try{
   await page.screenshot({path:join(output,'owner-reviewed-overnight-payroll.png'),fullPage:true});
   results.push({width:375,ordinaryOvernightReview:true,approvedPayroll:true,retainedOriginalPunches:true});
  }finally{await nightContext.close();}
+ // Targeted weighted-hourly and roster browser acceptance after the prior weeks are complete.
+ const weightedWeek='2027-01-04';
+ await staffAuth.staffTimekeeping.rate(ownerActor,{staff_id:i.clinician,request_id:randomUUID(),effective_date:weightedWeek,hourly_cents:2000,reason:'Invented weighted week base'});
+ await staffAuth.staffTimekeeping.rate(ownerActor,{staff_id:i.clinician,request_id:randomUUID(),effective_date:'2027-01-05',hourly_cents:3000,reason:'Invented new daily rate'});
+ for(const [event,instant] of [['in','2027-01-04T16:00:00Z'],['out','2027-01-05T02:00:00Z'],['in','2027-01-05T16:00:00Z'],['out','2027-01-06T00:00:00Z']]){
+  staffNow=Date.parse(instant);await staffAuth.staffTimekeeping.clock(nightStaff,{action:event,request_id:randomUUID(),off_duty_reviewed:false});
+ }
+ staffNow=Date.parse('2027-01-11T16:00:00Z');
+ await runtime.close();runtime=null;
+ runtime=await startLocalBackend({now:()=>staffNow,memberAuth:staffAuth,sessions:[[ownerToken,i.owner],[managerToken,i.manager],[clinicianToken,i.clinician],[maToken,i.ma]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:staffNow+86400000}))});
+ for(const width of [1280,375]){
+  const context=await browser.newContext({viewport:{width,height:900}});
+  try{
+   await context.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+   const wait=message=>page.waitForFunction(m=>document.getElementById('status').textContent===m,message);
+   const nav=async name=>{await page.locator('#workspace-nav').getByRole('button',{name,exact:true}).click();await wait('Synthetic records loaded.');};
+   const signIn=async token=>{await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(token);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');};
+   const signOut=async()=>{await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');};
+   const review=async(scope,note)=>{await scope.getByRole('textbox',{name:'Invented accounting review note',exact:true}).fill(note);await scope.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();};
+   await signIn(ownerToken);await nav('Employee administration (test)');
+   const member=()=>page.locator('[data-team-staff="'+i.clinician+'"]');
+   await member().locator('summary').click();
+   const availability=width===1280?'available':'leave';
+   await member().getByLabel('Operational availability',{exact:true}).selectOption(availability);
+   await member().getByLabel('Synthetic employment start date',{exact:true}).fill('2026-11-01');
+   await review(member(),'Invented browser operational roster');
+   await member().getByRole('button',{name:'Save reviewed roster record',exact:true}).click();await wait('Test roster record saved.');
+   const roster=(await req('/api/staff/test-team',ownerToken)).options;
+   assert.equal(roster.records.find(r=>r.user_id===i.clinician).availability,availability);
+   assert.equal(roster.permissions_editable,false);
+   await nav('Suppliers (test)');
+   const form=page.getByRole('heading',{name:'Add an invented supplier',exact:true}).locator('..');
+   const name='Demo: Browser supplier '+width;
+   await form.getByLabel('Demo supplier name',{exact:true}).fill(name);
+   await review(form,'Invented supplier review');
+   await form.getByRole('button',{name:'Save reviewed supplier',exact:true}).click();await wait('Test supplier saved.');
+   assert.match(await page.locator('#content').innerText(),new RegExp(name));
+   assert.ok((await req('/api/owner/expense-options',ownerToken)).options.vendors.some(v=>v.label===name));
+   await nav('Audit history');
+   assert.equal(await page.getByRole('heading',{name:'Persistent synthetic audit history',exact:true}).count(),1);
+   assert.match(await page.locator('#content').innerText(),/team profile review/);
+   assert.match(await page.locator('#content').innerText(),/vendor create/);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'persistent-owner-audit-'+width+'.png'),fullPage:true});
+   if(width===1280){
+    await nav('Staff time & payroll (test)');
+    const card=()=>page.getByRole('heading',{name:'Clinician',exact:true}).locator('..');
+    const preview=async()=>{await card().getByLabel('Workweek Monday Clinician',{exact:true}).fill(weightedWeek);await card().getByRole('button',{name:'Preview week',exact:true}).click();};
+    await preview();await card().getByRole('heading',{name:'Proposed weighted hourly rate — not yet approved',exact:true}).waitFor();
+    await card().getByRole('checkbox',{name:'I confirmed this invented workweek has established hourly rates only, with no other includable remuneration.'}).check();
+    await review(card(),'Invented hourly-only weighted rate review');
+    await card().getByRole('button',{name:'Record reviewed weighted hourly rate',exact:true}).click();await wait('Test weighted hourly rate reviewed.');
+    await signOut();await signIn(clinicianToken);await nav('Staff time & payroll (test)');await preview();
+    await card().getByRole('heading',{name:'Reviewed weighted hourly rate',exact:true}).waitFor();
+    await card().getByRole('button',{name:'Submit closed workweek',exact:true}).click();await wait('Test timesheet submitted.');
+    await signOut();await signIn(ownerToken);await nav('Staff time & payroll (test)');
+    const sheet=(await req('/api/staff/test-time/sheets',ownerToken)).sheets.records.find(s=>s.staff_id===i.clinician&&s.week_start===weightedWeek&&s.status==='pending');
+    const box=page.locator('[data-week-sheet="'+sheet.id+'"]');
+    await box.getByLabel('Reviewed meal premium days',{exact:true}).fill('1');await box.getByLabel('Reviewed rest premium days',{exact:true}).fill('1');
+    await box.getByLabel('Timesheet review note',{exact:true}).fill('Invented weighted wages and premium review');
+    await box.getByRole('checkbox',{name:'I reviewed actual hours, rates and meal/rest premium obligations for this invented workweek.'}).check();
+    await box.getByRole('button',{name:'Approve test timesheet',exact:true}).click();await wait('Test timesheet decision recorded.');
+    await page.getByLabel('Export workweek Monday',{exact:true}).fill(weightedWeek);
+    await page.getByRole('button',{name:'Prepare payroll CSV',exact:true}).click();await wait('Synthetic payroll preparation ready. No disbursement.');
+    assert.equal((await req('/api/owner/test-time/export?week_start='+weightedWeek,ownerToken)).export.gross_preparation_cents,51333);
+    const rates=card().locator('details').filter({has:page.getByText('Retained hourly rate history',{exact:true})});
+    await rates.locator('summary').click();
+    const current=(await req('/api/owner/test-time',ownerToken)).time.records.find(s=>s.staff_id===i.clinician).rates.filter(r=>r.effective_date==='2027-01-05').at(-1);
+    await rates.getByLabel('Current rate to correct',{exact:true}).selectOption(current.id);
+    await rates.getByLabel('Corrected hourly rate USD',{exact:true}).fill('32.00');await review(rates,'Invented correction to reviewed hourly rate');
+    await rates.getByRole('button',{name:'Record reviewed rate correction',exact:true}).click();await wait('Test rate correction recorded.');
+    const response=await fetch(runtime.origin+'/api/owner/test-time/export?week_start='+weightedWeek,{headers:{authorization:'Bearer '+ownerToken}});
+    assert.equal(response.status,409);
+    await preview();await card().getByRole('heading',{name:'Proposed weighted hourly rate — not yet approved',exact:true}).waitFor();
+    await page.screenshot({path:join(output,'owner-weighted-rate-correction.png'),fullPage:true});
+    results.push({width,weightedHourlyReview:true,weightedApproval:true,retainedRateCorrection:true,staleExportDenied:true});
+   }
+   await signOut();await signIn(managerToken);await nav('Employee administration (test)');
+   assert.equal(await page.getByRole('button',{name:'Save reviewed roster record',exact:true}).count(),0);
+   assert.match(await member().innerText(),new RegExp(availability));
+   await nav('Suppliers (test)');assert.equal(await page.getByRole('button',{name:'Save reviewed supplier',exact:true}).count(),0);
+   assert.match(await page.locator('#content').innerText(),new RegExp(name));
+   results.push({width,persistentTeam:true,persistentVendors:true,persistentAudit:true,managerReadOnly:true});
+  }finally{await context.close();}
+ }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'member-access-results.json'),JSON.stringify({synthetic:true,externalRequests:external.length,results},null,2));
  console.log('Demo member browser passed: two-field signup, automatic signin, actual public cart handoff, authenticated IV and monthly plan selections, existing account merge, wrong-password denial, account isolation and mobile layout.');
