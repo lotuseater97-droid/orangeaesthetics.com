@@ -894,3 +894,28 @@ test('disposable Stripe contract binds hosted session and reconciles recurring i
  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_stripe_membership_invoices')).rows[0].n,2);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_stripe_membership_bindings')),{code:'42501'});
 });
+
+test('MFA owner simulated refunds are bounded by the reviewed balance and retain action evidence',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ const now=Date.parse('2026-12-08T12:00:00Z'),secret='fixture_'+randomBytes(32).toString('hex'),owner=randomBytes(32).toString('base64url'),manager=randomBytes(32).toString('base64url'),other=randomBytes(32).toString('base64url');
+ const auth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:secret,enableCheckoutSimulationForTests:true});
+ runtime=await startLocalBackend({sessions:[[owner,i.owner,i.org],[manager,i.manager,i.org],[other,i.otherOwner,i.otherOrg]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+86400000})),memberAuth:auth,now:()=>now});
+ const username=name(),password=fakePassword();await auth.register({username,password,plan_interest:'undecided'});
+ const token=(await auth.login({username,password})).token,actor=await auth.verify(token);
+ await auth.cart.change(actor,{operation:'replace',items:[['neocutis_bio_serum_firm_30ml',1]],expected_revision:0});
+ const order=await auth.purchaseCheckout.reserve(actor,{expected_revision:1});
+ await auth.checkoutReview.confirm(actor,{kind:'purchase',order_id:order.id,expected_amount_cents:29000});
+ const call=async(credential,body)=>{const res=await fetch(runtime.origin+'/api/owner/test-refund',{method:'POST',headers:{authorization:'Bearer '+credential,origin:runtime.origin,'content-type':'application/json'},body:JSON.stringify(body)});return {status:res.status,json:await res.json()};};
+ const draft={kind:'purchase',order_id:order.id,request_id:randomUUID(),amount_cents:1000,expected_refunded_cents:0,reason:'customer_request'};
+ for(const denied of [token,manager,other])assert.equal((await call(denied,draft)).status,403);
+ const pair=await Promise.all([call(owner,draft),call(owner,{...draft,request_id:randomUUID()})]);assert.deepEqual(pair.map(x=>x.status).sort(),[200,409]);
+ const winning=(await db.query('SELECT refund_ref FROM oa_private.fixture_owner_refund_actions')).rows[0].refund_ref;
+ const raw=winning.slice(11),request_id=[raw.slice(0,8),raw.slice(8,12),raw.slice(12,16),raw.slice(16,20),raw.slice(20)].join('-');
+ const replay=await call(owner,{...draft,request_id});assert.equal(replay.status,200);assert.equal(replay.json.refund.refund_cents,1000);
+ assert.equal((await call(owner,{...draft,request_id,reason:'test_correction'})).status,409);
+ assert.equal((await call(owner,{...draft,request_id:randomUUID(),amount_cents:28001,expected_refunded_cents:1000})).status,409);
+ assert.equal((await call(owner,{...draft,request_id:randomUUID(),amount_cents:28000,expected_refunded_cents:1000,reason:'test_correction'})).status,200);
+ const data=await auth.checkoutReview.owner({role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true});
+ assert.equal(data.totals.net_cents,0);assert.equal(data.refund_actions.length,2);assert.equal(data.records[0].status,'refunded');
+});

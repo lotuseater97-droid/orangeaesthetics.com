@@ -206,3 +206,17 @@ ALTER TABLE oa_private.fixture_stripe_membership_bindings ENABLE ROW LEVEL SECUR
 ALTER TABLE oa_private.fixture_stripe_membership_invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_stripe_membership_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_stripe_membership_bindings,oa_private.fixture_stripe_membership_invoices,oa_private.fixture_stripe_membership_events FROM PUBLIC,anon,authenticated;
+
+-- Owner-authorized synthetic refund actions, separate from provider events.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_owner_refund_actions (
+ refund_ref text PRIMARY KEY CHECK(refund_ref ~ '^re_fixture_[a-f0-9]{32}$'),
+ order_id uuid NOT NULL,
+ kind text NOT NULL CHECK(kind IN ('membership','purchase')),
+ actor_id uuid NOT NULL,
+ reason text NOT NULL CHECK(reason IN ('customer_request','test_correction','stock_unavailable')),
+ expected_refunded_cents integer NOT NULL CHECK(expected_refunded_cents>=0),
+ amount_cents integer NOT NULL CHECK(amount_cents>0),
+ recorded_at timestamptz NOT NULL
+);
+ALTER TABLE oa_private.fixture_owner_refund_actions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_owner_refund_actions FROM PUBLIC,anon,authenticated;

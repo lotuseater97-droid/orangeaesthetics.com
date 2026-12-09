@@ -1,5 +1,5 @@
 // Disposable checkout presentation and owner reconciliation. No real merchant transport.
-import {createHmac} from 'node:crypto';
+import {createHmac,createHash} from 'node:crypto';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
@@ -19,8 +19,8 @@ const orders=`
   (SELECT count(*)::int FROM oa_private.fixture_test_purchase_events e WHERE e.purchase_id=p.id),NULL::uuid,NULL::timestamptz,0,'fixture'::text
  FROM oa_private.fixture_member_test_purchases p`;
 const decorate=(o,at)=>({...o,status:o.state==='pending'&&o.payment_source==='stripe_test'?'provider_pending':o.state==='pending'&&new Date(o.expires_at).getTime()<=at?'expired':o.state==='paid'&&o.refunded_cents>0?'partially_refunded':o.state,clinical_clearance:'not_granted',fulfillment:'disabled'});
-export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseCheckout,now=()=>Date.now()}={}){
- if(!isDisposablePostgres(db)||!/^fixture_[a-f0-9]{64}$/.test(secret??'')||!membershipPayment||!purchaseCheckout||typeof now!=='function')throw TypeError('Explicit disposable checkout configuration required');
+export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseCheckout,checkoutRefunds,now=()=>Date.now()}={}){
+ if(!isDisposablePostgres(db)||!/^fixture_[a-f0-9]{64}$/.test(secret??'')||!membershipPayment||!purchaseCheckout||!checkoutRefunds||typeof now!=='function')throw TypeError('Explicit disposable checkout configuration required');
  const member=actor=>{
   if(actor?.localMember!==true||actor.organization_id!==syntheticIds.org||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Registered demo member required');
   return actor.user_id;
@@ -45,8 +45,22 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   const settled=await (membership?membershipPayment:purchaseCheckout).reconcile({rawBody,signature});
   return {id:settled.id,state:settled.state,amount_cents:settled.amount_cents,clinical_clearance:'not_granted',mode:'synthetic_test'};
  }
- async function owner(actor){
+ function requireOwner(actor){
   if(actor?.role!=='owner'||actor.user_id!==syntheticIds.owner||actor.organization_id!==syntheticIds.org||actor.active!==true||actor.mfaVerified!==true)fail('FORBIDDEN','Verified demo owner required');
+ }
+ async function refund(actor,{kind,order_id,request_id,amount_cents,expected_refunded_cents,reason}={}){
+  requireOwner(actor);
+  if(!['membership','purchase'].includes(kind)||!uuid.test(order_id??'')||!uuid.test(request_id??'')||!Number.isSafeInteger(amount_cents)||amount_cents<1||amount_cents>99999999||!Number.isSafeInteger(expected_refunded_cents)||expected_refunded_cents<0||!['customer_request','test_correction','stock_unavailable'].includes(reason))fail('VALIDATION','Invalid test refund request');
+  const membership=kind==='membership';
+  const sql=membership?"SELECT id,invoice_ref AS reference FROM oa_private.fixture_membership_checkouts WHERE id=$1 AND payment_source='fixture' AND state IN ('paid','refunded')":"SELECT id,checkout_ref AS reference FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND state IN ('paid','refunded')";
+  const order=(await db.query(sql,[order_id])).rows[0];if(!order)fail('NOT_FOUND','Eligible simulated paid order unavailable');
+  const rid='re_fixture_'+request_id.replaceAll('-','').toLowerCase(),eid=createHash('sha256').update('owner-refund:'+rid).digest('hex').slice(0,32);
+  const event={id:'evt_fixture'+(membership?'_':'')+eid,type:'refund.updated',livemode:false,data:{object:{object:'refund',id:rid,status:'succeeded',currency:'usd',amount:amount_cents,...(membership?{invoice:order.reference}:{checkout_session:order.reference})}}};
+  const rawBody=JSON.stringify(event),ts=Math.floor(now()/1000),signature='t='+ts+',v1='+createHmac('sha256',secret).update(ts+'.'+rawBody).digest('hex');
+  return checkoutRefunds.reconcile({rawBody,signature,ownerAction:{actor_id:actor.user_id,expected_refunded_cents,reason}});
+ }
+ async function owner(actor){
+  requireOwner(actor);
   const at=now(),date=new Date(at).toISOString();
   const sql=`WITH orders AS (${orders}), listing AS (
    SELECT o.*,a.username FROM orders o JOIN oa_private.fixture_member_accounts a ON a.id=o.member_id ORDER BY o.created_at DESC,o.id LIMIT 101
@@ -56,12 +70,13 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
    JOIN oa_private.fixture_member_accounts a ON a.id=r.member_id ORDER BY x.occurred_at DESC,x.id LIMIT 101
   )
   SELECT
+   (SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.recorded_at DESC,x.refund_ref),'[]'::jsonb) FROM (SELECT refund_ref,order_id,kind,reason,amount_cents,recorded_at FROM oa_private.fixture_owner_refund_actions ORDER BY recorded_at DESC,refund_ref LIMIT 101) x) AS refund_actions,
    (SELECT jsonb_build_object('gross_cents',COALESCE(sum(amount_cents) FILTER(WHERE state IN ('paid','refunded')),0),'refund_cents',COALESCE(sum(refunded_cents),0),'net_cents',COALESCE(sum(amount_cents-refunded_cents) FILTER(WHERE state IN ('paid','refunded')),0),'pending_cents',COALESCE(sum(amount_cents) FILTER(WHERE state='pending' AND (expires_at>$1 OR payment_source='stripe_test')),0),'expired_count',count(*) FILTER(WHERE state='pending' AND expires_at<=$1 AND payment_source='fixture'),'order_count',count(*)) FROM orders) AS totals,
    COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l.created_at DESC,l.id) FROM listing l),'[]'::jsonb) AS records,
    COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.occurred_at DESC,a.redemption_id) FROM credit_actions a),'[]'::jsonb) AS credit_actions`;
   const r=(await db.query(sql,[date])).rows[0];
   for(const n of Object.values(r.totals))if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid fixture accounting totals');
-  return {totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
+  return {totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
  }
- return Object.freeze({own,confirm,owner});
+ return Object.freeze({own,confirm,owner,refund});
 }

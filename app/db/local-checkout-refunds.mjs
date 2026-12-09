@@ -4,6 +4,7 @@ import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {parseVerifiedStripeEvent} from '../lib/webhook-signature.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
+import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const safeCents=n=>Number.isSafeInteger(n)&&n>0&&n<=99999999;
 const mapping={
@@ -13,7 +14,7 @@ const mapping={
 export function createLocalCheckoutRefunds({db,secret,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof secret!=='string'||!/^fixture_[a-f0-9]{64}$/.test(secret)||typeof now!=='function')throw TypeError('Explicit disposable refund configuration required');
  const tx=createPostgresTransactionRunner({pool:db.pool});
- async function reconcile({rawBody,signature}={}){
+ async function reconcile({rawBody,signature,ownerAction=null}={}){
   if(typeof rawBody!=='string'||Buffer.byteLength(rawBody,'utf8')>16384)fail('VALIDATION','Invalid test refund event');
   let event;
   try{event=parseVerifiedStripeEvent(rawBody,signature,secret,Math.floor(now()/1000));}catch{fail('VALIDATION','Invalid test refund signature');}
@@ -22,6 +23,7 @@ export function createLocalCheckoutRefunds({db,secret,now=()=>Date.now()}={}){
   const kind=/^in_fixture_[a-f0-9]{32}$/.test(r.invoice??'')&&r.checkout_session===undefined&&/^evt_fixture_[a-f0-9]{32}$/.test(event.id)?'membership':
    /^cs_test_fixture_[a-f0-9]{32}$/.test(r.checkout_session??'')&&r.invoice===undefined&&/^evt_fixture[a-f0-9]{32}$/.test(event.id)?'purchase':null;
   if(!kind)fail('VALIDATION','Invalid synthetic refund reference');
+  if(ownerAction!==null&&(ownerAction.actor_id!==syntheticIds.owner||!['customer_request','test_correction','stock_unavailable'].includes(ownerAction.reason)||!Number.isSafeInteger(ownerAction.expected_refunded_cents)||ownerAction.expected_refunded_cents<0))fail('VALIDATION','Invalid fixture owner refund evidence');
   const m=mapping[kind],reference=kind==='membership'?r.invoice:r.checkout_session;
   const fingerprint=createHash('sha256').update(JSON.stringify([event.type,r.id,kind,reference,r.amount,r.currency])).digest('hex');
   return tx(async({query:q})=>{
@@ -44,6 +46,11 @@ export function createLocalCheckoutRefunds({db,secret,now=()=>Date.now()}={}){
    if(prior&&!existing)fail('CONFLICT','Inconsistent refund event history');
    const total=Number((await q('SELECT COALESCE(sum(amount_cents),0) AS amount FROM oa_private.'+m.refunds+' WHERE '+m.foreign+'=$1',[order.id])).rows[0].amount);
    if(!Number.isSafeInteger(total)||total<0||total>order.amount_cents)fail('INTERNAL','Invalid retained refund balance');
+   if(ownerAction){
+    const action=(await q('SELECT * FROM oa_private.fixture_owner_refund_actions WHERE refund_ref=$1',[r.id])).rows[0];
+    if(existing&&(!action||action.order_id!==order.id||action.kind!==kind||action.actor_id!==ownerAction.actor_id||action.reason!==ownerAction.reason||action.expected_refunded_cents!==ownerAction.expected_refunded_cents||action.amount_cents!==r.amount))fail('CONFLICT','Owner refund action identity mismatch');
+    if(!existing&&(action||total!==ownerAction.expected_refunded_cents))fail('CONFLICT','Refund balance changed; refresh and review');
+   }
    const next=total+(existing?0:r.amount);
    if(next>order.amount_cents||(!existing&&order.state==='refunded'))fail('CONFLICT','Refund exceeds remaining paid balance');
    const at=new Date(now()).toISOString();
@@ -58,6 +65,7 @@ export function createLocalCheckoutRefunds({db,secret,now=()=>Date.now()}={}){
      if(!changed)fail('CONFLICT','Paid grant unavailable');
     }else await q('INSERT INTO oa_private.fixture_test_purchase_refunds(refund_ref,purchase_id,event_id,amount_cents,refunded_at) VALUES($1,$2,$3,$4,$5)',[r.id,order.id,event.id,r.amount,at]);
     if(next===order.amount_cents)await q("UPDATE oa_private."+m.orders+" SET state='refunded' WHERE id=$1",[order.id]);
+    if(ownerAction)await q('INSERT INTO oa_private.fixture_owner_refund_actions(refund_ref,order_id,kind,actor_id,reason,expected_refunded_cents,amount_cents,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[r.id,order.id,kind,ownerAction.actor_id,ownerAction.reason,ownerAction.expected_refunded_cents,r.amount,at]);
    }
    return {order_id:order.id,kind,refund_cents:next,net_cents:order.amount_cents-next,state:next===order.amount_cents?'refunded':'partially_refunded',requires_review:kind==='membership',mode:'synthetic_test'};
   });

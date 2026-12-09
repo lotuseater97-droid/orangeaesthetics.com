@@ -435,6 +435,30 @@ function renderTestMembershipLifecycle(orders){
   if(stamp===epoch)await show('membership',message);
  }));
 }
+function renderOwnerRefund(order,details){
+ const remaining=order.amount_cents-order.refunded_cents;
+ if(order.state!=='paid'||remaining<=0||order.payment_source!=='fixture')return;
+ const section=el('div','','metric'),amount=el('input'),reason=el('select'),confirm=el('button','Confirm simulated refund'),summary=el('p');
+ amount.type='number';amount.min='0.01';amount.max=(remaining/100).toFixed(2);amount.step='0.01';amount.setAttribute('aria-label','Refund amount in dollars');amount.value=(remaining/100).toFixed(2);
+ for(const [value,label] of [['customer_request','Customer request'],['test_correction','Test correction'],['stock_unavailable','Stock unavailable']]){const option=el('option',label);option.value=value;reason.append(option);}
+ reason.setAttribute('aria-label','Refund reason');confirm.hidden=true;
+ let draft=null;
+ const review=action('Review simulated refund',()=>{
+  const n=Math.round(Number(amount.value)*100);
+  if(!/^\d+(?:\.\d{1,2})?$/.test(amount.value)||!Number.isSafeInteger(n)||n<1||n>remaining){summary.textContent='Enter a valid amount up to '+money(remaining)+'.';return;}
+  draft={kind:order.kind,order_id:order.id,request_id:crypto.randomUUID(),amount_cents:n,expected_refunded_cents:order.refunded_cents,reason:reason.value};
+  amount.disabled=true;reason.disabled=true;review.disabled=true;summary.textContent='Confirm '+money(n)+' synthetic refund. No actual provider refund or stock return.';confirm.hidden=false;
+ });
+ confirm.addEventListener('click',async()=>{
+  if(busy||!draft)return;
+  const stamp=++epoch;lock(true);let message='';
+  try{await api('/api/owner/test-refund',{method:'POST',body:draft});message='Simulated refund recorded.';}
+  catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}message='Refund result unconfirmed. Review the current retained balance before retrying. '+errorText(e);}
+  finally{if(stamp===epoch)lock(false);}
+  if(stamp===epoch)await show('commerceReview',message);
+ });
+ section.append(el('h3','Test refund'),el('p','Remaining refundable '+money(remaining)),amount,reason,review,summary,confirm);details.append(section);
+}
 function renderCommerceReview(data){
  const p=panel('Orders & payments — test accounting'),grid=el('div','','metrics');
  for(const [name,amount] of [['Simulated gross payments',data.totals.gross_cents],['Recorded refunds',data.totals.refund_cents],['Net simulated payments',data.totals.net_cents],['Open test quotes (not receivables)',data.totals.pending_cents]])metric(grid,name,money(amount));
@@ -443,12 +467,14 @@ function renderCommerceReview(data){
  const detail=o=>{const d=el('details');d.append(el('summary','Review order'));d.append(el('p','Order '+o.id.slice(-8)+' · '+textDate(o.created_at)),el('p','Payment event deliveries: '+o.event_count+'; duplicate deliveries are not additional payments.'),el('p','Subtotal '+money(o.subtotal_cents)+'; discount '+money(o.discount_cents)));
   if(o.kind==='membership')d.append(el('p','Issued quantity per paid period: '+o.credit_quantity),el('p','Period '+textDate(o.period_start)+' to '+textDate(o.period_end)),el('p','Credits consumed at refund (recorded maximum): '+o.refunded_consumed_credits),el('p','Recorded payment failures: '+o.failure_count),el('p',o.cancellation_effective_at?'Future renewal stopped effective '+textDate(o.cancellation_effective_at):'No cancellation recorded'));
   if(o.lines.length)table(d,['Item','Qty','Discount','Total'],o.lines.map(l=>[human(l.sku),l.quantity,money(l.discount_cents),money(l.total_cents)]));
-  return d;};
+  renderOwnerRefund(o,d);return d;};
  table(p,['Demo member','Order','Status','Amount','Refund','Net received','Details'],data.records.map(o=>[o.username,human(o.kind)+' · '+human(o.label),chip(o.status),money(o.amount_cents),money(o.refunded_cents),money(['paid','refunded'].includes(o.state)?o.amount_cents-o.refunded_cents:0),detail(o)]));
  const audit=panel('IV credit transaction audit');
  audit.append(el('p','Test credit actions only. A reversal retains the original redemption. No automatic expiration.','fine'));
  table(audit,['Demo member','Action','Reason','When','Grant','Redemption','Current state'],data.credit_actions.map(a=>[a.username,human(a.kind),human(a.reason),textDate(a.occurred_at),a.grant_id.slice(-8),a.redemption_id.slice(-8),chip(a.status)]));
  if(!data.credit_actions_complete)audit.append(el('p','Most recent 100 credit actions shown.','fine'));
+ const refunds=panel('Owner refund actions');table(refunds,['Order','Kind','Reason','Amount','When'],data.refund_actions.map(x=>[x.order_id.slice(-8),human(x.kind),human(x.reason),money(x.amount_cents),textDate(x.recorded_at)]));
+ if(!data.refund_actions_complete)refunds.append(el('p','Most recent 100 owner actions shown.','fine'));
 }
 function renderMembershipReview(data){
  const p=panel('Membership administration');
