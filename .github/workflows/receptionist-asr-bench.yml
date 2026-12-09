@@ -6,6 +6,10 @@ on:
       - 'app/receptionist/asr-benchmark.py'
       - 'app/receptionist/vosk_adapter.py'
       - 'app/receptionist/speech_grammar.py'
+      - 'app/receptionist/guided-phrases.json'
+      - 'app/receptionist/guided-speech.mjs'
+      - 'app/receptionist/guided-v2-*.mjs'
+      - 'app/receptionist/guided-v2-benchmark.mjs'
       - 'app/receptionist/call-controller.mjs'
       - 'app/receptionist/turn-detector.mjs'
       - 'app/receptionist/fixture-bridge.mjs'
@@ -67,3 +71,5 @@ jobs:
         run: node app/receptionist/real-bridge-demo.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
       - name: Run independent frozen synthetic phrase and noise benchmark
         run: node app/receptionist/heldout-benchmark.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
+      - name: Compare guided commands and new free-phrase synthetic v2 evaluation
+        run: node app/receptionist/guided-v2-benchmark.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
