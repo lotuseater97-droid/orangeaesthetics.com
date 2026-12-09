@@ -154,27 +154,87 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
    return {...row,stale};
   }),complete:rows.length<=100,mode:'synthetic_test'};
  }
- async function exportWeek(actor,{week_start}={}){
-  guard(actor,true);
-  // Whole-week export requires an approved, current snapshot for every employee with recorded hours.
-  return tx(async({query:q})=>{
-  // Hold all fixture staff state locks in a fixed order for a coherent export snapshot.
+ async function lockAllStaff(q){
   for(const id of [...staffIds].sort()){await q('INSERT INTO oa_private.fixture_staff_clock_states(staff_id) VALUES($1) ON CONFLICT DO NOTHING',[id]);await q('SELECT staff_id FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR UPDATE',[id]);}
-  const rows=(await q("SELECT staff_id,week_start::text AS week_start,payroll_digest,time_digest,payroll_snapshot,status FROM oa_private.fixture_staff_weekly_sheets WHERE week_start=$1 AND status='approved'",[week_start])).rows;
+ }
+ async function prepareWeek(q,week_start){
+  // Caller holds every staff state lock in the same order as export and expense matching.
+  if(typeof week_start!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(week_start)||!Number.isFinite(Date.parse(week_start+'T00:00:00Z'))||new Date(week_start+'T00:00:00Z').toISOString().slice(0,10)!==week_start||new Date(week_start+'T00:00:00Z').getUTCDay()!==1)fail('VALIDATION','Monday workweek date required');
+  const rows=(await q("SELECT id,staff_id,week_start::text AS week_start,payroll_digest,time_digest,payroll_snapshot,status FROM oa_private.fixture_staff_weekly_sheets WHERE week_start=$1 AND status='approved'",[week_start])).rows;
   const data=[['employee','week_start','week_end','regular_minutes','overtime_minutes','doubletime_minutes','hourly_usd','meal_premium_days','rest_premium_days','gross_preparation_usd','status']];
-  let total=0;
+  let total=0;const approvals=[];
   for(const id of staffIds){
    const s=await read(q,id),w=previewFor(s,week_start);closedWeek(w);
    if(w.worked_minutes===0)continue;
    const row=rows.find(r=>r.staff_id===id&&r.week_start===week_start&&r.status==='approved'&&r.time_digest===digest(timeSnapshot(w)));
    if(!row||row.payroll_digest!==digest(wageSnapshot(w)))fail('CONFLICT','Current approved timesheet required for every employee with hours');
    const p=row.payroll_snapshot;
+   approvals.push([row.id,row.staff_id,row.time_digest,row.payroll_digest,p.meal_premium_days,p.rest_premium_days,p.gross_preparation_cents]);
    total+=p.gross_preparation_cents;
    data.push([roles[staffIds.indexOf(id)],p.week_start,p.week_end,p.regular_minutes,p.overtime_minutes,p.doubletime_minutes,(p.hourly_cents/100).toFixed(2),p.meal_premium_days,p.rest_premium_days,(p.gross_preparation_cents/100).toFixed(2),'SYNTHETIC_PREPARATION_ONLY']);
   }
   if(!Number.isSafeInteger(total))fail('INTERNAL','Payroll total exceeds safe range');
   const quote=v=>'"'+String(v).replaceAll('"','""')+'"';
-  return {week_start,gross_preparation_cents:total,csv:data.map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n',disbursement:false,mode:'synthetic_test'};
+  return {week_start,gross_preparation_cents:total,approval_digest:digest(approvals),csv:data.map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n',disbursement:false,mode:'synthetic_test'};
+ }
+ async function exportWeek(actor,{week_start}={}){
+  guard(actor,true);return tx(async({query:q})=>{await lockAllStaff(q);return prepareWeek(q,week_start);});
+ }
+ async function reopenSheet(actor,{id,request_id,note,reviewed}={}){
+  guard(actor,true);
+  if(!uuid.test(id??'')||!uuid.test(request_id??'')||!clean(note)||reviewed!==true)fail('VALIDATION','Explicit reviewed correction of approval required');
+  return tx(async({query:q})=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-week-reopen:'+request_id]);
+   const prior=(await q('SELECT prior_sheet_id,review_note FROM oa_private.fixture_staff_sheet_reopens WHERE request_id=$1',[request_id])).rows[0];
+   if(prior){if(prior.prior_sheet_id!==id||prior.review_note!==note)fail('CONFLICT','Approval correction identity mismatch');return {id:request_id,status:'pending',supersedes_id:id};}
+   const initial=(await q('SELECT staff_id FROM oa_private.fixture_staff_weekly_sheets WHERE id=$1',[id])).rows[0];if(!initial)fail('NOT_FOUND','Approved timesheet unavailable');
+   const s=(await q('SELECT * FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR UPDATE',[initial.staff_id])).rows[0];
+   const sheet=(await q('SELECT *,week_start::text AS week FROM oa_private.fixture_staff_weekly_sheets WHERE id=$1 FOR UPDATE',[id])).rows[0];
+   if(sheet.status!=='approved')fail('CONFLICT','Current approved sheet required');
+   const w=previewFor(s,sheet.week);closedWeek(w);
+   if(sheet.time_digest!==digest(timeSnapshot(w))||sheet.payroll_digest!==digest(wageSnapshot(w)))fail('CONFLICT','Clock or pay rate changed; employee resubmission required');
+   await q("UPDATE oa_private.fixture_staff_weekly_sheets SET status='superseded' WHERE id=$1",[id]);
+   const at=stamp();await q('INSERT INTO oa_private.fixture_staff_weekly_sheets(id,staff_id,week_start,time_digest,submitted_at,time_snapshot) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[request_id,s.staff_id,sheet.week,sheet.time_digest,at,JSON.stringify(timeSnapshot(w))]);
+   await q('INSERT INTO oa_private.fixture_staff_sheet_reopens(request_id,prior_sheet_id,actor_id,review_note,recorded_at) VALUES($1,$2,$3,$4,$5)',[request_id,id,actor.user_id,note,at]);
+   return {id:request_id,status:'pending',supersedes_id:id};
+  });
+ }
+ async function matchPayroll(actor,{request_id,week_start,expense_id,expected_match_id,expected_approval_digest,review_note,reviewed}={}){
+  guard(actor,true);
+  if(!uuid.test(request_id??'')||!uuid.test(expense_id??'')||expected_match_id!==null&&!uuid.test(expected_match_id??'')||!/^([a-f0-9]{64})$/.test(expected_approval_digest??'')||!clean(review_note)||reviewed!==true)fail('VALIDATION','Reviewed gross wage expense and current export required');
+  return tx(async({query:q})=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-payroll-match:'+request_id]);
+   await lockAllStaff(q);
+   const prior=(await q('SELECT *,week_start::text AS week FROM oa_private.fixture_payroll_expense_matches WHERE id=$1',[request_id])).rows[0];
+   if(prior){if(prior.week!==week_start||prior.expense_id!==expense_id||prior.supersedes_id!==expected_match_id||prior.approval_digest!==expected_approval_digest||prior.review_note!==review_note)fail('CONFLICT','Payroll matching identity mismatch');return {id:prior.id,week_start,matched_cents:Number(prior.matched_cents),revision:prior.revision};}
+   const prepared=await prepareWeek(q,week_start);
+   if(prepared.approval_digest!==expected_approval_digest||prepared.gross_preparation_cents<1)fail('CONFLICT','Payroll approval changed; prepare again');
+   const e=(await q("SELECT id,category,status,amount_cents FROM public.oa_expenses WHERE organization_id=$1 AND id=$2 FOR UPDATE",[ids.org,expense_id])).rows[0];
+   if(!e||e.category!=='gross_payroll'||!['approved','paid'].includes(e.status)||Number(e.amount_cents)!==prepared.gross_preparation_cents)fail('CONFLICT','Approved gross payroll expense must equal current weekly preparation');
+   const latest=(await q('SELECT id,revision,approval_digest,expense_id FROM oa_private.fixture_payroll_expense_matches WHERE organization_id=$1 AND week_start=$2 ORDER BY revision DESC LIMIT 1',[ids.org,week_start])).rows[0];
+   if((latest?.id??null)!==expected_match_id||latest?.approval_digest===prepared.approval_digest&&latest.expense_id===expense_id)fail('CONFLICT','Payroll matching review changed or is already current');
+   if((await q('SELECT 1 FROM oa_private.fixture_payroll_expense_matches WHERE organization_id=$1 AND expense_id=$2 AND week_start<>$3',[ids.org,expense_id,week_start])).rows.length)fail('CONFLICT','Payroll expense already attributed to another workweek');
+   const revision=(latest?.revision??0)+1;
+   await q('INSERT INTO oa_private.fixture_payroll_expense_matches(id,organization_id,week_start,revision,supersedes_id,expense_id,approval_digest,matched_cents,actor_id,review_note,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[request_id,ids.org,week_start,revision,expected_match_id,expense_id,prepared.approval_digest,prepared.gross_preparation_cents,actor.user_id,review_note,stamp()]);
+   return {id:request_id,week_start,matched_cents:prepared.gross_preparation_cents,revision};
+  });
+ }
+ async function payrollMatches(actor){
+  guard(actor,true);
+  return tx(async({query:q})=>{
+   await lockAllStaff(q);
+   const rows=(await q(`SELECT DISTINCT ON (m.week_start) m.id,m.week_start::text AS week_start,m.revision,m.expense_id,m.approval_digest,m.matched_cents,m.recorded_at,e.amount_cents,e.status,e.category FROM oa_private.fixture_payroll_expense_matches m JOIN public.oa_expenses e ON e.organization_id=m.organization_id AND e.id=m.expense_id WHERE m.organization_id=$1 ORDER BY m.week_start DESC,m.revision DESC`,[ids.org])).rows;
+   const expenses=(await q("SELECT id,amount_cents,status,incurred_on::text AS incurred_on FROM public.oa_expenses WHERE organization_id=$1 AND category='gross_payroll' AND status IN ('approved','paid') ORDER BY incurred_on DESC,id",[ids.org])).rows;
+   const matches=[];let known=0,stale=0;const matched=new Set();
+   for(const r of rows){
+    let prepared=null;try{prepared=await prepareWeek(q,r.week_start);}catch(e){if(!(e instanceof BusinessError)||!['CONFLICT','VALIDATION'].includes(e.code))throw e;}
+    const current=!!prepared&&prepared.approval_digest===r.approval_digest&&prepared.gross_preparation_cents===Number(r.matched_cents)&&Number(r.amount_cents)===Number(r.matched_cents)&&['approved','paid'].includes(r.status)&&r.category==='gross_payroll';
+    if(current){known+=Number(r.matched_cents);matched.add(r.expense_id);}else stale++;
+    matches.push({id:r.id,week_start:r.week_start,revision:r.revision,expense_id:r.expense_id,matched_cents:Number(r.matched_cents),current,recorded_at:r.recorded_at});
+   }
+   const unmatched=expenses.filter(r=>!matched.has(r.id)).reduce((n,r)=>n+Number(r.amount_cents),0);
+   if(![known,unmatched].every(x=>Number.isSafeInteger(x)&&x>=0))fail('INTERNAL','Invalid gross payroll matching coverage');
+   return {records:matches.slice(0,100),expenses:expenses.slice(0,100).map(e=>({...e,amount_cents:Number(e.amount_cents),matched:matched.has(e.id)})),complete:matches.length<=100&&expenses.length<=100,matched_gross_cents:known,unmatched_gross_expense_cents:unmatched,stale_match_count:stale,payroll_paid:false,basis:'Current exact gross wage expense-to-approved workweek matches; not a separate cost deduction or payroll disbursement.'};
   });
  }
  async function laborSummary(actor){
@@ -202,5 +262,5 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
    return {known_approved_gross_cents:known,current_approved_count:approved,stale_approved_count:stale,basis:'Current valid gross wage approvals by reviewed date; not paid payroll or workday accrual.',payroll_paid:false,profitability_complete:false};
   });
  }
- return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview,submit,decideSheet,sheets,exportWeek,laborSummary,periodLabor});
+ return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview,submit,decideSheet,sheets,exportWeek,reopenSheet,matchPayroll,payrollMatches,laborSummary,periodLabor});
 }

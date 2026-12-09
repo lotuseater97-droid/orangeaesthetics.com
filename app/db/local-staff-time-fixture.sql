@@ -41,3 +41,32 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_staff_weekly_sheets (
 CREATE UNIQUE INDEX IF NOT EXISTS fixture_one_current_staff_week ON oa_private.fixture_staff_weekly_sheets(staff_id,week_start) WHERE status IN ('pending','approved');
 ALTER TABLE oa_private.fixture_staff_weekly_sheets ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_staff_weekly_sheets FROM PUBLIC,anon,authenticated;
+
+-- Retained correction of an approved premium review, not a rewrite of clock events.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_staff_sheet_reopens (
+ request_id uuid PRIMARY KEY REFERENCES oa_private.fixture_staff_weekly_sheets(id),
+ prior_sheet_id uuid NOT NULL UNIQUE REFERENCES oa_private.fixture_staff_weekly_sheets(id),
+ actor_id uuid NOT NULL,
+ review_note text NOT NULL CHECK(length(review_note) BETWEEN 1 AND 240),
+ recorded_at timestamptz NOT NULL
+);
+-- Exact gross preparation-to-expense evidence; never initiates wages or changes expense payment state.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_payroll_expense_matches (
+ id uuid PRIMARY KEY,
+ organization_id uuid NOT NULL,
+ week_start date NOT NULL,
+ revision integer NOT NULL CHECK(revision>0),
+ supersedes_id uuid UNIQUE REFERENCES oa_private.fixture_payroll_expense_matches(id),
+ expense_id uuid NOT NULL,
+ approval_digest text NOT NULL CHECK(approval_digest ~ '^[a-f0-9]{64}$'),
+ matched_cents bigint NOT NULL CHECK(matched_cents>0),
+ actor_id uuid NOT NULL,
+ review_note text NOT NULL CHECK(length(review_note) BETWEEN 1 AND 240),
+ recorded_at timestamptz NOT NULL,
+ UNIQUE(organization_id,week_start,revision),
+ CHECK((revision=1)=(supersedes_id IS NULL)),
+ FOREIGN KEY(organization_id,expense_id) REFERENCES public.oa_expenses(organization_id,id)
+);
+ALTER TABLE oa_private.fixture_staff_sheet_reopens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_payroll_expense_matches ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_staff_sheet_reopens,oa_private.fixture_payroll_expense_matches FROM PUBLIC,anon,authenticated;
