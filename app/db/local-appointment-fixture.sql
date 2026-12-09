@@ -118,3 +118,23 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_appointment_arrivals (
 );
 ALTER TABLE oa_private.fixture_appointment_arrivals ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_appointment_arrivals FROM PUBLIC,anon,authenticated;
+
+-- Synthetic administrative completion evidence for a single paid IV selection.
+-- No real clinical records, orders, prescriptions, formulations or treatment authorization.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_paid_iv_fulfillment (
+ purchase_id uuid PRIMARY KEY REFERENCES oa_private.fixture_member_test_purchases(id),
+ organization_id uuid NOT NULL,
+ member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
+ appointment_id uuid NOT NULL UNIQUE,
+ sku text NOT NULL CHECK(sku='iv_basic_hydration'),
+ fixture_policy text NOT NULL CHECK(fixture_policy='synthetic_single_basic_v1'),
+ authorized_by uuid NOT NULL,
+ authorized_at timestamptz NOT NULL,
+ completed_by uuid,
+ completed_at timestamptz,
+ FOREIGN KEY(organization_id,appointment_id,member_id) REFERENCES oa_private.fixture_appointment_requests(organization_id,appointment_id,member_id),
+ FOREIGN KEY(organization_id,appointment_id) REFERENCES oa_private.fixture_appointment_arrivals(organization_id,appointment_id),
+ CHECK((completed_by IS NULL AND completed_at IS NULL) OR (completed_by IS NOT NULL AND completed_at>=authorized_at))
+);
+ALTER TABLE oa_private.fixture_paid_iv_fulfillment ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_paid_iv_fulfillment FROM PUBLIC,anon,authenticated;

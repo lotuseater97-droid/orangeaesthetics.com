@@ -10,6 +10,7 @@ import {createLocalPurchaseCheckout} from './local-purchase-checkout.mjs';
 import {createLocalCheckoutReview} from './local-checkout-review.mjs';
 import {createLocalCheckoutRefunds} from './local-checkout-refunds.mjs';
 import {createLocalRetailOperations} from './local-retail-operations.mjs';
+import {createLocalPaidIvFulfillment} from './local-paid-iv-fulfillment.mjs';
 import {createLocalGuestRetail} from './local-guest-retail.mjs';
 import {createLocalMemberCheckin} from './local-member-checkin.mjs';
 import {createLocalAppointments} from './local-appointments.mjs';
@@ -32,6 +33,7 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  const membershipPayment=membershipTestSecret===null?null:createLocalMembershipPayment({db,secret:membershipTestSecret,now});
  if(typeof enableRetailOperationsForTests!=='boolean'||enableRetailOperationsForTests&&!enableCheckoutSimulationForTests)throw TypeError('Stock operations require explicit checkout simulation');
  const retailOperations=enableRetailOperationsForTests?createLocalRetailOperations({db,now}):null;
+ const paidIvFulfillment=enableRetailOperationsForTests?createLocalPaidIvFulfillment({db,now}):null;
  const purchaseCheckout=membershipTestSecret===null?null:createLocalPurchaseCheckout({db,secret:membershipTestSecret,now,retailOperations});
  if(typeof enableCheckoutSimulationForTests!=='boolean'||enableCheckoutSimulationForTests&&membershipTestSecret===null)throw TypeError('Explicit checkout simulation requires a fixture secret');
  const checkoutRefunds=membershipTestSecret===null?null:createLocalCheckoutRefunds({db,secret:membershipTestSecret,now});
@@ -82,6 +84,6 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  async function logout(token){
   if(typeof token==='string'&&tokenPattern.test(token))await query("DELETE FROM oa_private.fixture_member_sessions WHERE token_hash=$1",[digest(token)]);
  }
- const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,membershipPayment,purchaseCheckout,checkoutReview,checkoutRefunds,retailOperations,memberTimeSelection:enableMemberTimeSelectionForTests===true});
+ const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,membershipPayment,purchaseCheckout,checkoutReview,checkoutRefunds,retailOperations,paidIvFulfillment,memberTimeSelection:enableMemberTimeSelectionForTests===true});
  return brandLocalMemberAuth(api);
 }

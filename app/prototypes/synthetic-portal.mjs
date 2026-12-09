@@ -4,12 +4,12 @@ import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
-let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false;
+let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,paidIvFulfillment=false;
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
 let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
@@ -22,7 +22,7 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
+const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
 const viewLabel=name=>name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -40,7 +40,7 @@ async function api(path,{method='GET',body,key,credential=token,signal}={}){
 function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;$('reception-open-queue').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
- if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;
+ if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;paidIvFulfillment=false;
  guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
@@ -478,6 +478,32 @@ function renderStockManagement(stock){
   return [r.name,r.on_hand,r.reserved,r.available,controls];
  }));
 }
+async function ivWrite(path,body,message){
+ if(busy)return;const stamp=++epoch;lock(true);let outcome='';
+ try{await api(path,{method:'POST',body});outcome=message;}
+ catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}outcome=errorText(e);}
+ finally{if(stamp===epoch)lock(false);}
+ if(stamp===epoch)await show('paidIv',outcome);
+}
+function renderPaidIv(data){
+ const p=panel('Paid IV fulfillment rehearsal');
+ p.append(el('p','Disposable simulation only: no treatment order, actual clinical clearance or real formulation approval. Only invented Basic Hydration single-base cases are enabled. Payment and arrival are not clinical authorization.','fine'));
+ if(!data.complete)p.append(el('p','Most recent 50 test orders shown.','fine'));
+ for(const o of data.records){
+  const item=el('div','','metric');item.append(el('h3',o.username+' · '+human(o.sku)),el('p','Order '+o.id.slice(-8)+' · '+human(o.state)),el('p',o.completed_at?'Simulated completion recorded':o.authorized_at?'Separate synthetic clinician review recorded':'Clinical review pending'));
+  if(o.has_refund)item.append(el('p','Refund recorded; further test fulfillment requires review.'));
+  else if(role==='clinician'&&o.state==='paid'&&o.eligible_fixture&&!o.completed_at){
+   if(o.authorized_at){const label=el('label','I confirm completion of the invented test visit only. '),check=el('input');check.type='checkbox';label.append(check);item.append(label,action('Record simulated IV completion',()=>{if(!check.checked){setStatus('Confirm simulated completion first.');return;}ivWrite('/api/staff/test-paid-iv/complete',{order_id:o.id,reviewed_completion:true},'Simulated IV completion recorded.');}));}
+   else if(o.candidates.length){
+    const appointment=el('select');appointment.setAttribute('aria-label','Arrived test IV appointment');for(const ap of o.candidates){const option=el('option',clinicDate(ap.requested_at));option.value=ap.id;appointment.append(option);}
+    const checks=['Invented identity verified','Independent simulated clinical review documented','Single test base and formulation checks reviewed'].map(text=>{const label=el('label',text+' '),input=el('input');input.type='checkbox';label.append(input);item.append(label);return input;});
+    item.append(appointment,action('Record separate synthetic clinician review',()=>{if(!checks.every(c=>c.checked)){setStatus('Complete all separate synthetic review checks.');return;}ivWrite('/api/staff/test-paid-iv/authorize',{order_id:o.id,appointment_id:appointment.value,identity_reviewed:true,clinical_reviewed:true,single_base_reviewed:true},'Separate synthetic clinician review recorded.');}));
+   }else item.append(el('p','No matching arrived appointment assigned to this clinician.'));
+  }else if(!o.eligible_fixture)item.append(el('p','Outside the single-base test policy; no simulated completion allowed.'));
+  p.append(item);
+ }
+ if(!data.records.length)p.append(el('p','No paid test IV orders.'));
+}
 function renderCommerceReview(data,stock){
  const p=panel('Orders & payments — test accounting'),grid=el('div','','metrics');
  for(const [name,amount] of [['Simulated gross payments',data.totals.gross_cents],['Recorded refunds',data.totals.refund_cents],['Net simulated payments',data.totals.net_cents],['Open test quotes (not receivables)',data.totals.pending_cents]])metric(grid,name,money(amount));
@@ -490,7 +516,7 @@ function renderCommerceReview(data,stock){
  const detail=o=>{const d=el('details');d.append(el('summary','Review order'));d.append(el('p','Order '+o.id.slice(-8)+' · '+textDate(o.created_at)),el('p','Payment event deliveries: '+o.event_count+'; duplicate deliveries are not additional payments.'),el('p','Subtotal '+money(o.subtotal_cents)+'; discount '+money(o.discount_cents)),el('p',o.invoice_id?'Linked test invoice '+o.invoice_id.slice(-8):'No posted invoice'));
   if(o.kind==='membership')d.append(el('p','Issued quantity per paid period: '+o.credit_quantity),el('p','Period '+textDate(o.period_start)+' to '+textDate(o.period_end)),el('p','Credits consumed at refund (recorded maximum): '+o.refunded_consumed_credits),el('p','Recorded payment failures: '+o.failure_count),el('p',o.cancellation_effective_at?'Future renewal stopped effective '+textDate(o.cancellation_effective_at):'No cancellation recorded'));
   if(o.lines.length)table(d,['Item','Qty','Discount','Total'],o.lines.map(l=>[human(l.sku),l.quantity,money(l.discount_cents),money(l.total_cents)]));
-  if(o.stock_managed){d.append(el('p','Skincare: '+human(o.retail_status)+(o.iv_pending?' · IV clinical review pending':'')+'.'));if(stock&&o.retail_status==='reserved'&&o.state==='paid'&&o.refunded_cents===0)d.append(action('Record simulated skincare handoff',()=>stockWrite('/api/staff/test-retail-fulfill',{order_id:o.id},'Simulated skincare handoff recorded.')));}
+  if(o.stock_managed){d.append(el('p','Skincare: '+human(o.retail_status)+(o.iv_pending?' · IV '+human(o.iv_status):o.iv_status==='completed_test'?' · IV simulated completion recorded':'')+'.'));if(stock&&o.retail_status==='reserved'&&o.state==='paid'&&o.refunded_cents===0)d.append(action('Record simulated skincare handoff',()=>stockWrite('/api/staff/test-retail-fulfill',{order_id:o.id},'Simulated skincare handoff recorded.')));}
   renderOwnerRefund(o,d);return d;};
  table(p,['Demo member','Order','Status','Amount','Refund','Net received','Details'],data.records.map(o=>[o.username,human(o.kind)+' · '+human(o.label),chip(o.status),money(o.amount_cents),money(o.refunded_cents),money(['paid','refunded'].includes(o.state)?o.amount_cents-o.refunded_cents:0),detail(o)]));
  const audit=panel('IV credit transaction audit');
@@ -609,7 +635,7 @@ async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
   const stock=retailOperations&&name==='cart'?(await api('/api/member/test-stock')).stock:retailOperations&&name==='commerceReview'?(await api('/api/owner/test-retail')).stock:null;
   const opts=name==='expenses'?await api('/api/owner/expense-options'):name==='memberVisits'?await api(memberTimeSelection?'/api/member/appointment-options':'/api/member/service-requests'):null;if(stamp!==epoch)return;
@@ -617,6 +643,7 @@ async function show(name,message=''){
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
   else if(name==='cart')renderCart(data.cart,orders,stock);
   else if(name==='commerceReview')renderCommerceReview(data.commerce,stock);
+  else if(name==='paidIv')renderPaidIv(data.iv);
   else if(name==='membershipReview')renderMembershipReview(data.review);
   else if(name==='customers')renderCustomers(data);
   else if(name==='memberCheckin')renderMemberCheckin();
@@ -655,7 +682,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
+ token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;paidIvFulfillment=session.paidIvFulfillment===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
  busy=false;startReceptionPolling();
