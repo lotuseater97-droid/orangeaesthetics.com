@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -m pip install --only-binary=:all: 'vosk==0.3.45' 'piper-tts==1.9.0'
+          python -m pip install --only-binary=vosk,piper-tts 'vosk==0.3.45' 'piper-tts==1.9.0' 'srt==3.5.3'
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Python voice packages unavailable' }
           python -m pip freeze
           if ($LASTEXITCODE -ne 0) { throw 'Python dependency report failed' }
