@@ -1,0 +1,305 @@
+{
+  "common": {
+    "en": {
+      "staff": [
+        "staff",
+        "operator",
+        "human",
+        "receptionist",
+        "speak to staff",
+        "talk to staff",
+        "talk to a person",
+        "connect me to a receptionist",
+        "help me"
+      ],
+      "emergency": [
+        "emergency",
+        "chest pain",
+        "cannot breathe",
+        "i cannot breathe",
+        "i can not breathe",
+        "shortness of breath"
+      ],
+      "medical advice": [
+        "medical advice",
+        "side effects",
+        "question about side effects",
+        "i have a question about side effects",
+        "medical question",
+        "reaction"
+      ],
+      "menu": [
+        "main menu",
+        "menu",
+        "back"
+      ],
+      "repeat": [
+        "repeat",
+        "say that again"
+      ],
+      "english": [
+        "english"
+      ],
+      "spanish": [
+        "spanish"
+      ],
+      "goodbye": [
+        "goodbye",
+        "bye"
+      ]
+    },
+    "es": {
+      "personal": [
+        "personal",
+        "recepcionista",
+        "hablar con personal",
+        "hablar con una persona",
+        "comuníqueme con la recepcionista",
+        "ayuda"
+      ],
+      "emergencia": [
+        "emergencia",
+        "dolor de pecho",
+        "no puedo respirar",
+        "me cuesta respirar",
+        "dificultad para respirar"
+      ],
+      "efectos secundarios": [
+        "efectos secundarios",
+        "pregunta médica",
+        "consulta médica",
+        "tengo una pregunta sobre efectos secundarios",
+        "reacción"
+      ],
+      "menu": [
+        "menú",
+        "menú principal",
+        "atrás"
+      ],
+      "repetir": [
+        "repetir",
+        "repita"
+      ],
+      "ingles": [
+        "inglés"
+      ],
+      "espanol": [
+        "español"
+      ],
+      "adios": [
+        "adiós"
+      ]
+    }
+  },
+  "menu": {
+    "en": {
+      "services": [
+        "services",
+        "treatments",
+        "list of services",
+        "what services do you offer"
+      ],
+      "pricing": [
+        "pricing",
+        "prices",
+        "price",
+        "how much",
+        "cost",
+        "treatment prices",
+        "what are your prices"
+      ],
+      "hours": [
+        "hours",
+        "office hours",
+        "business hours",
+        "opening hours",
+        "when do you close",
+        "when are you open",
+        "what time do you open",
+        "tell me your hours",
+        "please tell me your hours"
+      ],
+      "appointment": [
+        "appointment",
+        "request an appointment",
+        "make an appointment",
+        "book an appointment",
+        "schedule a visit",
+        "arrange a visit",
+        "i would like to arrange a visit",
+        "i'd like to arrange a visit"
+      ],
+      "callback": [
+        "callback",
+        "call back",
+        "call me",
+        "call me back",
+        "please call me",
+        "could someone give me a call",
+        "request a callback"
+      ],
+      "memberships": [
+        "membership",
+        "memberships",
+        "membership options",
+        "tell me about membership options",
+        "membership plans"
+      ],
+      "location": [
+        "location",
+        "address",
+        "directions",
+        "where are you located"
+      ],
+      "cancel appointment": [
+        "cancel appointment",
+        "change appointment",
+        "reschedule appointment"
+      ],
+      "price botox": [
+        "price botox",
+        "how much is botox",
+        "price of botox"
+      ],
+      "price dysport": [
+        "price dysport",
+        "price of dysport"
+      ]
+    },
+    "es": {
+      "servicios": [
+        "servicios",
+        "tratamientos",
+        "lista de servicios",
+        "qué servicios ofrecen"
+      ],
+      "precio": [
+        "precio",
+        "precios",
+        "cuánto cuesta",
+        "costo",
+        "precios de tratamientos"
+      ],
+      "horario": [
+        "horario",
+        "horarios",
+        "horario de atención",
+        "a qué hora cierran hoy",
+        "cuándo abren",
+        "a qué hora abren",
+        "quiero saber el horario"
+      ],
+      "solicitud de cita": [
+        "cita",
+        "solicitud de cita",
+        "pedir cita",
+        "hacer una cita",
+        "quisiera hacer una cita",
+        "quiero una cita",
+        "reservar una cita"
+      ],
+      "llamada": [
+        "llamada",
+        "devolución de llamada",
+        "llamar",
+        "llámeme",
+        "podrían llamarme más tarde",
+        "quiero que me llamen"
+      ],
+      "membresias": [
+        "membresía",
+        "membresías",
+        "información de las membresías",
+        "planes de membresía"
+      ],
+      "ubicacion": [
+        "ubicación",
+        "dirección",
+        "dónde están"
+      ],
+      "cancelar cita": [
+        "cancelar cita",
+        "cambiar cita"
+      ],
+      "precio botox": [
+        "precio botox",
+        "precio de botox",
+        "cuánto cuesta botox"
+      ]
+    }
+  },
+  "selection": {
+    "en": {
+      "botox": [
+        "botox"
+      ],
+      "dysport": [
+        "dysport"
+      ],
+      "xeomin": [
+        "xeomin"
+      ],
+      "fillers": [
+        "fillers",
+        "dermal fillers",
+        "filler"
+      ],
+      "micro needling": [
+        "micro needling",
+        "microneedling"
+      ],
+      "prp": [
+        "prp",
+        "platelet rich plasma"
+      ],
+      "laser hair removal": [
+        "laser hair removal",
+        "hair removal"
+      ],
+      "iv therapy": [
+        "iv therapy",
+        "intravenous therapy"
+      ],
+      "nad plus": [
+        "nad plus",
+        "nad"
+      ]
+    },
+    "es": {
+      "botox": [
+        "botox"
+      ],
+      "dysport": [
+        "dysport"
+      ],
+      "xeomin": [
+        "xeomin"
+      ],
+      "rellenos": [
+        "rellenos",
+        "relleno",
+        "rellenos dérmicos"
+      ],
+      "micro agujas": [
+        "micro agujas",
+        "microagujas"
+      ],
+      "prp": [
+        "prp",
+        "plasma rico en plaquetas"
+      ],
+      "depilacion laser": [
+        "depilación láser",
+        "depilación con láser"
+      ],
+      "terapia intravenosa": [
+        "terapia intravenosa",
+        "suero"
+      ],
+      "nad plus": [
+        "nad plus",
+        "nad"
+      ]
+    }
+  }
+}

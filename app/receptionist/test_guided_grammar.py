@@ -1,0 +1,23 @@
+import json
+import unittest
+from speech_grammar import grammar_for
+class Model:
+    def vosk_model_find_word(self,word):
+        return -1 if word in ("xeomin","microneedling") else 1
+class GuidedTests(unittest.TestCase):
+    def test_context_grammars_preserve_unknown_and_exclude_unsupported_brands(self):
+        model=Model()
+        price,missing=grammar_for(model,"en","price")
+        self.assertIn("xeomin",missing)
+        self.assertIn("micro needling",json.loads(price))
+        self.assertNotIn("xeomin",json.loads(price))
+        self.assertNotIn("callback",json.loads(price))
+        self.assertIn("[unk]",json.loads(price))
+        self.assertIn("emergency",json.loads(price))
+    def test_restricted_excludes_yes_and_number(self):
+        phrases=json.loads(grammar_for(Model(),"es","restricted")[0])
+        self.assertNotIn("sí",phrases)
+        self.assertNotIn("botox",phrases)
+        self.assertIn("emergencia",phrases)
+        with self.assertRaises(ValueError):
+            grammar_for(Model(),"es","unknown")

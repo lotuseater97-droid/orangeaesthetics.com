@@ -34,7 +34,13 @@ def handle_request(req, factories):
     if req.get("lang") not in factories or type(req.get("rate")) is not int or not isinstance(req.get("pcm"), str):
         raise ValueError("Invalid ASR request")
     pcm = base64.b64decode(req["pcm"], validate=True)
-    return recognize_wav(pcm_wav(pcm, req["rate"]), factories[req["lang"]], synthetic=True)
+    context = req.get("context", "legacy")
+    if context not in ("legacy", "menu", "price", "service", "restricted"):
+        raise ValueError("Invalid speech context")
+    key = req["lang"] if context == "legacy" else (req["lang"], context)
+    if key not in factories:
+        raise ValueError("Speech context unavailable")
+    return recognize_wav(pcm_wav(pcm, req["rate"]), factories[key], synthetic=True)
 
 def emit(value):
     print(json.dumps(value, ensure_ascii=True, separators=(",", ":")), flush=True)
@@ -56,6 +62,9 @@ def main():
         grammar, missing = grammar_for(model, lang)
         missing_words[lang] = missing
         factories[lang] = lambda rate, m=model, g=grammar: KaldiRecognizer(m, rate, g)
+        for context in ("menu", "price", "service", "restricted"):
+            guided, _ = grammar_for(model, lang, context)
+            factories[(lang, context)] = lambda rate, m=model, g=guided: KaldiRecognizer(m, rate, g)
     emit({"ready": True, "synthetic": True, "missing": missing_words})
     while True:
         line = sys.stdin.buffer.readline(MAX_LINE + 1)

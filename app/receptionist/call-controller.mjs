@@ -2,6 +2,7 @@
 import {randomUUID} from "node:crypto";
 import {AudioSocketDecoder,encodeFrame} from "./audiosocket.mjs";
 import {TurnDetector} from "./turn-detector.mjs";
+import {contextFor,guidedText,guidedPrompt} from "./guided-speech.mjs";
 const terminal=new Set(["handoff","clinical_handoff","emergency","end"]);
 const prompts={
  en:{digits:"Enter the fictional ten digit callback number, then press pound. Press star for the main menu.",confirm:"Press 1 on your keypad to confirm, or 2 to correct the number.",unsupported:"I could not process that audio. Please use the keypad.",failure:"The system could not complete that action. Please contact staff directly.",limit:"This simulated call has reached its limit. Please contact staff."},
@@ -37,6 +38,7 @@ export class DemoCall {
   this.phase=r.phase;this.lang=r.lang;
   if(this.phase!=="number")this.digits="";
   let message=r.message;
+  if(type==="speech"&&!text&&r.action==="reply"&&message)message+=" "+guidedPrompt(this.lang,this.phase);
   if(this.phase==="number")message=prompts[this.lang].digits;
   if(this.phase==="confirm"&&message)message=message+" "+prompts[this.lang].confirm;
   return this.say(message,r.action,r.requestId);
@@ -85,11 +87,11 @@ export class DemoCall {
  }
  async recognizeTurn(pcm,rate){
    if(!pcm.length)return await this.dispatch("speech","",0);
-   let r;try{r=await this.recognize({pcm,rate,lang:this.lang,synthetic:true})}catch{return await this.dispatch("speech","",0)}
+   let r;try{r=await this.recognize({pcm,rate,lang:this.lang,synthetic:true,context:contextFor(this.phase)})}catch{return await this.dispatch("speech","",0)}
    if(r?.synthetic!==true||typeof r.text!=="string"||r.text.length>256||!Number.isFinite(r.confidence)||r.confidence<0||r.confidence>1)return await this.dispatch("speech","",0);
-   // Confirmations and contact digits require actual DTMF, not an ASR guess.
-   if(["number","confirm","price_confirm"].includes(this.phase)&&!(/^(staff|human|operator|personal|emergency|emergencia|chest pain|dolor de pecho|side effects|efectos secundarios)$/i.test(r.text.trim())))return await this.dispatch("speech","",0);
-   return await this.dispatch("speech",r.text,r.confidence)
+   // Exact context-specific command mapping; unknown speech cannot become a guessed service.
+   const text=guidedText(r,this.lang,contextFor(this.phase));
+   return await this.dispatch("speech",text,text?r.confidence:0)
  }
  async finishSpeech(){
   if(this.autoTurns||this.busy||this.closed||!this.started)throw Error("Explicit turn unavailable");

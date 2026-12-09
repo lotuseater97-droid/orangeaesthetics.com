@@ -1,5 +1,6 @@
 """Experimental Vosk grammar: exclude whole phrases with unknown dictionary words."""
 import json
+from pathlib import Path
 
 PHRASES = {
     "en": [
@@ -26,16 +27,29 @@ PHRASES = {
         "terapia intravenosa", "depilación láser"
     ]
 }
-def grammar_for(model, lang):
+def grammar_for(model, lang, context="legacy"):
     if lang not in PHRASES:
         raise ValueError("Unsupported language")
     if not callable(getattr(model, "vosk_model_find_word", None)):
         raise RuntimeError("Model dictionary inspection unavailable")
+    phrases = PHRASES[lang]
+    if context != "legacy":
+        if context not in ("menu", "price", "service", "restricted"):
+            raise ValueError("Unsupported speech context")
+        definitions = json.loads(Path(__file__).with_name("guided-phrases.json").read_text(encoding="utf-8"))
+        groups = [definitions["common"][lang]]
+        if context == "menu":
+            groups.append(definitions["menu"][lang])
+        if context in ("price", "service"):
+            groups.append(definitions["selection"][lang])
+        if context == "service":
+            groups.append({"callback": ["callback", "general callback", "call me back"]} if lang == "en" else {"llamada": ["llamada", "devolución de llamada"]})
+        phrases = list(dict.fromkeys(phrase for group in groups for aliases in group.values() for phrase in aliases))
     accepted = []
     missing = set()
     if model.vosk_model_find_word("[unk]") < 0:
         raise ValueError("Unknown-word fallback unavailable")
-    for phrase in PHRASES[lang]:
+    for phrase in phrases:
         absent = [word for word in phrase.split() if model.vosk_model_find_word(word) < 0]
         if absent:
             missing.update(absent)

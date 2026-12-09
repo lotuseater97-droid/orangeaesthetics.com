@@ -86,6 +86,7 @@ const services = {
   "laser": [
     "laser hair removal",
     "depilacion laser",
+    "depilacion con laser",
     "hair removal"
   ],
   "iv": [
@@ -137,7 +138,7 @@ function step(state,event,catalog={}){
  if(event.type==="timeout"){reset();return reply(l().expired,"end")}
  if(event.type==="speech"&&event.confidence<0.65)return unknown();
  if(!t)return unknown();
- if(phrase(t,["emergency","911","emergencia","chest pain","dolor de pecho","can t breathe","no puedo respirar"])){reset();return reply(l().emergency,"emergency")}
+ if(phrase(t,["emergency","911","emergencia","chest pain","dolor de pecho","can t breathe","cannot breathe","can not breathe","no puedo respirar","me cuesta respirar"])){reset();return reply(l().emergency,"emergency")}
  if(phrase(t,["side effects","reaction","symptoms","efectos secundarios","reaccion","sintomas","medical advice","medical question","is it safe","safe","safety","dose","dosage","risk","risks","contraindication","pregnant","pregnancy","embarazada","embarazo","dosis","riesgos"])){reset();return reply(l().clinical,"clinical_handoff")}
  if(s.phase==="menu"&&event.type==="keypad"&&t==="9"){s={...fresh(s.lang==="en"?"es":"en"),stopped:s.stopped};return reply(l().welcome)}
  if(["spanish","espanol","2 espanol"].includes(t)){s={...fresh("es"),stopped:s.stopped};return reply(l().welcome)}
