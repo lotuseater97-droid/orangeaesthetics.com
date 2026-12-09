@@ -8,7 +8,7 @@ const clock=now=>{if(!Number.isSafeInteger(now)||now<0)throw Error("Invalid synt
 const id=value=>{if(typeof value!=="string"||!ID.test(value))throw Error("Invalid synthetic ID");return value};
 const fingerprint=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export function installSmsFixtureTables(db){
- db.exec("CREATE TABLE IF NOT EXISTS sms_fixture_contacts(contact TEXT PRIMARY KEY, last_sequence INTEGER NOT NULL, window_at INTEGER NOT NULL, window_count INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sms_fixture_outbox(id TEXT PRIMARY KEY, contact TEXT NOT NULL REFERENCES sms_fixture_contacts(contact), body TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, next_at INTEGER NOT NULL, created INTEGER NOT NULL, actor TEXT); CREATE TABLE IF NOT EXISTS sms_fixture_receipts(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result TEXT NOT NULL);");
+ db.exec("CREATE TABLE IF NOT EXISTS sms_fixture_contacts(contact TEXT PRIMARY KEY, last_sequence INTEGER NOT NULL, window_at INTEGER NOT NULL, window_count INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sms_fixture_outbox(id TEXT PRIMARY KEY, contact TEXT NOT NULL REFERENCES sms_fixture_contacts(contact), body TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, next_at INTEGER NOT NULL, created INTEGER NOT NULL, actor TEXT); CREATE TABLE IF NOT EXISTS sms_fixture_receipts(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sms_fixture_inbound(id TEXT PRIMARY KEY, contact TEXT NOT NULL REFERENCES sms_fixture_contacts(contact), sequence INTEGER NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL);");
 }
 export function validateFixture(event,meta){
  if(event.channel!=="sms"||event.type!=="text"||meta?.synthetic!==true||meta.transport!=="fixture"||!Number.isSafeInteger(meta.sequence)||meta.sequence<1||!fictionalPhone(meta.sender)||meta.sender!==fictionalPhone(meta.sender)||event.contactId!=="demo-sms-"+meta.sender.slice(1)||event.sessionId!==event.contactId)throw Error("Invalid synthetic SMS transport metadata");
@@ -23,6 +23,7 @@ export function beforeFixture(db,event,meta,now){
  const count=previous&&window===previous.window_at?previous.window_count:0;
  if(!stop&&count>=20)throw Error("SMS fixture rate limit");
  db.prepare("INSERT INTO sms_fixture_contacts VALUES (?,?,?,?) ON CONFLICT(contact) DO UPDATE SET last_sequence=excluded.last_sequence,window_at=excluded.window_at,window_count=excluded.window_count").run(contact,Math.max(previous?.last_sequence??0,meta.sequence),window,count+(stop?0:1));
+ db.prepare("INSERT INTO sms_fixture_inbound VALUES (?,?,?,?,?)").run(event.eventId,contact,meta.sequence,event.text,now);
  return Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(contact)?.stopped)
 }
 export function cancelPending(db,contact,keepStop=false){
@@ -56,6 +57,14 @@ export class FixtureSmsTransport{
   return this.store.handle({synthetic:true,channel:"sms",type:"text",sessionId:contact,contactId:contact,eventId:providerEventId,text},now,{synthetic:true,transport:"fixture",sender,sequence})
  }
  outbox(){return this.store.db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor FROM sms_fixture_outbox ORDER BY created,id").all()}
+ dashboard(now=Date.now()){
+  clock(now);const db=this.store.db;
+  const contacts=[...this.senders].map(sender=>{const contact=this.contact(sender),r=db.prepare("SELECT last_sequence FROM sms_fixture_contacts WHERE contact=?").get(contact);return {sender,contact,seen:!!r,lastSequence:r?.last_sequence??0,stopped:Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(contact)?.stopped)}});
+  const ids=new Set(contacts.map(c=>c.contact));
+  const outbox=db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor FROM sms_fixture_outbox ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact)).map(r=>({...r,due:pending.includes(r.status)&&r.next_at<=now}));
+  const inbound=db.prepare("SELECT id,contact,sequence,body,created FROM sms_fixture_inbound ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact));
+  return {synthetic:true,now,contacts,outbox,inbound}
+ }
  staffReply({synthetic,sender,actor,messageId,lang="en",now=Date.now()}={}){
   if(synthetic!==true||!/^demo-staff-[A-Za-z0-9_-]{1,40}$/.test(actor??"")||!Object.hasOwn(templates,lang))throw Error("Invalid synthetic staff reply");
   const contact=this.contact(sender),db=this.store.db;id(messageId);clock(now);db.exec("BEGIN IMMEDIATE");

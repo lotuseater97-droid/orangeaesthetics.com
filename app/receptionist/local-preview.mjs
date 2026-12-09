@@ -4,12 +4,14 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { DemoStore } from "./store.mjs";
+import { FixtureSmsTransport } from "./sms-fixture.mjs";
 const sampleCatalog={botox:{approved:true,en:"DEMO: sample price 12 per unit. Not a real quote.",es:"DEMO: precio de ejemplo 12 por unidad. No es una cotización real."}};
 const page=readFileSync(new URL("./preview.html",import.meta.url),"utf8");
 const script=readFileSync(new URL("./preview.js",import.meta.url),"utf8");
 export async function startPreview({port=0,voiceRuntime=null}={}){
  if(!Number.isInteger(port)||port<0||port>65535||voiceRuntime!==null&&(!["status","run","stop"].every(k=>typeof voiceRuntime[k]==="function")))throw Error("Invalid local runtime configuration");
  const store=new DemoStore(":memory:",sampleCatalog);
+ const sms=new FixtureSmsTransport({synthetic:true,store,senders:["+12025550101","+12025550102"]});
  const token=randomBytes(32).toString("hex");
  let authority;
  const server=http.createServer(async(req,res)=>{
@@ -22,20 +24,25 @@ export async function startPreview({port=0,voiceRuntime=null}={}){
   if(req.method==="GET"&&req.url==="/preview.js")return send(200,script,"text/javascript; charset=utf-8");
   if(req.headers["x-demo-token"]!==token)return j(403,{error:"Invalid demo token"});
   if(req.method==="GET"&&req.url==="/api/inbox")return j(200,{requests:store.inbox()});
+  if(req.method==="GET"&&req.url==="/api/sms")return j(200,sms.dashboard());
   if(req.method==="GET"&&req.url==="/api/voice-status")return j(200,voiceRuntime?.status()??{enabled:false,synthetic:true});
-  if(req.method!=="POST"||!["/api/event","/api/staff","/api/notification","/api/voice-test"].includes(req.url))return j(404,{error:"Not found"});
+  if(req.method!=="POST"||!["/api/event","/api/staff","/api/notification","/api/voice-test","/api/sms/inbound","/api/sms/staff","/api/sms/delivery"].includes(req.url))return j(404,{error:"Not found"});
   if(req.headers.origin!=="http://"+authority||req.headers["content-type"]!=="application/json")return j(403,{error:"Invalid local request"});
   try{
    let size=0;const parts=[];for await(const chunk of req){size+=chunk.length;if(size>4096){return j(413,{error:"Payload too large"})}parts.push(chunk)}
    const body=JSON.parse(Buffer.concat(parts).toString("utf8"));
    if(!body||typeof body!=="object"||Array.isArray(body))throw Error("Bad request");
    let result;
-   if(req.url==="/api/event")result=store.handle(body);
+   const only=keys=>{if(body.synthetic!==true||Object.keys(body).some(k=>!keys.includes(k)))throw Error("Invalid synthetic SMS input")};
+   if(req.url==="/api/sms/inbound"){only(["synthetic","providerEventId","sender","sequence","text"]);result=sms.receive(body)}
+   else if(req.url==="/api/sms/staff"){only(["synthetic","sender","messageId","lang"]);result=sms.staffReply({...body,actor:"demo-staff-manager"})}
+   else if(req.url==="/api/sms/delivery"){only(["synthetic","messageId","receiptId","success"]);result=sms.delivery(body)}
+   else if(req.url==="/api/event"){if(body.channel!=="call")throw Error("Use the synthetic SMS transport");result=store.handle(body)}
    else if(req.url==="/api/staff")result=store.transition({requestId:body.requestId,actor:"demo-staff-manager",next:body.next,assignee:"demo-staff-manager"});
    else if(req.url==="/api/notification")result=store.notification({requestId:body.requestId,success:body.success});
    else {if(!voiceRuntime||body.synthetic!==true||!["en","es"].includes(body.lang)||Object.keys(body).some(k=>!["synthetic","lang"].includes(k)))throw Error("Invalid synthetic voice test");result=await voiceRuntime.run({synthetic:true,lang:body.lang,store})}
    return j(200,result);
-  }catch{return j(400,{error:"Invalid or unavailable demo action. No request confirmed."})}
+  }catch{return j(400,{error:req.url.startsWith("/api/sms/")?"Synthetic SMS action rejected. Check contact consent, message status, sequence and retry due time.":"Invalid or unavailable demo action. No request confirmed."})}
  });
  server.requestTimeout=5000;server.headersTimeout=5000;
  try{await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(port,"127.0.0.1",resolve)})}catch(e){store.close();throw e}
