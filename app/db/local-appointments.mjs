@@ -59,7 +59,9 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   const service=serviceFor(code);if(!service)invalid();
   const window=bookingDate(date);if(!window)return [];
   const rows=(await q("SELECT id,provider_id,room_id,starts_at,ends_at,status FROM public.oa_resource_reservations WHERE organization_id=$1 AND status IN ('under_review','confirmed') AND starts_at<$3 AND ends_at>$2",[org,window.window_start,window.window_end])).rows;
-  return availableResourceSlots({...window,resources,duration_minutes:service.duration_minutes,step_minutes:30,appointments:rows.map(r=>({...r,start_at:instant(r.starts_at),end_at:instant(r.ends_at)})),closures:[],now:new Date(now()).toISOString(),min_notice_minutes:60,max_days_ahead:31,max_results:100});
+  const inactive=(await q('SELECT user_id FROM public.oa_team_members WHERE organization_id=$1 AND active=false',[org])).rows.map(r=>r.user_id);
+  const eligible=resources.filter(r=>!inactive.includes(r.provider_id));
+  return availableResourceSlots({...window,resources:eligible,duration_minutes:service.duration_minutes,step_minutes:30,appointments:rows.map(r=>({...r,start_at:instant(r.starts_at),end_at:instant(r.ends_at)})),closures:[],now:new Date(now()).toISOString(),min_notice_minutes:60,max_days_ahead:31,max_results:100});
  }
  async function available(actor,{date,service_code}){
   if(enableMemberTimeSelectionForTests!==true)fail('FORBIDDEN','Online time selection disabled');
@@ -235,7 +237,7 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
     const row=(await q('SELECT a.id,a.service_code,a.requested_at,a.status,f.member_id FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id WHERE f.organization_id=$1 AND a.id=$2 FOR UPDATE OF a',[org,appointment_id])).rows[0];
     if(!row||(asMember&&row.member_id!==actor_id))fail('NOT_FOUND','Appointment unavailable');
     if(row.status!==from_status)conflict();
-    const existing=(await q('SELECT id,status,starts_at,ends_at FROM public.oa_resource_reservations WHERE organization_id=$1 AND appointment_id=$2 FOR UPDATE',[org,row.id])).rows[0];
+    const existing=(await q('SELECT id,status,starts_at,ends_at,provider_id FROM public.oa_resource_reservations WHERE organization_id=$1 AND appointment_id=$2 FOR UPDATE',[org,row.id])).rows[0];
     if(to_status==='under_review'){
      if(existing)conflict();
      const starts_at=instant(row.requested_at),pair=resources.find(p=>p.code===resource);
@@ -246,6 +248,7 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
      await q('UPDATE public.oa_appointments SET assigned_to=$3 WHERE organization_id=$1 AND id=$2',[org,row.id,pair.provider_id]);
     }else if(from_status!=='requested'){
      if(!existing||existing.status!==from_status)conflict();
+     if(to_status==='confirmed'&&(await q('SELECT 1 FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2 AND active=false',[org,existing.provider_id])).rows.length)conflict();
      if(to_status==='confirmed'&&!requestWindow({requested_at:instant(existing.starts_at),now:new Date(now()).toISOString(),min_notice_minutes:0,max_days_ahead:31}).allowed)conflict();
      await transitionReservation({query:q,organization_id:org,reservation_id:existing.id,from_status,to_status});
     }else if(existing)conflict();

@@ -179,6 +179,7 @@ function taskControls(r){
  const p=el('div'),next=r.status==='open'?[['in_progress','Start task'],['done','Complete task']]:r.status==='in_progress'?[['open','Reopen task'],['done','Complete task']]:[];
  if(['owner','manager'].includes(role)&&['open','in_progress'].includes(r.status))next.push(['cancelled','Cancel task']);
  for(const [to,label] of next)p.append(action(label,()=>registerWrite('/api/staff/test-task-change',{id:r.id,expected_status:r.status,to},'Test task updated.')));
+ if(['owner','manager'].includes(role)&&['open','in_progress'].includes(r.status)){const d=el('details');d.append(el('summary','Review task handoff'));const assignee=timeSelect('New task assignee',[['','Unassigned'],['manager','Manager'],['clinician','Clinician'],['ma','Medical assistant']]);d.append(assignee);const f=financialReviewFields(d);d.append(action('Save reviewed task handoff',()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Review the task handoff evidence.');return;}registerWrite('/api/staff/test-task-reassign',{id:r.id,expected_assigned_to:r.assigned_to,assignee:assignee.value||null,review_note:f.note.value,reviewed:true},'Test task handoff saved.');}));p.append(d);}
  return p;
 }
 function invoiceForm(options){
@@ -329,6 +330,7 @@ function renderTeam(options){
  for(const r of options.records){
   const d=el('div','','metric');d.dataset.teamStaff=r.user_id;
   d.append(el('h3',r.role==='owner'?'Owner':staffLabel(r.user_id)),el('p','Fixture identity '+r.user_id.slice(-8)+' · '+human(r.availability)+' · start '+(r.start_on??'Not recorded')),el('p',r.open_tasks+' open tasks · '+r.active_appointments+' active appointments'));
+  d.append(el('p',r.active?'Fixture access active':'Fixture access revoked — historical obligations retained'));
   if(role==='owner'&&r.role!=='owner'){
    d.append(el('p','Clock '+human(r.clock_status)+' · '+r.pending_corrections+' correction requests · '+r.pending_timesheets+' pending timesheets'));
    const edit=el('details');edit.append(el('summary','Review operational roster'));
@@ -338,12 +340,14 @@ function renderTeam(options){
    edit.append(action('Save reviewed roster record',()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Review invented roster evidence.');return;}
     registerWrite('/api/owner/test-team-review',{staff_id:r.user_id,availability:availability.value,start_on:start.value||null,expected_revision:r.revision_id,review_note:f.note.value,reviewed:true},'Test roster record saved.');
    }));d.append(edit);
+   if(r.active){const revoke=el('details');revoke.append(el('summary','Revoke fixture access'),el('p','This prevents subsequent authenticated requests using the existing fixture identity. It does not cancel appointments, tasks, wages or existing obligations. Re-enrollment is not supported in this fixture.','fine'));const acknowledge=el('input'),label=el('label','I acknowledge that all existing time, payroll and operational obligations remain. ');acknowledge.type='checkbox';label.append(acknowledge);revoke.append(label);const review=financialReviewFields(revoke);revoke.append(action('Revoke reviewed fixture access',()=>{if(!review.check.checked||!review.note.value.trim()||!acknowledge.checked){setStatus('Review access and acknowledge outstanding obligations.');return;}registerWrite('/api/owner/test-team-revoke',{staff_id:r.user_id,expected_active:true,review_note:review.note.value,reviewed:true,obligations_acknowledged:true},'Fixture access revoked; obligations retained.');}));d.append(revoke);}
   }p.append(d);
  }
  if(role==='owner'){
   const history=panel('Retained employee administration history');
   table(history,['Staff','When','Availability','Start date','Review'],options.history.map(h=>[staffLabel(h.result.staff_id),textDate(h.recorded_at),human(h.result.availability),h.result.start_on??'—',h.evidence.review_note]));
   if(!options.history_complete)history.append(el('p','Showing latest 100 reviews; prior evidence retained.','fine'));
+  table(history,['Staff access action','When','Review'],(options.access_history??[]).map(h=>[staffLabel(h.result.staff_id)+' — revoked',textDate(h.recorded_at),h.evidence.review_note]));
  }
 }
 function renderVendors(options){

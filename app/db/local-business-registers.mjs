@@ -97,6 +97,7 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
   if(typeof p.title!=='string'||!/^Demo: [A-Za-z0-9][A-Za-z0-9 ._/-]{0,119}$/.test(p.title)||![null,...staff.filter(r=>r!=='owner')].includes(p.assignee)||p.due_on!==null&&typeof p.due_on!=='string')fail('VALIDATION','Invented task title (Demo: ...) and fixture assignee required');
   const due=dueDate(p.due_on);
   return action(actor,'task_create',p,['owner','manager'],async(q,at)=>{
+   if(p.assignee!==null){await seedTeam(q);const t=(await q('SELECT active FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2 FOR SHARE',[org,ids[p.assignee]])).rows[0];if(t?.active!==true)fail('CONFLICT','Assignee no longer has fixture access');}
    const row=(await q("INSERT INTO public.oa_tasks(organization_id,title,status,assigned_to,due_at,created_at) VALUES($1,$2,'open',$3,$4,$5) RETURNING id,status",[org,p.title,p.assignee===null?null:ids[p.assignee],due,at])).rows[0];return row;
   });
  }
@@ -109,6 +110,19 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    if(!row||actor.role==='clinician'&&row.assigned_to!==actor.user_id)fail('NOT_FOUND','Assigned task unavailable');
    if(row.status!==p.expected_status)fail('CONFLICT','Task changed; refresh');
    await q('UPDATE public.oa_tasks SET status=$3 WHERE organization_id=$1 AND id=$2',[org,p.id,p.to]);return {id:p.id,status:p.to};
+  });
+ }
+ async function taskReassign(actor,p){
+  guard(actor,['owner','manager']);
+  if(!uuid.test(p.id??'')||p.expected_assigned_to!==null&&!uuid.test(p.expected_assigned_to??'')||![null,...staff.filter(r=>r!=='owner')].includes(p.assignee)||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed active task handoff required');
+  return action(actor,'task_reassign',p,['owner','manager'],async q=>{
+   await seedTeam(q);
+   const target=p.assignee===null?null:ids[p.assignee];
+   if(target){const t=(await q('SELECT active FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2 FOR SHARE',[org,target])).rows[0];if(t?.active!==true)fail('CONFLICT','Assignee no longer has fixture access');}
+   const old=(await q('SELECT id,status,assigned_to FROM public.oa_tasks WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.id])).rows[0];
+   if(!old||!['open','in_progress'].includes(old.status)||old.assigned_to!==p.expected_assigned_to||old.assigned_to===target)fail('CONFLICT','Task assignment changed or is not open');
+   await q('UPDATE public.oa_tasks SET assigned_to=$3 WHERE organization_id=$1 AND id=$2',[org,p.id,target]);
+   return {id:old.id,status:old.status,prior_assigned_to:old.assigned_to,assigned_to:target,mode:'synthetic_test'};
   });
  }
  async function invoiceOptions(actor){
@@ -384,7 +398,8 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    }
   }
   const history=actor.role==='owner'?(await db.query("SELECT request_id,actor_id,recorded_at,evidence,result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='team_profile_review' ORDER BY recorded_at DESC,request_id LIMIT 101",[org])).rows:[];
-  return {records,history:history.slice(0,100),history_complete:history.length<=100,permissions_editable:false,mode:'synthetic_test'};
+  const access_history=actor.role==='owner'?(await db.query("SELECT request_id,recorded_at,evidence,result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='team_access_revoke' ORDER BY recorded_at DESC,request_id LIMIT 10",[org])).rows:[];
+  return {records,history:history.slice(0,100),access_history,history_complete:history.length<=100,permissions_editable:false,access_revocation_supported:actor.role==='owner',mode:'synthetic_test'};
  }
  async function teamUpdate(actor,p){
   guard(actor,['owner']);
@@ -399,6 +414,24 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    if(prior&&prior.availability===p.availability&&prior.start_on===p.start_on)fail('CONFLICT','Roster values unchanged');
    await q('INSERT INTO oa_private.fixture_team_operations(team_id,organization_id,availability,start_on,revision_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(team_id) DO UPDATE SET availability=excluded.availability,start_on=excluded.start_on,revision_id=excluded.revision_id',[t.id,org,p.availability,p.start_on,p.request_id]);
    return {id:t.id,staff_id:t.user_id,role:t.role,availability:p.availability,start_on:p.start_on,revision_id:p.request_id,prior:prior??null,mode:'synthetic_test'};
+  });
+ }
+ // Fixed synthetic identities remain in the existing roster. Revocation denies future authenticated requests.
+ async function staffAccess(session,role){
+  if(session?.organization_id!==org||!staff.includes(role)||session.user_id!==ids[role])return false;
+  const row=(await db.query('SELECT active,role FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2',[org,session.user_id])).rows[0];
+  return !row||row.active===true&&row.role===role;
+ }
+ async function teamRevoke(actor,p){
+  guard(actor,['owner']);
+  if(!staff.filter(r=>r!=='owner').some(r=>ids[r]===p.staff_id)||p.expected_active!==true||!note(p.review_note)||p.reviewed!==true||p.obligations_acknowledged!==true)fail('VALIDATION','Explicit reviewed access revocation and obligation acknowledgment required');
+  return action(actor,'team_access_revoke',p,['owner'],async(q,at)=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))',['oa-demo-schedule:'+org]);
+   await seedTeam(q);
+   const t=(await q('SELECT id,user_id,role,active FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2 FOR UPDATE',[org,p.staff_id])).rows[0];
+   if(!t||t.active!==p.expected_active)fail('CONFLICT','Access state changed; refresh');
+   await q('UPDATE public.oa_team_members SET active=false WHERE organization_id=$1 AND id=$2',[org,t.id]);
+   return {id:t.id,staff_id:t.user_id,role:t.role,active:false,revoked_at:at,mode:'synthetic_test'};
   });
  }
  async function vendorOptions(actor){
@@ -429,8 +462,9 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
     UNION ALL SELECT s.id::text,s.submitted_at,s.staff_id,'weekly_timesheet',s.id::text,'submitted','timesheet' FROM oa_private.fixture_staff_weekly_sheets s WHERE s.staff_id=ANY($2::uuid[])
     UNION ALL SELECT s.decision_id::text,s.reviewed_at,s.reviewer_id,'weekly_timesheet',s.id::text,'review_decision','timesheet' FROM oa_private.fixture_staff_weekly_sheets s WHERE s.staff_id=ANY($2::uuid[]) AND s.decision_id IS NOT NULL
     UNION ALL SELECT p.id::text,p.recorded_at,p.actor_id,'payroll_expense_match',p.expense_id::text,'reviewed_match','payroll_match' FROM oa_private.fixture_payroll_expense_matches p WHERE p.organization_id=$1
+    UNION ALL SELECT c.id::text,c.recorded_at,c.actor_id,'financial_close_preparation',c.id::text,'preparation_reviewed','financial_review' FROM oa_private.fixture_financial_close_preparations c WHERE c.organization_id=$1
    ) SELECT event_id,occurred_at,actor_id,category,record_id,operation,source FROM events ORDER BY occurred_at DESC,event_id,source LIMIT $3`,[org,staff.filter(r=>r!=='owner').map(r=>ids[r]),limit+1])).rows;
-  return {...bounded(rows,limit),coverage:'Business audit, reviewed business actions, retained staff clock actions, timesheet submissions/decisions and payroll expense matches. Not a complete security or provider audit.'};
+  return {...bounded(rows,limit),coverage:'Business audit, reviewed business actions, retained staff clock actions, timesheet submissions/decisions, payroll expense matches and financial close preparations. Not a complete security or provider audit.'};
  }
- return Object.freeze({teamOptions,teamUpdate,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
+ return Object.freeze({teamOptions,teamUpdate,staffAccess,teamRevoke,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,taskReassign,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
 }
