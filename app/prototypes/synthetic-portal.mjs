@@ -209,7 +209,7 @@ function renderCostEvidence(data){
   d.append(action('Record reviewed cost evidence',()=>{
    const allocations=controls.map(x=>({target_id:x.target.value,amount_cents:reviewCents(x.amount,false)}));
    if(!r.check.checked||!r.note.value.trim()||allocations.some(l=>!l.target_id||l.amount_cents===null)||new Set(allocations.map(l=>l.target_id)).size!==allocations.length||allocations.reduce((n,l)=>n+l.amount_cents,0)>e.amount_cents||!allocations.length&&!e.review_id){setStatus('Review unique allocations within the recorded expense.');return;}
-   registerWrite('/api/owner/test-cost-evidence',{expense_id:e.id,expected_review_id:e.review_id,allocations,review_note:r.note.value,reviewed:true},'Test cost evidence recorded.');
+   registerWrite('/api/owner/test-cost-evidence/review',{expense_id:e.id,expected_review_id:e.review_id,allocations,review_note:r.note.value,reviewed:true},'Test cost evidence recorded.');
   }));root.append(d);
  }
  if(!data.expenses.length)root.append(el('p','No approved IV inventory or fee expenses.'));
