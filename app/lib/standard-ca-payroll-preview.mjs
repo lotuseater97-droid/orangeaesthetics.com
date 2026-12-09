@@ -1,0 +1,81 @@
+// Standard nonexempt hourly simulation only. Not an employer classification, legal determination,
+// payroll disbursement or approval of a workweek. Sources: DIR DLSE overtime, meal and rest FAQs.
+// Fixed Monday-Sunday Pacific calendar fixture; cross-midnight and DST weeks require separate review.
+import {clockEvent,clockSummary} from './staff-clock.mjs';
+import {businessLocalTime,parseBusinessLocalTime} from './business-local-time.mjs';
+import {payRateOn} from './staff-pay-rates.mjs';
+const minute=60000,day=86400000;
+export const standardClockActions=Object.freeze(['in','break-start','break-end','out','rest-start','rest-end']);
+const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+const dateOf=t=>businessLocalTime(t).slice(0,10);
+const iso=t=>new Date(t).toISOString();
+export function validateStaffClock(events,staff_id){
+ if(!Array.isArray(events)||events.length>20000)throw Error('Invalid fixture clock history');
+ let core=[],rest=false,last=-Infinity,shift=null,meal=null,restAt=null;
+ const sessions=[];
+ for(const e of events){
+  const t=Date.parse(e.instant);
+  if(e.staff_id!==staff_id||!standardClockActions.includes(e.action)||!Number.isFinite(t)||t<=last)throw Error('Invalid clock sequence');
+  last=t;const state=core.at(-1)?.action??'out';
+  if(e.action==='rest-start'){
+   if(rest||!['in','break-end'].includes(state))throw Error('Paid rest must begin during paid work');
+   rest=true;restAt=t;continue;
+  }
+  if(e.action==='rest-end'){
+   if(!rest||!shift)throw Error('No paid rest underway');
+   rest=false;shift.rests.push({start:restAt,end:t});restAt=null;continue;
+  }
+  if(rest)throw Error('Close the paid rest before another clock action');
+  core=clockEvent(core,staff_id,e.action,e.instant);
+  if(e.action==='in')shift={start:t,meals:[],rests:[]};
+  if(e.action==='break-start')meal=t;
+  if(e.action==='break-end'){shift.meals.push({start:meal,end:t});meal=null;}
+  if(e.action==='out'){sessions.push({...shift,end:t});shift=null;}
+ }
+ return {status:rest?'paid_rest':clockSummary(core,staff_id).status,completed:clockSummary(core,staff_id).completed,sessions,open_since:shift?iso(shift.start):null};
+}
+export function previewStandardWeek({staff_id,events,rates,week_start}){
+ if(!validDate(week_start)||new Date(week_start+'T00:00:00Z').getUTCDay()!==1)throw Error('A Monday workweek start is required');
+ const base=Date.parse(week_start+'T00:00:00Z'),dates=Array.from({length:7},(_,n)=>iso(base+n*day).slice(0,10)),next=iso(base+7*day).slice(0,10);
+ const start=Date.parse(parseBusinessLocalTime(week_start+'T00:00')),end=Date.parse(parseBusinessLocalTime(next+'T00:00'));
+ const clock=validateStaffClock(events,staff_id),flags=[];
+ if(end-start!==7*day)flags.push('DST_WORKWEEK_REVIEW');
+ if(clock.open_since&&Date.parse(clock.open_since)<end)flags.push('OPEN_CLOCK_SESSION');
+ const groups=dates.map(date=>({date,sessions:[]}));
+ for(const s of clock.sessions){
+  if(s.end<=start||s.start>=end)continue;
+  if(dateOf(s.start)!==dateOf(s.end)||s.start<start||s.end>end){flags.push('CROSS_MIDNIGHT_REVIEW');continue;}
+  groups[dates.indexOf(dateOf(s.start))].sessions.push(s);
+ }
+ let weeklyRegular=0;
+ const daily=groups.map((g,index)=>{
+  let worked=0;const meals=[],rests=[];
+  for(const s of g.sessions){
+   for(const m of s.meals){
+    const prior=s.meals.filter(x=>x.start<m.start).reduce((n,x)=>n+x.end-x.start,0);
+    meals.push({start:iso(m.start),minutes:(m.end-m.start)/minute,worked_before_minutes:(worked+m.start-s.start-prior)/minute});
+   }
+   for(const r of s.rests)rests.push({start:iso(r.start),minutes:(r.end-r.start)/minute});
+   worked+=s.end-s.start-s.meals.reduce((n,m)=>n+m.end-m.start,0);
+  }
+  const seventh=index===6&&groups.slice(0,6).every(x=>x.sessions.some(s=>s.end-s.start-s.meals.reduce((n,m)=>n+m.end-m.start,0)>0));
+  let regular=seventh?0:Math.min(worked,480*minute),double=Math.max(0,worked-(seventh?480:720)*minute),overtime=worked-regular-double;
+  const weeklyExtra=Math.max(0,weeklyRegular+regular-2400*minute);regular-=weeklyExtra;overtime+=weeklyExtra;weeklyRegular+=regular;
+  const issues=[];
+  const qualifying=meals.filter(m=>m.minutes>=30);
+  if(worked>300*minute&&!qualifying.some(m=>m.worked_before_minutes<=300))issues.push('FIRST_MEAL_REVIEW');
+  if(worked>600*minute&&(qualifying.length<2||qualifying[1].worked_before_minutes>600))issues.push('SECOND_MEAL_REVIEW');
+  if(meals.some(m=>m.minutes<30))issues.push('SHORT_MEAL_REVIEW');
+  const requiredRest=worked<210*minute?0:Math.ceil(Math.max(0,worked/minute-120)/240);
+  if(rests.filter(r=>r.minutes>=10).length<requiredRest)issues.push('REST_PERIOD_REVIEW');
+  return {date:g.date,worked_ms:worked,regular_ms:regular,overtime_ms:overtime,doubletime_ms:double,meal_records:meals,paid_rest_records:rests,required_rest_count:requiredRest,issues};
+ });
+ const sum=k=>daily.reduce((n,d)=>n+d[k],0),worked=sum('worked_ms'),regular=sum('regular_ms'),overtime=sum('overtime_ms'),doubletime=sum('doubletime_ms');
+ const effective=daily.filter(d=>d.worked_ms>0).map(d=>payRateOn(rates,staff_id,d.date)?.hourly_cents??null);
+ let rate=null;if(worked>0){if(effective.some(v=>v===null))flags.push('MISSING_RATE');else if(new Set(effective).size!==1)flags.push('MULTIPLE_RATE_REVIEW');else rate=effective[0];}
+ if(daily.some(d=>d.issues.length))flags.push('MEAL_REST_REVIEW');
+ const structural=flags.some(f=>f!=='MEAL_REST_REVIEW');
+ const wages=structural?null:worked===0?0:Math.round((regular+1.5*overtime+2*doubletime)*rate/3600000);
+ if(wages!==null&&!Number.isSafeInteger(wages))throw Error('Wage estimate exceeds safe range');
+ return {staff_id,week_start,week_end:dates[6],workday_policy:'synthetic Pacific calendar day; Monday-Sunday',worked_minutes:worked/minute,regular_minutes:regular/minute,overtime_minutes:overtime/minute,doubletime_minutes:doubletime/minute,hourly_cents:rate,base_and_overtime_cents:wages,daily,flags:[...new Set(flags)],meal_rest_premiums:'owner_review_required',payroll_disbursement:false};
+}

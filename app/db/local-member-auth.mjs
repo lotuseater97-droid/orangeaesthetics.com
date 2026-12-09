@@ -11,6 +11,7 @@ import {createLocalCheckoutReview} from './local-checkout-review.mjs';
 import {createLocalCheckoutRefunds} from './local-checkout-refunds.mjs';
 import {createLocalRetailOperations} from './local-retail-operations.mjs';
 import {createLocalPaidIvFulfillment} from './local-paid-iv-fulfillment.mjs';
+import {createLocalStaffTimekeeping} from './local-staff-timekeeping.mjs';
 import {createLocalGuestRetail} from './local-guest-retail.mjs';
 import {createLocalMemberCheckin} from './local-member-checkin.mjs';
 import {createLocalAppointments} from './local-appointments.mjs';
@@ -27,12 +28,14 @@ const bad=()=>new BusinessError('VALIDATION','Use a demo username and a new test
 const failLogin=()=>new BusinessError('UNAUTHENTICATED','Invalid demo credentials');
 const valid=(name,password)=>typeof name==='string'&&usernamePattern.test(name)&&typeof password==='string'&&password.length>=12&&Buffer.byteLength(password,'utf8')<=128&&!/[\x00-\x1f\x7f]/.test(password);
 import {brandLocalMemberAuth} from './local-member-auth-brand.mjs';
-export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSelectionForTests=false,membershipTestSecret=null,enableCheckoutSimulationForTests=false,enableRetailOperationsForTests=false}={}){
+export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSelectionForTests=false,membershipTestSecret=null,enableCheckoutSimulationForTests=false,enableRetailOperationsForTests=false,enableStaffTimekeepingForTests=false}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
  const query=db.query,dashboard=createLocalMemberDashboard({db,now}),cart=createLocalMemberCart({db}),guestRetail=createLocalGuestRetail({db,now}),checkin=createLocalMemberCheckin({db,now}),appointments=createLocalAppointments({db,now,enableMemberTimeSelectionForTests}),serviceRequests=createLocalServiceRequests({db,now}),membershipReview=createLocalMembershipReview({db,now});
  const membershipPayment=membershipTestSecret===null?null:createLocalMembershipPayment({db,secret:membershipTestSecret,now});
  if(typeof enableRetailOperationsForTests!=='boolean'||enableRetailOperationsForTests&&!enableCheckoutSimulationForTests)throw TypeError('Stock operations require explicit checkout simulation');
  const retailOperations=enableRetailOperationsForTests?createLocalRetailOperations({db,now}):null;
+ if(typeof enableStaffTimekeepingForTests!=='boolean')throw TypeError('Explicit staff timekeeping flag required');
+ const staffTimekeeping=enableStaffTimekeepingForTests?createLocalStaffTimekeeping({db,now}):null;
  const paidIvFulfillment=enableRetailOperationsForTests?createLocalPaidIvFulfillment({db,now}):null;
  const purchaseCheckout=membershipTestSecret===null?null:createLocalPurchaseCheckout({db,secret:membershipTestSecret,now,retailOperations});
  if(typeof enableCheckoutSimulationForTests!=='boolean'||enableCheckoutSimulationForTests&&membershipTestSecret===null)throw TypeError('Explicit checkout simulation requires a fixture secret');
@@ -84,6 +87,6 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  async function logout(token){
   if(typeof token==='string'&&tokenPattern.test(token))await query("DELETE FROM oa_private.fixture_member_sessions WHERE token_hash=$1",[digest(token)]);
  }
- const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,membershipPayment,purchaseCheckout,checkoutReview,checkoutRefunds,retailOperations,paidIvFulfillment,memberTimeSelection:enableMemberTimeSelectionForTests===true});
+ const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,membershipPayment,purchaseCheckout,checkoutReview,checkoutRefunds,retailOperations,paidIvFulfillment,staffTimekeeping,memberTimeSelection:enableMemberTimeSelectionForTests===true});
  return brandLocalMemberAuth(api);
 }
