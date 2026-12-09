@@ -419,7 +419,32 @@ try{
    assert.equal(await page.getByRole('heading',{name:'Supplier invoice matching (test)',exact:true}).count(),1);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'owner-persistent-registers-'+width+'.png'),fullPage:true});
-   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true,payrollDownload:true,persistentExpenses:true,persistentFinancialReports:true,persistentRegisters:true});
+   if(width===375){
+    await page.locator('#workspace-nav').getByRole('button',{name:'Expenses',exact:true}).click();await wait('Synthetic records loaded.');
+    await page.locator('#expense-category').selectOption('gross_payroll');await page.locator('#expense-amount').fill('420.00');await page.locator('#expense-date').fill('2026-12-28');
+    await page.getByRole('button',{name:'Save draft',exact:true}).click();await wait('Synthetic action saved.');
+    const expenseRow=()=>page.locator('#content tbody tr').filter({hasText:'$420.00'}).filter({hasText:'gross payroll'});
+    await expenseRow().getByRole('button',{name:'Submit for review',exact:true}).click();await wait('Synthetic action saved.');
+    await expenseRow().getByRole('button',{name:'Approve draft',exact:true}).click();await wait('Synthetic action saved.');
+    await page.locator('#workspace-nav').getByRole('button',{name:'Staff time & payroll (test)',exact:true}).click();await wait('Synthetic records loaded.');
+    const prepare=async()=>{await page.getByLabel('Export workweek Monday',{exact:true}).fill(staffWeek);await page.getByRole('button',{name:'Prepare payroll CSV',exact:true}).click();await wait('Synthetic payroll preparation ready. No disbursement.');};
+    const panel=()=>page.getByRole('heading',{name:'Reviewed gross payroll matching (test)',exact:true}).locator('..');
+    const match=async note=>{await prepare();await panel().getByLabel('Gross payroll expense',{exact:true}).selectOption({index:1});await panel().getByLabel('Invented accounting review note',{exact:true}).fill(note);await panel().getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();await panel().getByRole('button',{name:'Match reviewed gross payroll',exact:true}).click();await wait('Gross payroll expense matched.');};
+    await match('Invented matched gross payroll');
+    const before=(await req('/api/owner/test-time/payroll-matches',ownerToken)).matches;assert.equal(before.matched_gross_cents,42000);assert.equal(before.stale_match_count,0);
+    const approval=(await req('/api/staff/test-time/sheets',ownerToken)).sheets.records.find(r=>r.staff_id===i.manager&&r.week_start===staffWeek&&r.status==='approved');
+    const card=page.locator('[data-week-sheet="'+approval.id+'"]'),correction=card.locator('details');
+    await correction.locator('summary').click();await correction.getByLabel('Invented accounting review note',{exact:true}).fill('Invented retained premium correction');await correction.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();
+    await correction.getByRole('button',{name:'Reopen approved test review',exact:true}).click();await wait('Prior approval retained; new review pending.');
+    const stale=(await req('/api/owner/test-time/payroll-matches',ownerToken)).matches;assert.equal(stale.stale_match_count,1);assert.equal(stale.matched_gross_cents,0);
+    const pendingSheet=(await req('/api/staff/test-time/sheets',ownerToken)).sheets.records.find(r=>r.staff_id===i.manager&&r.week_start===staffWeek&&r.status==='pending');
+    const pendingCard=page.locator('[data-week-sheet="'+pendingSheet.id+'"]');
+    await pendingCard.getByLabel('Reviewed rest premium days',{exact:true}).fill('1');await pendingCard.getByLabel('Timesheet review note',{exact:true}).fill('Invented reapproved premium review');await pendingCard.getByRole('checkbox',{name:'I reviewed actual hours, rates and meal/rest premium obligations for this invented workweek.'}).check();await pendingCard.getByRole('button',{name:'Approve test timesheet',exact:true}).click();await wait('Test timesheet decision recorded.');
+    await match('Invented rematched corrected approval');
+    const after=(await req('/api/owner/test-time/payroll-matches',ownerToken)).matches;assert.equal(after.matched_gross_cents,42000);assert.equal(after.records[0].revision,2);assert.equal(after.stale_match_count,0);
+    await page.screenshot({path:join(output,'owner-reviewed-payroll-match-'+width+'.png'),fullPage:true});
+   }
+   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true,payrollDownload:true,persistentExpenses:true,persistentFinancialReports:true,persistentRegisters:true,...(width===375?{payrollExpenseMatch:true,retainedPremiumCorrection:true}:{})});
   }finally{await context.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
