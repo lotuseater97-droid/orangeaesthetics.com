@@ -94,3 +94,27 @@ export function previewStandardWeek({staff_id,events,rates,week_start,splitOvern
  if(wages!==null&&!Number.isSafeInteger(wages))throw Error('Wage estimate exceeds safe range');
  return {staff_id,week_start,week_end:dates[6],workday_policy:'synthetic Pacific calendar day; Monday-Sunday',worked_minutes:worked/minute,regular_minutes:regular/minute,overtime_minutes:overtime/minute,doubletime_minutes:doubletime/minute,hourly_cents:rate,base_and_overtime_cents:wages,daily,flags:[...new Set(flags)],...(splitOvernight&&overnight.length?{overnight_sessions:overnight}:{}),meal_rest_premiums:'owner_review_required',payroll_disbursement:false};
 }
+
+ // Supported exception only: established hourly rates effective by workday, no other remuneration.
+ // CA DIR DLSE overtime FAQ, weighted average example:
+ // https://www.dir.ca.gov/dlse/FAQ_Overtime.htm
+ // Exact rational math avoids rounding the regular rate before computing the premium.
+ const rounded=(n,d)=>{const value=Number((2n*n+d)/(2n*d));if(!Number.isSafeInteger(value)||value<0)throw Error('Wage estimate exceeds safe range');return value;};
+ export function weightedHourlyCandidate(w,rates){
+  if(!w.flags.includes('MULTIPLE_RATE_REVIEW')||w.flags.some(f=>!['MULTIPLE_RATE_REVIEW','MEAL_REST_REVIEW'].includes(f)))return null;
+  const daily=w.daily.filter(d=>d.worked_ms>0).map(d=>{
+   const r=payRateOn(rates,w.staff_id,d.date);
+   if(!r||!Number.isSafeInteger(r.hourly_cents)||r.hourly_cents<1||r.hourly_cents>100000||!Number.isSafeInteger(d.worked_ms))throw Error('Invalid reviewed hourly evidence');
+   return {date:d.date,rate_id:r.id??null,effective_date:r.effective_date,hourly_cents:r.hourly_cents,worked_ms:d.worked_ms};
+  });
+  const numerator=daily.reduce((n,d)=>n+BigInt(d.worked_ms)*BigInt(d.hourly_cents),0n),denominator=daily.reduce((n,d)=>n+BigInt(d.worked_ms),0n);
+  if(denominator<=0n||new Set(daily.map(d=>d.hourly_cents)).size<2)throw Error('Distinct effective hourly rates required');
+  const halfPremiumMs=w.daily.reduce((n,d)=>n+BigInt(d.overtime_ms)+2n*BigInt(d.doubletime_ms),0n),hour=3600000n;
+  const straight=rounded(numerator,hour),overtimePremium=rounded(numerator*halfPremiumMs,2n*denominator*hour);
+  const base=rounded(numerator*(2n*denominator+halfPremiumMs),2n*denominator*hour);
+  return {basis:'weighted_hourly_only',daily,regular_rate_numerator:String(numerator),regular_rate_denominator:String(denominator),display_hourly_cents:rounded(numerator,denominator),straight_time_cents:straight,overtime_premium_cents:overtimePremium,base_and_overtime_cents:base};
+ }
+ export function reviewedBreakPremium(w,days){
+  if(!Number.isSafeInteger(days)||days<0||days>14)throw Error('Invalid premium days');
+  return w.rate_calculation?rounded(BigInt(w.rate_calculation.regular_rate_numerator)*BigInt(days),BigInt(w.rate_calculation.regular_rate_denominator)):days*w.hourly_cents;
+ }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {previewStandardWeek,validateStaffClock} from '../lib/standard-ca-payroll-preview.mjs';
+import {previewStandardWeek,validateStaffClock,weightedHourlyCandidate,reviewedBreakPremium} from '../lib/standard-ca-payroll-preview.mjs';
 const id='fixture-staff',week_start='2026-12-07',rates=[{staff_id:id,effective_date:week_start,hourly_cents:2000}];
 const punch=(day,action,hour,minute=0)=>({staff_id:id,action,instant:new Date(Date.UTC(2026,11,7+day,hour+8,minute)).toISOString()});
 const shift=(d,hours)=>[punch(d,'in',6),punch(d,'out',6+hours)];
@@ -31,4 +31,16 @@ test('ordinary overnight candidate preserves elapsed hours and separately flags 
  assert.ok(calc(events).flags.includes('CROSS_MIDNIGHT_REVIEW'));
  const splitBreak=[punch(0,'in',22),punch(0,'break-start',23,45),punch(1,'break-end',0,15),punch(1,'out',6)];
  assert.ok(previewStandardWeek({staff_id:id,week_start,rates,events:splitBreak,splitOvernight:true}).flags.includes('CROSS_MIDNIGHT_REVIEW'));
+});
+
+test('weighted hourly preview pays straight time at each rate and premium at exact weighted rate',()=>{
+ const events=[shift(0,10),shift(1,10)].flat();
+ const changing=[{id:'PR-1',staff_id:id,effective_date:week_start,hourly_cents:2000},{id:'PR-2',staff_id:id,effective_date:'2026-12-08',hourly_cents:3000}];
+ const w=previewStandardWeek({staff_id:id,week_start,rates:changing,events});
+ assert.equal(w.base_and_overtime_cents,null);assert.ok(w.flags.includes('MULTIPLE_RATE_REVIEW'));
+ const c=weightedHourlyCandidate(w,changing);
+ assert.equal(c.straight_time_cents,50000);assert.equal(c.overtime_premium_cents,5000);assert.equal(c.base_and_overtime_cents,55000);assert.equal(reviewedBreakPremium({...w,rate_calculation:c},2),5000);
+ const uneven=previewStandardWeek({staff_id:id,week_start,rates:changing,events:[shift(0,10),shift(1,8)].flat()});
+ const exact=weightedHourlyCandidate(uneven,changing);assert.equal(exact.display_hourly_cents,2444);assert.equal(exact.base_and_overtime_cents,46444);assert.equal(reviewedBreakPremium({...uneven,rate_calculation:exact},2),4889);
+ assert.equal(weightedHourlyCandidate({...uneven,flags:[...uneven.flags,'DST_WORKWEEK_REVIEW']},changing),null);
 });

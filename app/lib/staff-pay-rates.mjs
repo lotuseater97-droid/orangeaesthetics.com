@@ -6,5 +6,12 @@ export function addPayRate(records,staff_id,effective_date,hourly_cents,reason){
 }
 export function payRateOn(records,staff_id,date){
  if(!validDate(date))throw new Error("Invalid lookup date");
- return records.filter(r=>r.staff_id===staff_id&&r.effective_date<=date).sort((a,b)=>b.effective_date.localeCompare(a.effective_date))[0]??null;
+ return records.slice().reverse().filter(r=>r.staff_id===staff_id&&r.effective_date<=date).sort((a,b)=>b.effective_date.localeCompare(a.effective_date))[0]??null;
+}
+
+export function correctPayRate(records,staff_id,effective_date,expected_rate_id,hourly_cents,reason){
+ if(!staff_id||!validDate(effective_date)||!Number.isSafeInteger(hourly_cents)||hourly_cents<1||typeof reason!=='string'||!reason.trim()||reason.length>240)throw Error('Invalid rate correction');
+ const prior=records.filter(r=>r.staff_id===staff_id&&r.effective_date===effective_date).at(-1);
+ if(!prior||prior.id!==expected_rate_id||prior.hourly_cents===hourly_cents)throw Error('Current rate changed or correction is unchanged');
+ return [...records,{id:'PR-'+(records.length+1),staff_id,effective_date,hourly_cents,reason:reason.trim(),supersedes_id:prior.id}];
 }

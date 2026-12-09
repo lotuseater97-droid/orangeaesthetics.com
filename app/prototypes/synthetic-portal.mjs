@@ -718,7 +718,7 @@ function timeSelect(label,options){const select=el('select');select.setAttribute
 function staffLabel(id){return ({'00000000-0000-4000-8000-000000000004':'Manager','00000000-0000-4000-8000-000000000005':'Clinician','00000000-0000-4000-8000-000000000006':'Medical assistant'})[id]??'Fixture staff';}
 function renderStaffTime(data,sheets,matches){
  const root=panel('Disposable staff clock and payroll preparation');
- root.append(el('p','Invented staff only. Unpaid meals require explicit off-duty confirmation; paid rest remains paid. Standard nonexempt hourly preview assumes a Monday–Sunday Pacific calendar workweek. Ordinary overnight splits require retained owner review. DST, split breaks, multi-day shifts and alternative workday policies remain blocked. No payroll disbursement.','fine'));
+ root.append(el('p','Invented staff only. Unpaid meals require explicit off-duty confirmation; paid rest remains paid. Standard nonexempt hourly preview assumes a Monday–Sunday Pacific calendar workweek. Ordinary overnight splits require retained owner review. Different effective hourly rates require explicit hourly-only weighted-rate review. DST, split breaks, multi-day shifts and alternative workday policies remain blocked. No payroll disbursement.','fine'));
  const own=role!=='owner',records=own?[data.clock]:data.records;
  for(const s of records){
   const card=el('div','','metric');card.append(el('h3',staffLabel(s.staff_id)),el('p','Clock status: '+human(s.status)));
@@ -731,6 +731,20 @@ function renderStaffTime(data,sheets,matches){
   }else{
    const date=timeInput('date','Effective pay rate date'),rate=timeInput('number','Hourly rate USD'),note=timeInput('text','Invented pay rate reason');rate.min='0.01';rate.step='0.01';
    card.append(el('h4','Synthetic hourly rate'),date,rate,note,action('Record test hourly rate',()=>timeWrite('/api/owner/test-time/rate',{staff_id:s.staff_id,request_id:crypto.randomUUID(),effective_date:date.value,hourly_cents:Math.round(Number(rate.value)*100),reason:note.value},'Test pay rate recorded.')));
+  }
+  if(s.rates.length){
+   const rateHistory=el('details');rateHistory.append(el('summary','Retained hourly rate history'));
+   const latest=new Map(s.rates.map(r=>[r.effective_date,r.id]));
+   table(rateHistory,['Effective date','Hourly rate','Record','Status','Reason'],s.rates.map(r=>[r.effective_date,money(r.hourly_cents),r.id,latest.get(r.effective_date)===r.id?'Current':'Superseded',r.reason]));
+   if(!own){
+    const select=timeSelect('Current rate to correct',s.rates.filter(r=>latest.get(r.effective_date)===r.id).map(r=>[r.id,r.effective_date+' · '+money(r.hourly_cents)])),amount=timeInput('number','Corrected hourly rate USD');amount.min='0.01';amount.step='0.01';
+    rateHistory.append(select,amount);const f=financialReviewFields(rateHistory);
+    rateHistory.append(action('Record reviewed rate correction',()=>{
+     const current=s.rates.find(r=>r.id===select.value),hourly_cents=reviewCents(amount,false);
+     if(!current||hourly_cents===null||!f.check.checked||!f.note.value.trim()){setStatus('Review the current rate and correction evidence.');return;}
+     timeWrite('/api/owner/test-time/rate-correction',{staff_id:s.staff_id,request_id:crypto.randomUUID(),effective_date:current.effective_date,expected_rate_id:current.id,hourly_cents,review_note:f.note.value,reviewed:true},'Test rate correction recorded.');
+    }));
+   }card.append(rateHistory);
   }
   table(card,['Clock action','Recorded instant'],s.events.slice(-30).map(e=>[human(e.action),textDate(e.instant)]));
   for(const c of s.corrections.slice(-20)){
@@ -747,6 +761,20 @@ function renderStaffTime(data,sheets,matches){
    const r=(await api('/api/staff/test-time/week?'+new URLSearchParams({staff_id:s.staff_id,week_start:week.value}))).week;if(stamp!==epoch)return;
    preview.replaceChildren(el('p','Regular '+r.regular_minutes+' min · overtime '+r.overtime_minutes+' min · double time '+r.doubletime_minutes+' min'),el('p','Gross hourly wage preview: '+money(r.base_and_overtime_cents)),el('p',r.flags.length?r.flags.map(human).join(' · '):'No preview flags'));
    table(preview,['Day','Worked hours','Overtime hours','Double time hours','Break review'],r.daily.map(d=>[d.date,(d.worked_ms/3600000).toFixed(2),(d.overtime_ms/3600000).toFixed(2),(d.doubletime_ms/3600000).toFixed(2),d.issues.map(human).join(', ')]));
+   if(r.weighted_rate_candidate||r.rate_calculation){
+    const c=r.weighted_rate_candidate,calc=c?.calculation??r.rate_calculation;
+    preview.append(el('h4',c?'Proposed weighted hourly rate — not yet approved':'Reviewed weighted hourly rate'),el('p','Straight time '+money(calc.straight_time_cents)+'; overtime premium '+money(calc.overtime_premium_cents)+'; gross before break premiums '+money(calc.base_and_overtime_cents)+'; weighted regular rate (display rounded) '+money(calc.display_hourly_cents)+'.'));
+    table(preview,['Pacific date','Rate evidence','Hourly rate','Hours worked'],calc.daily.map(d=>[d.date,d.rate_id,money(d.hourly_cents),(d.worked_ms/3600000).toFixed(2)]));
+    if(r.weighted_rate_review)preview.append(el('p',r.weighted_rate_review.review_note));
+    if(c&&!own){
+     const hourly=el('input'),label=el('label','I confirmed this invented workweek has established hourly rates only, with no other includable remuneration. ');hourly.type='checkbox';label.append(hourly);preview.append(label);
+     const f=financialReviewFields(preview),selectedWeek=r.week_start;
+     preview.append(action('Record reviewed weighted hourly rate',()=>{
+      if(week.value!==selectedWeek||!hourly.checked||!f.check.checked||!f.note.value.trim()){setStatus('Review hourly-only compensation and current workweek evidence.');return;}
+      timeWrite('/api/owner/test-time/weighted-rate-review',{staff_id:s.staff_id,week_start:selectedWeek,request_id:crypto.randomUUID(),expected_review_id:c.expected_review_id,evidence_digest:c.evidence_digest,review_note:f.note.value,reviewed:true,hourly_only_confirmed:true},'Test weighted hourly rate reviewed.');
+     }));
+    }
+   }
    if(r.overnight_review)preview.append(el('p','Reviewed overnight allocation · '+textDate(r.overnight_review.reviewed_at)+' · '+r.overnight_review.review_note));
    if(r.overnight_candidate){
     const c=r.overnight_candidate;

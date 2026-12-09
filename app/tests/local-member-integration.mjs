@@ -1616,3 +1616,46 @@ test('reviewed ordinary overnight allocation keeps original punches and invalida
  const records=await auth.staffTimekeeping.sheets(owner);assert.ok(records.records.filter(r=>r.staff_id===i.ma&&r.status==='approved').every(r=>r.stale));
  assert.equal((await auth.staffTimekeeping.own(staff)).clock.overnight_reviews.length,2);
 });
+
+test('reviewed weighted hourly workweek and retained rate correction invalidate and revalidate payroll',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ let now=Date.parse('2026-12-07T16:00:00Z');
+ const ownerToken=randomBytes(32).toString('base64url'),staffToken=randomBytes(32).toString('base64url'),managerToken=randomBytes(32).toString('base64url');
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},staff={...owner,role:'ma',user_id:i.ma};
+ const config={db,now:()=>now,enableStaffTimekeepingForTests:true};let auth=createLocalMemberAuth(config);
+ const sessions=[[ownerToken,i.owner],[staffToken,i.ma],[managerToken,i.manager]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:now+30*86400000}));
+ const start=async()=>{if(runtime)await runtime.close();runtime=await startLocalBackend({now:()=>now,memberAuth:auth,sessions});};await start();
+ const call=async(path,token,body)=>{const res=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,json:await res.json()};};
+ const week_start='2026-12-07',p='/api/staff/test-time',o='/api/owner/test-time';
+ const rate=async(effective_date,hourly_cents)=>auth.staffTimekeeping.rate(owner,{staff_id:i.ma,request_id:randomUUID(),effective_date,hourly_cents,reason:'Invented hourly rate'});
+ await rate(week_start,2000);const second=await rate('2026-12-08',3000);
+ for(const [action,instant] of [['in','2026-12-07T16:00:00Z'],['out','2026-12-08T02:00:00Z'],['in','2026-12-08T16:00:00Z'],['out','2026-12-09T00:00:00Z']]){
+  now=Date.parse(instant);await auth.staffTimekeeping.clock(staff,{action,request_id:randomUUID(),off_duty_reviewed:false});
+ }
+ now=Date.parse('2026-12-14T16:00:00Z');
+ const week=async()=>(await call(p+'/week?'+new URLSearchParams({staff_id:i.ma,week_start}),staffToken)).json.week;
+ const approval=async(expected)=>{
+  const w=await week(),c=w.weighted_rate_candidate;assert.ok(c);assert.equal(w.base_and_overtime_cents,null);
+  assert.equal((await call(p+'/submit',staffToken,{week_start,request_id:randomUUID()})).status,409);
+  const review={staff_id:i.ma,week_start,request_id:randomUUID(),expected_review_id:c.expected_review_id,evidence_digest:c.evidence_digest,review_note:'Invented review of all hourly compensation',reviewed:true,hourly_only_confirmed:true};
+  assert.equal((await call(o+'/weighted-rate-review',managerToken,review)).status,403);
+  assert.equal((await call(o+'/weighted-rate-review',ownerToken,{...review,hourly_only_confirmed:false})).status,400);
+  const saved=await call(o+'/weighted-rate-review',ownerToken,review);assert.equal(saved.status,200,JSON.stringify(saved.json));assert.deepEqual((await call(o+'/weighted-rate-review',ownerToken,review)).json,saved.json);
+  const sheet=await call(p+'/submit',staffToken,{week_start,request_id:randomUUID()});assert.equal(sheet.status,200,JSON.stringify(sheet.json));
+  const approved=await call(o+'/decide',ownerToken,{id:sheet.json.result.id,request_id:randomUUID(),decision:'approved',note:'Invented reviewed wage and premium days',meal_premium_days:1,rest_premium_days:1,reviewed:true});assert.equal(approved.status,200,JSON.stringify(approved.json));assert.equal(approved.json.result.payroll.gross_preparation_cents,expected);
+  const exported=await call(o+'/export?week_start='+week_start,ownerToken);assert.equal(exported.status,200);assert.equal(exported.json.export.gross_preparation_cents,expected);assert.match(exported.json.export.csv,/weighted_hourly_display_rounded/);
+ };
+ await approval(51333);
+ const correction={staff_id:i.ma,request_id:randomUUID(),effective_date:'2026-12-08',expected_rate_id:second.rate.id,hourly_cents:3200,review_note:'Invented corrected hourly amount',reviewed:true};
+ assert.equal((await call(o+'/rate-correction',managerToken,correction)).status,403);
+ const corrected=await call(o+'/rate-correction',ownerToken,correction);assert.equal(corrected.status,200,JSON.stringify(corrected.json));assert.deepEqual((await call(o+'/rate-correction',ownerToken,correction)).json,corrected.json);
+ assert.equal((await call(o+'/rate-correction',ownerToken,{...correction,request_id:randomUUID()})).status,409);
+ assert.equal((await call(o+'/export?week_start='+week_start,ownerToken)).status,409);
+ assert.equal((await week()).weighted_rate_candidate.prior_review_stale,true);
+ await approval(53200);
+ auth=createLocalMemberAuth(config);await start();
+ assert.equal((await call(o+'/export?week_start='+week_start,ownerToken)).json.export.gross_preparation_cents,53200);
+ const own=await auth.staffTimekeeping.own(staff);assert.equal(own.clock.rates.length,3);assert.equal(own.clock.rates[1].hourly_cents,3000);assert.equal(own.clock.weighted_rate_reviews.length,2);
+ const sheets=await auth.staffTimekeeping.sheets(owner);assert.equal(sheets.records.filter(r=>r.status==='superseded').length,1);
+});

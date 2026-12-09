@@ -75,3 +75,8 @@ REVOKE ALL ON oa_private.fixture_staff_sheet_reopens,oa_private.fixture_payroll_
 ALTER TABLE oa_private.fixture_staff_clock_states ADD COLUMN IF NOT EXISTS overnight_reviews jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(overnight_reviews)='array');
 ALTER TABLE oa_private.fixture_staff_clock_actions DROP CONSTRAINT IF EXISTS fixture_staff_clock_actions_kind_check;
 ALTER TABLE oa_private.fixture_staff_clock_actions ADD CONSTRAINT fixture_staff_clock_actions_kind_check CHECK(kind IN ('clock','correction_request','correction_decision','rate','overnight_review'));
+
+-- Retained weighted hourly-only workweek evidence, separate from original rate records.
+ALTER TABLE oa_private.fixture_staff_clock_states ADD COLUMN IF NOT EXISTS weighted_rate_reviews jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(weighted_rate_reviews)='array');
+ALTER TABLE oa_private.fixture_staff_clock_actions DROP CONSTRAINT IF EXISTS fixture_staff_clock_actions_kind_check;
+ALTER TABLE oa_private.fixture_staff_clock_actions ADD CONSTRAINT fixture_staff_clock_actions_kind_check CHECK(kind IN ('clock','correction_request','correction_decision','rate','overnight_review','rate_correction','weighted_rate_review'));
