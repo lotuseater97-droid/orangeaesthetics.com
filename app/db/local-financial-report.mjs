@@ -1,6 +1,8 @@
 // Owner-only disposable reporting over the existing settlement, fulfillment, review and expense ledgers.
 // No real merchant, employee or clinical data. Historical reporting is current-evidence reconciliation,
 // not a locked accounting close. Recognition movements are calculated at two actual evidence cutoffs.
+import {createHash} from 'node:crypto';
+import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
 import {localCostCoverage} from './local-cost-coverage.mjs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
@@ -88,10 +90,10 @@ const sql=`WITH cutoffs AS (
  'overdue_cents',COALESCE(sum(balance_cents) FILTER(WHERE status IN ('issued','partially_paid') AND due_at<$4),0)) FROM public.oa_invoices WHERE organization_id=$3) AS receivables`;
 export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeeping=null,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Explicit disposable report database required');
- async function report(actor,options={}){
-  owner(actor);
+ async function report(actor,options={},snapshotQuery=null){
+  owner(actor);const query=snapshotQuery??db.query;
   let range;try{range=financialReportPeriod(options,now());}catch(e){fail('VALIDATION',e.message);}
-  const row=(await db.query(sql,[range.start,range.end,ids.org,new Date(now()).toISOString()])).rows[0];
+  const row=(await query(sql,[range.start,range.end,ids.org,new Date(now()).toISOString()])).rows[0];
   const unpack=b=>Object.fromEntries(['gross','refunds','earned','unresolved','deferred','membership_earned','retail_cost','iv_cost'].map(k=>[k,positive(b[k])]));
   const opening=unpack(row.opening),closing=unpack(row.closing);
   for(const b of [opening,closing])if(b.gross-b.refunds!==b.earned+b.deferred+b.unresolved)fail('INTERNAL','Period recognition balance mismatch');
@@ -99,9 +101,9 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   const paid=classify(row.paid_categories),incurred=classify(row.incurred_categories);
   const other=positive(row.other.other_receipts_cents),expenses=total(paid);
   const cash=summarizeMoney({charges:[{amount_cents:positive(movement.gross)},{amount_cents:other}],refunds:[{amount_cents:positive(movement.refunds)}],expenses:[{amount_cents:expenses}]});
-  const labor=staffTimekeeping?await staffTimekeeping.periodLabor(actor,range):null;
-  const supplier_coverage=await localSupplierCoverage(db.query),cost_coverage=await localCostCoverage(db.query);
-  const payrollMatch=staffTimekeeping?await staffTimekeeping.payrollMatches(actor):null;
+  const labor=staffTimekeeping?await staffTimekeeping.periodLabor(actor,range,snapshotQuery):null;
+  const supplier_coverage=await localSupplierCoverage(query),cost_coverage=await localCostCoverage(query);
+  const payrollMatch=staffTimekeeping?await staffTimekeeping.payrollMatches(actor,snapshotQuery):null;
   const payroll_coverage=payrollMatch?{matched_gross_cents:payrollMatch.matched_gross_cents,unmatched_gross_expense_cents:payrollMatch.unmatched_gross_expense_cents,stale_match_count:payrollMatch.stale_match_count,basis:payrollMatch.basis}:null;
   const result=cents(movement.earned-movement.retail_cost-movement.iv_cost-incurred.operating-incurred.employer_cost-incurred.fee-(labor?.known_approved_gross_cents??0));
   return {...range,opening,closing,movement,cash,paid_expense_categories:row.paid_categories.map(r=>({...r,amount_cents:positive(r.amount_cents),treatment:expenseTreatment(r.category)})),paid_expense_breakdown:paid,incurred_expense_breakdown:incurred,
@@ -135,5 +137,81 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
    receivables_cents:monthly.current_receivables.receivables_cents,
    accounting_basis:commerce?'Current cumulative disposable business records; month report uses dated evidence. Counts and current receivables are not historical. No actual profit.':'Persistent month-to-date recorded evidence; no simulated checkout enabled. No actual profit.'};
  }
- return Object.freeze({report,overview});
+ // A retained close preparation is evidence only, never a posting, lock, or finalized profit.
+ const closeTx=createPostgresTransactionRunner({pool:db.pool,repeatableRead:true});
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
+ const digest=v=>createHash('sha256').update(JSON.stringify(stable(v))).digest('hex');
+ const scoped=['public.oa_invoices','public.oa_payments','public.oa_expenses','public.oa_inventory_items','public.oa_inventory_movements','oa_private.fixture_commerce_invoice_links','oa_private.fixture_retail_reservations','oa_private.fixture_retail_receipts','oa_private.fixture_retail_returns','oa_private.fixture_paid_iv_fulfillment','oa_private.fixture_expense_payment_evidence','oa_private.fixture_supplier_receipt_matches','oa_private.fixture_cost_expense_reviews','oa_private.fixture_payroll_expense_matches'];
+ const fixture=['fixture_membership_checkouts','fixture_member_test_purchases','fixture_membership_refunds','fixture_membership_incremental_refunds','fixture_test_purchase_refunds','fixture_retail_cost_allocations','fixture_retail_return_allocations','fixture_purchase_refund_reviews','fixture_purchase_refund_lines','fixture_membership_earned_reviews','fixture_iv_cost_reviews','fixture_cost_expense_lines','fixture_staff_clock_states','fixture_staff_weekly_sheets'];
+ // All table names are fixed internal constants. Only hashes leave the database, not source row contents.
+ const sourceSql='SELECT jsonb_build_array('+[...scoped.map(t=>" (SELECT encode(digest(COALESCE(string_agg(to_jsonb(x)::text, E'\\n' ORDER BY to_jsonb(x)::text),''),'sha256'),'hex') FROM "+t+" x WHERE x.organization_id=$1)"),...fixture.map(t=>" (SELECT encode(digest(COALESCE(string_agg(to_jsonb(x)::text, E'\\n' ORDER BY to_jsonb(x)::text),''),'sha256'),'hex') FROM oa_private."+t+" x)")].join(',')+') AS fingerprints';
+ async function closeSnapshot(actor,start,end,q){
+  let range;try{range=financialReportPeriod({period:'custom',start,end},now());}catch(e){fail('VALIDATION',e.message);}
+  if(range.partial_period||(Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/86400000>365)fail('VALIDATION','Completed historical range of at most 366 days required');
+  const r=await report(actor,{period:'custom',start,end},q),labor=staffTimekeeping?await staffTimekeeping.closeLaborReadiness(actor,range,q):null;
+  const extra=(await q(`SELECT jsonb_build_object(
+   'unreviewed_expenses',(SELECT count(*) FROM public.oa_expenses WHERE organization_id=$1 AND status IN ('draft','submitted') AND incurred_on BETWEEN $2 AND $3),
+   'missing_membership_reviews',(SELECT count(*) FROM oa_private.fixture_membership_checkouts c WHERE c.state IN ('paid','refunded') AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_membership_earned_reviews v WHERE v.checkout_id=c.id AND v.revision=(SELECT max(x.revision) FROM oa_private.fixture_membership_earned_reviews x WHERE x.checkout_id=c.id) AND v.expected_refunded_cents=COALESCE((SELECT r.amount_cents FROM oa_private.fixture_membership_refunds r WHERE r.checkout_id=c.id),(SELECT sum(r.amount_cents) FROM oa_private.fixture_membership_incremental_refunds r WHERE r.checkout_id=c.id),0))),
+   'unlinked_returns',(SELECT count(*) FROM oa_private.fixture_retail_returns t WHERE t.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_purchase_refund_lines l JOIN oa_private.fixture_current_purchase_refund_reviews v ON v.id=l.review_id WHERE l.return_id=t.request_id)),
+   'unknown_delivered_units',COALESCE((SELECT sum(a.quantity-COALESCE((SELECT sum(z.quantity) FROM oa_private.fixture_retail_return_allocations z JOIN oa_private.fixture_retail_returns t ON t.request_id=z.request_id WHERE z.allocation_id=a.id AND t.disposition='resellable'),0)) FROM oa_private.fixture_retail_cost_allocations a JOIN oa_private.fixture_retail_reservations r ON r.purchase_id=a.purchase_id AND r.item_id=a.item_id WHERE r.organization_id=$1 AND r.movement_id IS NOT NULL AND a.unit_cost_cents IS NULL),0),
+   'unallocated_delivered_units',COALESCE((SELECT sum(r.quantity-COALESCE((SELECT sum(a.quantity) FROM oa_private.fixture_retail_cost_allocations a WHERE a.purchase_id=r.purchase_id AND a.item_id=r.item_id),0)) FROM oa_private.fixture_retail_reservations r WHERE r.organization_id=$1 AND r.movement_id IS NOT NULL),0),
+   'manual_invoice_discrepancies',(SELECT count(*) FROM public.oa_invoices i WHERE i.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.invoice_id=i.id AND l.organization_id=i.organization_id) AND (EXISTS(SELECT 1 FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.status='refunded') OR i.status<>'void' AND i.total_cents-i.balance_cents<>COALESCE((SELECT sum(p.amount_cents) FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.status='succeeded'),0)))
+   ) AS metrics`,[ids.org,start,end])).rows[0].metrics;
+  const issues=[];
+  const add=(code,label,value,unit,scope='current')=>{if(!Number.isSafeInteger(value)||value<0)fail('INTERNAL','Invalid close evidence metric');if(value)issues.push({code,label,value,unit,scope});};
+  add('unreviewed_expenses','Draft or submitted expenses',extra.unreviewed_expenses,'count','period');
+  add('undated_payments','Paid expenses missing payment dates',r.undated_paid_expense_cents,'cents');
+  add('manual_refunds','Other refunded payments lacking dated evidence',r.other_refunded_payment_cents,'cents');
+  add('manual_income','Other recorded receipts requiring recognition review',r.other_recorded_receipts_cents,'cents','period');
+  add('unlinked_settlements','Paid orders missing ledger links',r.unlinked_paid_orders,'count');
+  add('unresolved_refunds','Unresolved refund attribution at closing boundary',r.closing.unresolved,'cents','period');
+  add('membership_reviews','Memberships missing current recognition review',extra.missing_membership_reviews,'count');
+  add('physical_returns','Physical returns without current refund linkage',extra.unlinked_returns,'count');
+  add('retail_cost_unknown','Delivered units without known cost',extra.unknown_delivered_units,'count');
+  add('retail_cost_unallocated','Delivered units lacking allocation',extra.unallocated_delivered_units,'count');
+  add('iv_cost_missing','Completed IV visits without reviewed cost',r.cost_coverage.unreviewed_completed_iv_count,'count');
+  add('iv_cost_unlinked','Reviewed IV cost missing inventory evidence',r.cost_coverage.iv_unlinked_cost_cents,'cents');
+  add('iv_cost_stale','Stale cost evidence allocations',r.cost_coverage.stale_allocation_count,'count');
+  add('merchant_fee_unlinked','Recorded fees lacking settlement evidence',r.cost_coverage.fee_unallocated_cents,'cents');
+  add('supplier_receipts','Known supplier receipts missing expense link',r.supplier_coverage.unmatched_known_receipt_cents,'cents');
+  add('supplier_units','Supplier units missing receipt cost',r.supplier_coverage.unknown_receipt_units,'count');
+  add('supplier_expenses','Inventory expenses missing receipt link',r.supplier_coverage.unmatched_inventory_expense_cents,'cents');
+  add('supplier_difference','Supplier expense/receipt difference',Math.abs(r.supplier_coverage.matched_receipt_cents-r.supplier_coverage.matched_supplier_expense_cents),'cents');
+  add('payroll_unapproved','Intersecting employee workweeks without current approval',labor?.unresolved_count??0,'count','intersecting_workweeks');
+  add('payroll_unmatched','Gross payroll expenses missing current approved-week match',r.payroll_coverage?.unmatched_gross_expense_cents??0,'cents');
+  add('payroll_stale','Stale gross payroll matches',r.payroll_coverage?.stale_match_count??0,'count');
+  add('manual_invoice_discrepancies','Manual invoice/payment discrepancies',extra.manual_invoice_discrepancies,'count');
+  add('capital_review','Equipment costs require classification',r.incurred_expense_breakdown.capital_review,'cents','period');
+  add('unclassified','Unclassified incurred expenses',r.incurred_expense_breakdown.unclassified,'cents','period');
+  const {today,...historical}=r;const {as_of,...current_receivables}=historical.current_receivables;
+  // Omit clock-only metadata; use a conservative current-source digest, including later evidence.
+  const snapshot={report:{...historical,current_receivables},labor_readiness:labor,issues,external_gates:['Actual bank and merchant statements, fee verification and deposits','Employer payroll, taxes, capital classification and accounting-policy approval',...(!staffTimekeeping?['Staff timekeeping not enabled']:[])],source_fingerprint:digest((await q(sourceSql,[ids.org])).rows[0].fingerprints),finalized:false,profitability_available:false};
+  return {snapshot,evidence_digest:digest(snapshot)};
+ }
+ async function closePreparation(actor,{start,end}={}){
+  owner(actor);
+  return closeTx(async({query:q})=>{
+   const current=await closeSnapshot(actor,start,end,q);
+   const history=(await q('SELECT id,revision,supersedes_id,evidence_digest,review_note,recorded_at,snapshot FROM oa_private.fixture_financial_close_preparations WHERE organization_id=$1 AND start_on=$2 AND end_on=$3 ORDER BY revision DESC LIMIT 21',[ids.org,start,end])).rows;
+   const latest=history[0]??null;
+   return {...current,latest:latest?{...latest,stale:latest.evidence_digest!==current.evidence_digest}:null,history:history.slice(0,20).map(({snapshot,...h})=>h),history_complete:history.length<=20,finalized:false,mode:'synthetic_test'};
+  });
+ }
+ async function recordClosePreparation(actor,p){
+  owner(actor);
+  if(!uuid.test(p.request_id??'')||p.expected_revision_id!==null&&!uuid.test(p.expected_revision_id??'')||!/^[a-f0-9]{64}$/.test(p.evidence_digest??'')||typeof p.review_note!=='string'||!p.review_note.trim()||p.review_note.length>240||p.reviewed!==true)fail('VALIDATION','Explicit reviewed close preparation required');
+  try{return await closeTx(async({query:q})=>{
+   const old=(await q('SELECT id,start_on::text AS start_on,end_on::text AS end_on,revision,supersedes_id,evidence_digest,review_note FROM oa_private.fixture_financial_close_preparations WHERE organization_id=$1 AND id=$2',[ids.org,p.request_id])).rows[0];
+   if(old){if(old.start_on!==p.start||old.end_on!==p.end||old.supersedes_id!==p.expected_revision_id||old.evidence_digest!==p.evidence_digest||old.review_note!==p.review_note)fail('CONFLICT','Close preparation identity mismatch');return {id:old.id,revision:old.revision,finalized:false};}
+   const current=await closeSnapshot(actor,p.start,p.end,q);
+   const latest=(await q('SELECT id,revision,evidence_digest FROM oa_private.fixture_financial_close_preparations WHERE organization_id=$1 AND start_on=$2 AND end_on=$3 ORDER BY revision DESC LIMIT 1',[ids.org,p.start,p.end])).rows[0];
+   if((latest?.id??null)!==p.expected_revision_id||current.evidence_digest!==p.evidence_digest||latest?.evidence_digest===current.evidence_digest)fail('CONFLICT','Close preparation evidence changed or already reviewed');
+   const revision=(latest?.revision??0)+1;
+   await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Member demo organization') ON CONFLICT(id) DO NOTHING",[ids.org]);
+   await q('INSERT INTO oa_private.fixture_financial_close_preparations(id,organization_id,start_on,end_on,revision,supersedes_id,evidence_digest,review_note,snapshot,actor_id,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)',[p.request_id,ids.org,p.start,p.end,revision,p.expected_revision_id,p.evidence_digest,p.review_note,JSON.stringify(current.snapshot),actor.user_id,new Date(now()).toISOString()]);
+   return {id:p.request_id,revision,finalized:false};
+  });}catch(e){if(['23505','40001'].includes(e.code))fail('CONFLICT','Concurrent close preparation; refresh');throw e;}
+ }
+ return Object.freeze({report,overview,closePreparation,recordClosePreparation});
 }

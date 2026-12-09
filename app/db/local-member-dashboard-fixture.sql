@@ -434,3 +434,22 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_team_operations (
 );
 ALTER TABLE oa_private.fixture_team_operations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_team_operations FROM PUBLIC,anon,authenticated;
+
+-- Reviewed preparation snapshots only: no journal entries, period locking or final close approval.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_financial_close_preparations (
+ id uuid PRIMARY KEY,
+ organization_id uuid NOT NULL REFERENCES public.oa_organizations(id),
+ start_on date NOT NULL,
+ end_on date NOT NULL CHECK(end_on>=start_on AND end_on-start_on<=365),
+ revision integer NOT NULL CHECK(revision>0),
+ supersedes_id uuid UNIQUE REFERENCES oa_private.fixture_financial_close_preparations(id),
+ evidence_digest text NOT NULL CHECK(evidence_digest ~ '^[a-f0-9]{64}$'),
+ review_note text NOT NULL CHECK(length(review_note) BETWEEN 1 AND 240),
+ snapshot jsonb NOT NULL CHECK(snapshot->'finalized'='false'::jsonb AND snapshot->'profitability_available'='false'::jsonb),
+ actor_id uuid NOT NULL,
+ recorded_at timestamptz NOT NULL,
+ UNIQUE(organization_id,start_on,end_on,revision),
+ CHECK((revision=1)=(supersedes_id IS NULL))
+);
+ALTER TABLE oa_private.fixture_financial_close_preparations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_financial_close_preparations FROM PUBLIC,anon,authenticated;

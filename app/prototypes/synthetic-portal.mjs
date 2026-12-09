@@ -115,13 +115,38 @@ function periodControls(d){
  }),result);
  renderPeriodReport(result,d.month);
 }
+function renderClosePreparation(today){
+ const p=panel('Financial close preparation (test)'),start=timeInput('date','Close preparation start'),end=timeInput('date','Close preparation end'),result=el('div');start.max=end.max=today;
+ p.append(el('p','Select a completed historical range up to 366 days. This is a retained review of partial accounting evidence, not an accounting close or final profit. Current evidence can change later.','fine'),start,end,action('Load close preparation',async()=>{
+  if(busy||pending)return;const stamp=epoch;lock(true);
+  try{
+   const data=(await api('/api/owner/test-close-preparation?'+new URLSearchParams({start:start.value,end:end.value}))).preparation;if(stamp!==epoch)return;
+   const s=data.snapshot,r=s.report;
+   result.replaceChildren(el('h3',r.start+' through '+r.end),el('p','Known result after recorded costs (partial): '+money(r.known_result_after_recorded_costs_cents)),el('p','Recorded net cash: '+money(r.cash.net_cash_before_other_costs_cents)),el('p','Deferred balance at boundary: '+money(r.closing.deferred)),el('p','Current internal exceptions: '+s.issues.length));
+   table(result,['Evidence to review','Amount or count','Scope'],s.issues.map(x=>[x.label,x.unit==='cents'?money(x.value):x.value,human(x.scope)]));
+   if(s.labor_readiness)table(result,['Employee','Workweek','Review needed','Flags'],s.labor_readiness.records.map(x=>[staffLabel(x.staff_id),x.week_start,human(x.reason),x.flags.map(human).join(', ')]));
+   for(const gate of s.external_gates)result.append(el('p','External review required: '+gate,'fine'));
+   if(data.latest){result.append(el('p','Latest retained preparation revision '+data.latest.revision+(data.latest.stale?' — evidence changed; review again':' — current evidence matches'), 'fine'));
+    result.append(el('p','Prior recorded partial result: '+money(data.latest.snapshot.report.known_result_after_recorded_costs_cents)));
+    table(result,['Revision','When','Review'],data.history.map(h=>[h.revision,textDate(h.recorded_at),h.review_note]));
+   }
+   if(!data.latest||data.latest.stale){const f=financialReviewFields(result);
+    result.append(action('Save reviewed close preparation',()=>{
+     if(start.value!==r.start||end.value!==r.end||!f.check.checked||!f.note.value.trim()){setStatus('Review the current historical range and outstanding evidence.');return;}
+     registerWrite('/api/owner/test-close-preparation/review',{start:r.start,end:r.end,expected_revision_id:data.latest?.id??null,evidence_digest:data.evidence_digest,review_note:f.note.value,reviewed:true},'Test close preparation retained; not finalized.');
+    }));
+   }
+   setStatus('Close preparation loaded.');
+  }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
+ }),result);
+}
 function overview(data){
  const d=data.overview,grid=el('div','','metrics');
  const entries=[['Gross cash receipts',money(d.gross_cents)],['Recorded refunds',money(d.refunds_cents??d.refund_cents)],['Paid expenses',money(d.expenses_cents)],['Net cash before other costs',money(d.net_cash_before_other_costs_cents)],['Outstanding receivables',money(d.receivables_cents)],['Pending appointment requests',d.pending_appointment_requests],['Open tasks',d.open_tasks],['Low-stock items',d.low_stock_count],['Draft expenses',d.draft_expenses],['Submitted expenses',d.submitted_expenses]];
  if(d.persistent)entries.push(['Confirmed appointments today',d.confirmed_appointments_today],['Pending service callbacks',d.pending_callbacks],['Member accounts',d.member_accounts],['Active verified memberships',d.active_verified_memberships],['Paid IV orders awaiting completion',d.paid_iv_review_pending]);
  for(const [label,value] of entries)metric(grid,label,value);
  content.append(grid,el('p',d.accounting_basis,'fine'));
- if(d.persistent)periodControls(d);
+ if(d.persistent){periodControls(d);renderClosePreparation(d.today);}
  const p=panel('Daily workspaces');p.append(el('p','Use the menu to review local API records. Draft approval is not payment or posting. Financial figures are not complete profit, taxes or payroll.'));
 }
 function action(label,callback){const b=el('button',label);b.type='button';b.addEventListener('click',callback);return b;}

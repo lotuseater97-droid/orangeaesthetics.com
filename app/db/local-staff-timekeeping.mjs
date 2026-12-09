@@ -301,10 +301,9 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
    return {id:request_id,week_start,matched_cents:prepared.gross_preparation_cents,revision};
   });
  }
- async function payrollMatches(actor){
+ async function payrollMatches(actor,snapshotQuery=null){
   guard(actor,true);
-  return tx(async({query:q})=>{
-   await lockAllStaff(q);
+  const readMatches=async q=>{
    const rows=(await q(`SELECT DISTINCT ON (m.week_start) m.id,m.week_start::text AS week_start,m.revision,m.expense_id,m.approval_digest,m.matched_cents,m.recorded_at,e.amount_cents,e.status,e.category FROM oa_private.fixture_payroll_expense_matches m JOIN public.oa_expenses e ON e.organization_id=m.organization_id AND e.id=m.expense_id WHERE m.organization_id=$1 ORDER BY m.week_start DESC,m.revision DESC`,[ids.org])).rows;
    const expenses=(await q("SELECT id,amount_cents,status,incurred_on::text AS incurred_on FROM public.oa_expenses WHERE organization_id=$1 AND category='gross_payroll' AND status IN ('approved','paid') ORDER BY incurred_on DESC,id",[ids.org])).rows;
    const matches=[];let known=0,stale=0;const matched=new Set();
@@ -317,7 +316,8 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
    const unmatched=expenses.filter(r=>!matched.has(r.id)).reduce((n,r)=>n+Number(r.amount_cents),0);
    if(![known,unmatched].every(x=>Number.isSafeInteger(x)&&x>=0))fail('INTERNAL','Invalid gross payroll matching coverage');
    return {records:matches.slice(0,100),expenses:expenses.slice(0,100).map(e=>({...e,amount_cents:Number(e.amount_cents),matched:matched.has(e.id)})),complete:matches.length<=100&&expenses.length<=100,matched_gross_cents:known,unmatched_gross_expense_cents:unmatched,stale_match_count:stale,payroll_paid:false,basis:'Current exact gross wage expense-to-approved workweek matches; not a separate cost deduction or payroll disbursement.'};
-  });
+  };
+  return snapshotQuery?readMatches(snapshotQuery):tx(async({query:q})=>{await lockAllStaff(q);return readMatches(q);});
  }
  async function laborSummary(actor){
   guard(actor,true);
@@ -326,11 +326,10 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
   if(!Number.isSafeInteger(known)||known<0)fail('INTERNAL','Invalid retained wage preparation total');
   return {known_approved_gross_cents:known,current_approved_count:approved.length,pending_count:listing.records.filter(r=>r.status==='pending').length,stale_approved_count:listing.records.filter(r=>r.status==='approved'&&r.stale).length,history_complete:listing.complete,payroll_paid:false,profitability_complete:false};
  }
- async function periodLabor(actor,{start,end}){
+ async function periodLabor(actor,{start,end},snapshotQuery=null){
   guard(actor,true);
   // Read all current approvals in the range, independently of the 100-row UI history limit.
-  return tx(async({query:q})=>{
-   for(const id of [...staffIds].sort())await q('SELECT staff_id FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR SHARE',[id]);
+  const readLabor=async q=>{
    const rows=(await q("SELECT staff_id,week_start::text AS week_start,time_digest,payroll_digest,payroll_snapshot,reviewed_at FROM oa_private.fixture_staff_weekly_sheets WHERE status='approved' AND (reviewed_at AT TIME ZONE 'America/Los_Angeles')::date BETWEEN $1 AND $2 ORDER BY staff_id,week_start",[start,end])).rows;
    const states=new Map();let known=0,approved=0,stale=0;
    for(const r of rows){
@@ -342,7 +341,23 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
    }
    if(!Number.isSafeInteger(known)||known<0)fail('INTERNAL','Invalid wage total');
    return {known_approved_gross_cents:known,current_approved_count:approved,stale_approved_count:stale,basis:'Current valid gross wage approvals by reviewed date; not paid payroll or workday accrual.',payroll_paid:false,profitability_complete:false};
-  });
+  };
+  return snapshotQuery?readLabor(snapshotQuery):tx(async({query:q})=>{for(const id of [...staffIds].sort())await q('SELECT staff_id FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR SHARE',[id]);return readLabor(q);});
  }
- return Object.freeze({clock,requestCorrection,decideCorrection,rate,rateCorrection,reviewWeightedRate,reviewOvernight,own,owner,preview,submit,decideSheet,sheets,exportWeek,reopenSheet,matchPayroll,payrollMatches,laborSummary,periodLabor});
+ async function closeLaborReadiness(actor,{start,end},q){
+  guard(actor,true);if(typeof q!=='function')throw TypeError('Close snapshot query required');
+  const day=86400000,begin=Date.parse(start+'T00:00:00Z'),last=Date.parse(end+'T00:00:00Z'),monday=begin-((new Date(begin).getUTCDay()+6)%7)*day;
+  const rows=(await q("SELECT staff_id,week_start::text AS week_start,status,time_digest,payroll_digest,payroll_snapshot FROM oa_private.fixture_staff_weekly_sheets WHERE week_start BETWEEN $1 AND $2 AND status IN ('pending','approved')",[new Date(monday).toISOString().slice(0,10),end])).rows;
+  const unresolved=[];let reviewed_weeks=0;
+  for(const id of staffIds){const state=await read(q,id);for(let at=monday;at<=last;at+=7*day){
+   const week_start=new Date(at).toISOString().slice(0,10),w=previewFor(state,week_start);
+   if(!w.worked_minutes&&!w.flags.some(x=>['OPEN_CLOCK_SESSION','CROSS_MIDNIGHT_REVIEW'].includes(x)))continue;
+   const row=rows.find(r=>r.staff_id===id&&r.week_start===week_start);
+   const current=row?.status==='approved'&&row.time_digest===digest(timeSnapshot(w))&&row.payroll_digest===digest(wageSnapshot(w))&&w.base_and_overtime_cents!==null;
+   if(current){reviewed_weeks++;continue;}
+   unresolved.push({staff_id:id,week_start,reason:row?.status==='approved'?'stale_approval':row?.status==='pending'?'pending_approval':'missing_approval',flags:w.flags});
+  }}
+  return {reviewed_weeks,unresolved_count:unresolved.length,records:unresolved.slice(0,100),complete:unresolved.length<=100,basis:'Whole workweeks intersecting the selected dates; no workday accrual is inferred.'};
+ }
+ return Object.freeze({clock,requestCorrection,decideCorrection,rate,rateCorrection,reviewWeightedRate,reviewOvernight,own,owner,preview,submit,decideSheet,sheets,exportWeek,reopenSheet,matchPayroll,payrollMatches,laborSummary,periodLabor,closeLaborReadiness});
 }
