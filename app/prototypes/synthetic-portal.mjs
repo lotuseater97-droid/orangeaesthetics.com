@@ -99,7 +99,7 @@ function renderPeriodReport(parent,r){
  table(parent,['Balance','Opening','Movement','Closing'],[['Collected less refunds',r.opening.gross-r.opening.refunds,r.movement.gross-r.movement.refunds,r.closing.gross-r.closing.refunds],['Reviewed earned',r.opening.earned,r.movement.earned,r.closing.earned],['Deferred',r.opening.deferred,r.movement.deferred,r.closing.deferred],['Unresolved refund allocation',r.opening.unresolved,r.movement.unresolved,r.closing.unresolved]].map(([label,a,b,c])=>[label,money(a),money(b),money(c)]));
  parent.append(el('h3','Expense classification'));
  table(parent,['Category','Paid by payment date','Approved/paid by incurred date'],Object.keys(r.paid_expense_breakdown).map(k=>[human(k),money(r.paid_expense_breakdown[k]),money(r.incurred_expense_breakdown[k])]));
- parent.append(el('h3','Current supplier evidence (not a historical balance)'));supplierCoverage(parent,r.supplier_coverage);
+ parent.append(el('h3','Current supplier evidence (not a historical balance)'));supplierCoverage(parent,r.supplier_coverage);if(r.payroll_coverage){parent.append(el('h3','Current payroll expense evidence'));payrollCoverage(parent,r.payroll_coverage);}
  parent.append(el('p','Undated paid expense records: '+money(r.undated_paid_expense_cents)+'; other refunded payment records without dated refund evidence: '+money(r.other_refunded_payment_cents)+'; paid orders without settlement link: '+r.unlinked_paid_orders+'. These require review and are excluded from unsupported period totals.','fine'),el('p',r.basis,'fine'));
 }
 function periodControls(d){
@@ -175,6 +175,7 @@ function invoiceControls(r){
  }
  return d;
 }
+function payrollCoverage(parent,r){if(!r)return;const grid=el('div','','metrics');metric(grid,'Current matched gross payroll evidence',money(r.matched_gross_cents));metric(grid,'Unmatched approved gross payroll expense',money(r.unmatched_gross_expense_cents));metric(grid,'Payroll matches requiring review',r.stale_match_count);parent.append(grid,el('p',r.basis,'fine'));}
 function supplierCoverage(parent,r){
  if(!r)return;const grid=el('div','','metrics');for(const [label,value] of [['Matched inventory purchase evidence',r.matched_receipt_cents],['Unmatched known stock receipts',r.unmatched_known_receipt_cents],['Unmatched approved supplier expenses',r.unmatched_inventory_expense_cents]])metric(grid,label,money(value));metric(grid,'Receipt units missing cost',r.unknown_receipt_units);parent.append(grid,el('p',(r.complete?'Current skincare purchase evidence reconciles. ':'Supplier matching remains incomplete. ')+r.basis,'fine'));
 }
@@ -590,7 +591,7 @@ async function timeWrite(path,body,message){
 function timeInput(type,label,value=''){const input=el('input');input.type=type;input.setAttribute('aria-label',label);input.value=value;return input;}
 function timeSelect(label,options){const select=el('select');select.setAttribute('aria-label',label);for(const [value,text] of options){const o=el('option',text);o.value=value;select.append(o);}return select;}
 function staffLabel(id){return ({'00000000-0000-4000-8000-000000000004':'Manager','00000000-0000-4000-8000-000000000005':'Clinician','00000000-0000-4000-8000-000000000006':'Medical assistant'})[id]??'Fixture staff';}
-function renderStaffTime(data,sheets){
+function renderStaffTime(data,sheets,matches){
  const root=panel('Disposable staff clock and payroll preparation');
  root.append(el('p','Invented staff only. Unpaid meals require explicit off-duty confirmation; paid rest remains paid. Standard nonexempt hourly preview assumes a Monday–Sunday Pacific calendar workweek. Cross-midnight and DST exceptions require review. No payroll disbursement.','fine'));
  const own=role!=='owner',records=own?[data.clock]:data.records;
@@ -627,13 +628,15 @@ function renderStaffTime(data,sheets){
  }
  const list=panel('Retained weekly timesheets');
  for(const row of sheets.records){
-  const c=el('div','','metric');c.append(el('h3',staffLabel(row.staff_id)+' · '+row.week_start),el('p',human(row.status)+(row.stale?' — changed; resubmit required':'')),el('p',row.time_snapshot.worked_minutes+' worked minutes'));
+  const c=el('div','','metric');c.dataset.weekSheet=row.id;c.append(el('h3',staffLabel(row.staff_id)+' · '+row.week_start),el('p',human(row.status)+(row.stale?' — changed; resubmit required':'')),el('p',row.time_snapshot.worked_minutes+' worked minutes'));
   if(row.payroll_snapshot)c.append(el('p','Approved gross preparation '+money(row.payroll_snapshot.gross_preparation_cents)));
   if(!own&&row.status==='pending'&&!row.stale){
    const meal=timeInput('number','Reviewed meal premium days','0'),rest=timeInput('number','Reviewed rest premium days','0'),note=timeInput('text','Timesheet review note'),confirm=el('input'),label=el('label','I reviewed actual hours, rates and meal/rest premium obligations for this invented workweek. ');meal.min=rest.min='0';meal.max=rest.max='7';confirm.type='checkbox';label.append(confirm);c.append(meal,rest,note,label);
    const decide=decision=>{if(!confirm.checked){setStatus('Explicit weekly and premium review required.');return;}timeWrite('/api/owner/test-time/decide',{id:row.id,request_id:crypto.randomUUID(),decision,note:note.value,meal_premium_days:decision==='approved'?Number(meal.value):0,rest_premium_days:decision==='approved'?Number(rest.value):0,reviewed:true},'Test timesheet decision recorded.');};
    c.append(action('Approve test timesheet',()=>decide('approved')),action('Reject test timesheet',()=>decide('rejected')));
-  }list.append(c);
+  }
+  if(!own&&row.status==='approved'&&!row.stale){const correction=el('details');correction.append(el('summary','Correct reviewed premium decision'),el('p','Retain the original approved snapshot and require a new approval. This does not change any punches or authorize an exceptional workweek.','fine'));const f=financialReviewFields(correction);correction.append(action('Reopen approved test review',()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Explicit approval correction review required.');return;}timeWrite('/api/owner/test-time/reopen',{id:row.id,request_id:crypto.randomUUID(),note:f.note.value,reviewed:true},'Prior approval retained; new review pending.');}));c.append(correction);}
+  list.append(c);
  }
  if(!own){
   const week=timeInput('date','Export workweek Monday'),csv=el('textarea');csv.readOnly=true;csv.setAttribute('aria-label','Synthetic payroll preparation CSV');csv.hidden=true;
@@ -643,7 +646,7 @@ function renderStaffTime(data,sheets){
    try{
     const current=(await api('/api/owner/test-time/export?'+new URLSearchParams({week_start:prior.week}))).export;
     if(stamp!==epoch)return;
-    if(current.csv!==prior.csv){prepared=null;csv.value='';csv.hidden=true;download.hidden=true;setStatus('Payroll changed. Prepare and review the updated CSV before downloading.');return;}
+    if(current.csv!==prior.csv||current.approval_digest!==prior.digest){prepared=null;csv.value='';csv.hidden=true;download.hidden=true;setStatus('Payroll changed. Prepare and review the updated CSV before downloading.');return;}
     const href=URL.createObjectURL(new Blob([current.csv],{type:'text/csv;charset=utf-8'})),link=el('a');
     link.href=href;link.download='orange-aesthetics-synthetic-payroll-'+prior.week+'.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
     setStatus('Synthetic payroll preparation ready. No disbursement.');
@@ -653,8 +656,16 @@ function renderStaffTime(data,sheets){
   week.addEventListener('input',()=>{prepared=null;csv.value='';csv.hidden=true;download.hidden=true;});
   list.append(week,action('Prepare payroll CSV',async()=>{if(busy)return;const stamp=epoch;lock(true);prepared=null;download.hidden=true;csv.hidden=true;setStatus('Preparing synthetic payroll…');try{
    const result=(await api('/api/owner/test-time/export?'+new URLSearchParams({week_start:week.value}))).export;
-   if(stamp===epoch){prepared={week:result.week_start,csv:result.csv};csv.value=result.csv;csv.hidden=false;download.hidden=false;setStatus('Synthetic payroll preparation ready. No disbursement.');}
+   if(stamp===epoch){prepared={week:result.week_start,csv:result.csv,digest:result.approval_digest,gross:result.gross_preparation_cents};csv.value=result.csv;csv.hidden=false;download.hidden=false;setStatus('Synthetic payroll preparation ready. No disbursement.');}
   }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}}),download,csv);
+  if(matches){
+   const matchPanel=panel('Reviewed gross payroll matching (test)');payrollCoverage(matchPanel,matches);
+   matchPanel.append(el('p','Prepare the selected workweek above, then match an approved or paid gross payroll expense for exactly the reviewed preparation amount. A changed approval invalidates its match; prior evidence is retained.','fine'));
+   table(matchPanel,['Workweek','Gross evidence','Revision','Match status'],matches.records.map(r=>[r.week_start,money(r.matched_cents),r.revision,chip(r.current?'Current':'Review required')]));
+   const expense=timeSelect('Gross payroll expense',[['','Choose gross payroll expense'],...matches.expenses.map(r=>[r.id,r.incurred_on+' · '+money(r.amount_cents)+' · '+human(r.status)+(r.matched?' · matched':'')])]);matchPanel.append(expense);
+   const f=financialReviewFields(matchPanel);
+   matchPanel.append(action('Match reviewed gross payroll',()=>{const e=matches.expenses.find(x=>x.id===expense.value),prior=matches.records.find(r=>r.week_start===week.value);if(!prepared||prepared.week!==week.value||!e||e.amount_cents!==prepared.gross||!f.check.checked||!f.note.value.trim()){setStatus('Prepare current payroll and choose an exact reviewed expense.');return;}timeWrite('/api/owner/test-time/payroll-match',{request_id:crypto.randomUUID(),week_start:prepared.week,expense_id:e.id,expected_match_id:prior?.id??null,expected_approval_digest:prepared.digest,review_note:f.note.value,reviewed:true},'Gross payroll expense matched.');}));
+  }
  }
 }
 function renderPaidIv(data){
@@ -740,7 +751,7 @@ function renderCommerceReview(data,stock,reviews){
  for(const [name,amount] of [['Delivered sales gross',data.finance.delivered_gross_cents],['Known net earned sales',data.finance.earned_net_known_cents],['Known deferred collections',data.finance.deferred_net_known_cents],['Mixed refunds awaiting allocation',data.finance.unallocated_refund_net_cents],['Membership collections awaiting recognition',data.finance.membership_net_unrecognized_cents],['Known net FIFO skincare COGS',data.finance.known_cogs_cents],['Reviewed membership earned amount',data.finance.reviewed_membership_earned_cents],['Known completed IV direct cost',data.finance.known_iv_direct_cost_cents],['Known result after recorded costs (partial)',data.finance.known_result_after_recorded_costs_cents],['Known delivered margin before other costs',data.finance.known_delivered_margin_before_other_costs_cents]])metric(costGrid,name,money(amount));
  recognition.append(costGrid,el('p','Unknown or unallocated retail cost units: '+(data.finance.unknown_cost_units+data.finance.unallocated_fulfilled_units)+'; completed IV visits missing direct cost: '+data.finance.unknown_iv_cost_count+'; physical returns not linked to a refund: '+data.finance.unlinked_physical_return_count+'. Known result deducts allocated product/IV costs, approved or paid operating/employer/fee expenses and current approved gross wages once. Inventory purchases and gross payroll payment records are not deducted again. This is not complete profit.','fine'));
  if(data.finance.labor){const labor=data.finance.labor,laborGrid=el('div','','metrics');metric(laborGrid,'Current approved gross wage preparation',money(labor.known_approved_gross_cents));metric(laborGrid,'Pending weekly timesheets',labor.pending_count);metric(laborGrid,'Stale approved weeks',labor.stale_approved_count);finance.append(laborGrid,el('p','Approved wage preparation is not a payroll payment or paid operating expense. No double subtraction. '+(labor.history_complete?'Listed approval history only; unsubmitted work and employer costs are not included.':'Partial approval history; total is incomplete.'),'fine'));}
- finance.append(el('h3','Current supplier purchase reconciliation'));supplierCoverage(finance,data.finance.supplier_coverage);
+ finance.append(el('h3','Current supplier purchase reconciliation'));supplierCoverage(finance,data.finance.supplier_coverage);if(data.finance.payroll_coverage){finance.append(el('h3','Current payroll expense reconciliation'));payrollCoverage(finance,data.finance.payroll_coverage);}
  finance.append(el('h3','Recorded paid expense categories'));table(finance,['Category','Treatment','Records','Amount'],data.finance.paid_expense_categories.map(x=>[human(x.category),human(x.treatment),x.count,money(x.amount_cents)]));
  finance.append(el('p','Inventory purchases, gross payroll, employer costs, processing fees and capital-review expenses are kept separate from operating expense categories to avoid duplicate profit deductions.','fine'));
  if(data.finance.other_refunded_payment_cents>0)finance.append(el('p','Other refunded payments need historical reconciliation: '+money(data.finance.other_refunded_payment_cents)+'. They are excluded from the cash proxy.','fine'));
@@ -870,6 +881,7 @@ async function show(name,message=''){
   const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
   const sheets=name==='staffTime'?(await api('/api/staff/test-time/sheets')).sheets:null;
+  const matches=name==='staffTime'&&role==='owner'?(await api('/api/owner/test-time/payroll-matches')).matches:null;
   const reviews=name==='commerceReview'?(await api('/api/owner/test-finance-reviews')).reviews:null;
   const stock=retailOperations&&name==='cart'?(await api('/api/member/test-stock')).stock:retailOperations&&['commerceReview','inventory'].includes(name)&&role==='owner'?(await api('/api/owner/test-retail')).stock:null;
   const invoiceOpts=persistentRegisters&&name==='invoices'?(await api('/api/owner/test-invoice-options')).options:null;
@@ -880,7 +892,7 @@ async function show(name,message=''){
   else if(name==='cart')renderCart(data.cart,orders,stock);
   else if(name==='commerceReview'){renderCommerceReview(data.commerce,stock,reviews);if(reviews)renderFinancialReviews(reviews);}
   else if(name==='paidIv')renderPaidIv(data.iv);
-  else if(name==='staffTime')renderStaffTime(data.time,sheets);
+  else if(name==='staffTime')renderStaffTime(data.time,sheets,matches);
   else if(name==='membershipReview')renderMembershipReview(data.review);
   else if(name==='customers')renderCustomers(data);
   else if(name==='memberCheckin')renderMemberCheckin();

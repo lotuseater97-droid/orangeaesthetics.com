@@ -1324,3 +1324,44 @@ test('persistent business registers retain task lifecycle, reviewed invoice rece
  const covered=(await api('/api/owner/test-financial-report?period=month')).json.report;assert.equal(covered.supplier_coverage.matched_receipt_cents,20000);assert.equal(covered.supplier_coverage.matched_supplier_expense_cents,20000);assert.equal(covered.supplier_coverage.complete,true);assert.equal(covered.known_result_after_recorded_costs_cents,0);assert.equal(covered.cash.gross_cents,10000);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_business_record_actions')),{code:'42501'});
 });
+
+test('gross payroll matching requires exact current approval and retains corrected premium reviews',async t=>{
+ const db=await startDisposablePostgres();t.after(()=>db.close());
+ let now=Date.parse('2026-12-07T16:00:00Z');
+ const auth=createLocalMemberAuth({db,now:()=>now,enableStaffTimekeepingForTests:true,enableExpenseOperationsForTests:true});
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},ma={role:'ma',user_id:i.ma,organization_id:i.org,active:true,mfaVerified:true};
+ const service=auth.staffTimekeeping,week_start='2026-12-07';
+ await service.clock(ma,{action:'in',request_id:randomUUID()});
+ now+=2*3600000;await service.clock(ma,{action:'rest-start',request_id:randomUUID()});
+ now+=10*60000;await service.clock(ma,{action:'rest-end',request_id:randomUUID()});
+ now=Date.parse('2026-12-07T20:00:00Z');await service.clock(ma,{action:'out',request_id:randomUUID()});
+ await service.rate(owner,{staff_id:i.ma,request_id:randomUUID(),effective_date:week_start,hourly_cents:2000,reason:'Invented hourly rate'});
+ now=Date.parse('2026-12-14T16:00:00Z');
+ const first=await service.submit(ma,{week_start,request_id:randomUUID()});
+ await service.decideSheet(owner,{id:first.id,request_id:randomUUID(),decision:'approved',note:'Invented reviewed wage preparation',meal_premium_days:0,rest_premium_days:0,reviewed:true});
+ const export1=await service.exportWeek(owner,{week_start});assert.equal(export1.gross_preparation_cents,8000);assert.match(export1.approval_digest,/^[a-f0-9]{64}$/);
+ const options=await auth.expenses.options(owner);
+ const makeExpense=async amount=>{
+  const e=await auth.expenses.write(owner,{operation:'create',key:randomUUID(),payload:{vendor_id:options.vendors[0].id,category:'gross_payroll',amount_cents:amount,incurred_on:'2026-12-14'}});
+  for(const to of ['submitted','approved'])await auth.expenses.write(owner,{operation:'transition',key:randomUUID(),id:e.id,to});return e.id;
+ };
+ const e1=await makeExpense(8000),e2=await makeExpense(10000);
+ const match={request_id:randomUUID(),week_start,expense_id:e1,expected_match_id:null,expected_approval_digest:export1.approval_digest,review_note:'Invented exact wage expense review',reviewed:true};
+ await assert.rejects(()=>service.matchPayroll(ma,match),{code:'FORBIDDEN'});
+ await assert.rejects(()=>service.matchPayroll(owner,{...match,expense_id:e2}),{code:'CONFLICT'});
+ const matched=await service.matchPayroll(owner,match);assert.equal(matched.matched_cents,8000);assert.deepEqual(await service.matchPayroll(owner,match),matched);
+ let coverage=await service.payrollMatches(owner);assert.equal(coverage.matched_gross_cents,8000);assert.equal(coverage.unmatched_gross_expense_cents,10000);assert.equal(coverage.stale_match_count,0);
+ const reopen={id:first.id,request_id:randomUUID(),note:'Invented correction of rest premium review',reviewed:true};
+ const revision=await service.reopenSheet(owner,reopen);assert.deepEqual(await service.reopenSheet(owner,reopen),revision);
+ await assert.rejects(()=>service.exportWeek(owner,{week_start}),{code:'CONFLICT'});
+ coverage=await service.payrollMatches(owner);assert.equal(coverage.matched_gross_cents,0);assert.equal(coverage.stale_match_count,1);
+ await service.decideSheet(owner,{id:revision.id,request_id:randomUUID(),decision:'approved',note:'Reviewed corrected premium evidence',meal_premium_days:0,rest_premium_days:1,reviewed:true});
+ const export2=await service.exportWeek(owner,{week_start});assert.equal(export2.gross_preparation_cents,10000);assert.notEqual(export2.approval_digest,export1.approval_digest);
+ await assert.rejects(()=>service.matchPayroll(owner,{...match,request_id:randomUUID(),expected_match_id:matched.id,expense_id:e2}),{code:'CONFLICT'});
+ const corrected=await service.matchPayroll(owner,{...match,request_id:randomUUID(),expected_match_id:matched.id,expected_approval_digest:export2.approval_digest,expense_id:e2,review_note:'Invented corrected expense evidence'});assert.equal(corrected.revision,2);
+ coverage=await service.payrollMatches(owner);assert.equal(coverage.matched_gross_cents,10000);assert.equal(coverage.unmatched_gross_expense_cents,8000);assert.equal(coverage.stale_match_count,0);
+ const sheets=await service.sheets(owner);assert.equal(sheets.records.find(x=>x.id===first.id).status,'superseded');assert.equal(sheets.records.find(x=>x.id===first.id).payroll_snapshot.gross_preparation_cents,8000);
+ const report=await auth.financialReport.report(owner,{period:'day',anchor:'2026-12-14'});assert.equal(report.payroll_coverage.matched_gross_cents,10000);assert.equal(report.known_result_after_recorded_costs_cents,-10000);assert.equal(report.incurred_expense_breakdown.wages,18000);assert.equal(report.profitability_available,false);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_payroll_expense_matches')).rows[0].n,2);
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_payroll_expense_matches')),{code:'42501'});
+});
