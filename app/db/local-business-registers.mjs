@@ -1,6 +1,7 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
+import {localCostCoverage,costTargetsSql,currentCostReviewsSql,currentCostLinesSql} from './local-cost-coverage.mjs';
 import {referenceCartCatalog} from '../lib/reference-member-cart-catalog.mjs';
 import {evaluatePurchase} from '../lib/purchasing-controls.mjs';
 import {proposeReorder} from '../lib/inventory-control.mjs';
@@ -159,9 +160,10 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
  }
  async function supplierOptions(actor){
   guard(actor,['owner']);
-  const receipts=(await db.query(`SELECT r.request_id,r.quantity,r.unit_cost_cents,r.received_at,i.sku,m.expense_id FROM oa_private.fixture_retail_receipts r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id LEFT JOIN oa_private.fixture_supplier_receipt_matches m ON m.receipt_id=r.request_id WHERE r.organization_id=$1 ORDER BY r.received_at DESC,r.request_id LIMIT 101`,[org])).rows;
-  const expenses=(await db.query(`SELECT e.id,e.amount_cents,e.status,e.incurred_on::text AS incurred_on,v.name AS vendor,EXISTS(SELECT 1 FROM oa_private.fixture_supplier_receipt_matches m WHERE m.expense_id=e.id) AS matched FROM public.oa_expenses e LEFT JOIN public.oa_vendors v ON v.organization_id=e.organization_id AND v.id=e.vendor_id WHERE e.organization_id=$1 AND e.category='skincare_inventory' AND e.status IN ('approved','paid') ORDER BY e.incurred_on DESC,e.id LIMIT 101`,[org])).rows;
-  return {coverage:await localSupplierCoverage(db.query),receipts:receipts.slice(0,100),expenses:expenses.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),complete:receipts.length<=100&&expenses.length<=100,mode:'synthetic_test'};
+  const receipts=(await db.query(`SELECT r.request_id,r.quantity,r.unit_cost_cents,r.received_at,i.sku,m.expense_id,m.action_id,o.vendor_id AS purchase_vendor_id FROM oa_private.fixture_retail_receipts r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id LEFT JOIN oa_private.fixture_supplier_receipt_matches m ON m.receipt_id=r.request_id LEFT JOIN oa_private.fixture_supplier_purchase_receipts pr ON pr.receipt_id=r.request_id LEFT JOIN oa_private.fixture_supplier_purchase_orders o ON o.id=pr.purchase_id AND o.organization_id=r.organization_id WHERE r.organization_id=$1 ORDER BY r.received_at DESC,r.request_id LIMIT 101`,[org])).rows;
+  const expenses=(await db.query(`SELECT e.id,e.vendor_id,e.amount_cents,e.status,e.incurred_on::text AS incurred_on,v.name AS vendor,(SELECT m.action_id FROM oa_private.fixture_supplier_receipt_matches m WHERE m.expense_id=e.id AND m.organization_id=e.organization_id LIMIT 1) AS match_action_id,EXISTS(SELECT 1 FROM oa_private.fixture_supplier_receipt_matches m WHERE m.expense_id=e.id) AS matched FROM public.oa_expenses e LEFT JOIN public.oa_vendors v ON v.organization_id=e.organization_id AND v.id=e.vendor_id WHERE e.organization_id=$1 AND e.category='skincare_inventory' AND e.status IN ('approved','paid') ORDER BY e.incurred_on DESC,e.id LIMIT 101`,[org])).rows;
+  const history=(await db.query("SELECT request_id,kind,evidence,result,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind IN ('supplier_match','supplier_release') ORDER BY recorded_at DESC,request_id LIMIT 101",[org])).rows;
+  return {coverage:await localSupplierCoverage(db.query),history:history.slice(0,100),history_complete:history.length<=100,receipts:receipts.slice(0,100),expenses:expenses.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),complete:receipts.length<=100&&expenses.length<=100,mode:'synthetic_test'};
  }
  async function supplierMatch(actor,p){
   guard(actor,['owner']);
@@ -177,6 +179,58 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    const sum=rows.reduce((n,r)=>n+r.quantity*r.unit_cost_cents,0);if(!Number.isSafeInteger(sum)||sum!==number(e.amount_cents))fail('CONFLICT','Receipt costs must match the exact supplier expense');
    for(const r of rows)await q('INSERT INTO oa_private.fixture_supplier_receipt_matches(receipt_id,organization_id,expense_id,action_id) VALUES($1,$2,$3,$4)',[r.request_id,org,e.id,p.request_id]);
    return {id:e.id,matched_cents:sum,receipt_count:rows.length,mode:'synthetic_test'};
+  });
+ }
+ async function supplierRelease(actor,p){
+  guard(actor,['owner']);
+  if(!uuid.test(p.expense_id??'')||!uuid.test(p.expected_action_id??'')||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed correction of existing supplier match required');
+  return action(actor,'supplier_release',p,['owner'],async q=>{
+   const e=(await q("SELECT id,category,status FROM public.oa_expenses WHERE organization_id=$1 AND id=$2 FOR UPDATE",[org,p.expense_id])).rows[0];
+   if(!e||e.category!=='skincare_inventory'||!['approved','paid'].includes(e.status))fail('CONFLICT','Current supplier expense required');
+   const matches=(await q('SELECT receipt_id,action_id FROM oa_private.fixture_supplier_receipt_matches WHERE organization_id=$1 AND expense_id=$2 ORDER BY receipt_id FOR UPDATE',[org,e.id])).rows;
+   if(!matches.length||matches.some(m=>m.action_id!==p.expected_action_id))fail('CONFLICT','Current supplier match changed; refresh');
+   await q('DELETE FROM oa_private.fixture_supplier_receipt_matches WHERE organization_id=$1 AND expense_id=$2 AND action_id=$3',[org,e.id,p.expected_action_id]);
+   return {id:e.id,released_action_id:p.expected_action_id,receipt_ids:matches.map(m=>m.receipt_id),status:'unmatched',mode:'synthetic_test'};
+  });
+ }
+ async function costEvidenceOptions(actor){
+  guard(actor,['owner']);
+  const expenses=(await db.query(`SELECT e.id,e.category,e.amount_cents,e.status,e.incurred_on::text AS incurred_on,v.name AS vendor,r.action_id AS review_id,r.revision,
+  COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l.target_id) FROM (SELECT l.target_id,l.amount_cents FROM oa_private.fixture_cost_expense_lines l WHERE l.review_id=r.action_id) l),'[]'::jsonb) AS allocations,
+  COALESCE((SELECT jsonb_agg(to_jsonb(h) ORDER BY h.revision DESC) FROM (SELECT z.action_id,z.revision,a.recorded_at,a.evidence->>'review_note' AS review_note,a.evidence->'allocations' AS allocations FROM oa_private.fixture_cost_expense_reviews z JOIN oa_private.fixture_business_record_actions a ON a.request_id=z.action_id WHERE z.expense_id=e.id AND z.organization_id=$1 ORDER BY z.revision DESC LIMIT 20) h),'[]'::jsonb) AS history
+  FROM public.oa_expenses e LEFT JOIN public.oa_vendors v ON v.organization_id=e.organization_id AND v.id=e.vendor_id LEFT JOIN (${currentCostReviewsSql}) r ON r.expense_id=e.id
+  WHERE e.organization_id=$1 AND e.category IN ('iv_inventory','processing_fee') AND e.status IN ('approved','paid') ORDER BY e.incurred_on DESC,e.id LIMIT 101`,[org])).rows;
+  const targets=(await db.query(`WITH targets AS (${costTargetsSql}), allocations AS (${currentCostLinesSql})
+   SELECT t.*,COALESCE((SELECT sum(a.amount_cents) FROM allocations a WHERE a.target_id=t.target_id AND a.category=t.category),0) AS allocated_cents
+   FROM targets t ORDER BY t.occurred_at DESC,t.target_id LIMIT 201`,[org])).rows;
+  return {coverage:await localCostCoverage(db.query),expenses:expenses.slice(0,100).map(e=>({...e,amount_cents:number(e.amount_cents)})),targets:targets.slice(0,200).map(t=>({...t,amount_cents:number(t.amount_cents),allocated_cents:number(t.allocated_cents)})),complete:expenses.length<=100&&targets.length<=200,mode:'synthetic_test'};
+ }
+ async function costEvidenceReview(actor,p){
+  guard(actor,['owner']);
+  if(!uuid.test(p.expense_id??'')||p.expected_review_id!==null&&!uuid.test(p.expected_review_id??'')||!Array.isArray(p.allocations)||p.allocations.length>30||p.allocations.some(l=>!l||Object.keys(l).sort().join('|')!=='amount_cents|target_id'||!uuid.test(l.target_id??'')||!Number.isSafeInteger(l.amount_cents)||l.amount_cents<1||l.amount_cents>10000000)||new Set(p.allocations.map(l=>l.target_id)).size!==p.allocations.length||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed current cost evidence required');
+  const allocations=p.allocations.slice().sort((a,b)=>a.target_id.localeCompare(b.target_id)),sum=allocations.reduce((n,l)=>n+l.amount_cents,0);
+  return action(actor,'cost_evidence_review',{...p,allocations},['owner'],async q=>{
+   // Serialize evidence allocation across expense records. IV reviews take the same purchase row locks.
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-cost-evidence:'+org]);
+   const e=(await q('SELECT id,category,amount_cents,status FROM public.oa_expenses WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.expense_id])).rows[0];
+   if(!e||!['iv_inventory','processing_fee'].includes(e.category)||!['approved','paid'].includes(e.status)||sum>number(e.amount_cents))fail('CONFLICT','Approved expense and allocation within recorded amount required');
+   const prior=(await q('SELECT action_id,revision FROM oa_private.fixture_cost_expense_reviews WHERE organization_id=$1 AND expense_id=$2 ORDER BY revision DESC LIMIT 1',[org,e.id])).rows[0];
+   if((prior?.action_id??null)!==p.expected_review_id||!prior&&!allocations.length)fail('CONFLICT','Cost evidence changed or empty new allocation');
+   const ids=allocations.map(l=>l.target_id);
+   if(e.category==='iv_inventory'&&ids.length){
+    const purchases=(await q('SELECT DISTINCT purchase_id FROM oa_private.fixture_iv_cost_reviews WHERE id=ANY($1::uuid[]) ORDER BY purchase_id',[ids])).rows;
+    for(const purchase of purchases)await q('SELECT id FROM oa_private.fixture_member_test_purchases WHERE id=$1 FOR UPDATE',[purchase.purchase_id]);
+   }
+   const targets=(await q('SELECT * FROM ('+costTargetsSql+') t WHERE t.category=$2 AND t.target_id=ANY($3::uuid[])',[org,e.category,ids])).rows;
+   if(targets.length!==ids.length)fail('CONFLICT','Target is not a current reviewed cost or verified simulated settlement');
+   if(e.category==='iv_inventory')for(const l of allocations){
+    const other=number((await q('SELECT COALESCE(sum(amount_cents),0) AS n FROM ('+currentCostLinesSql+') a WHERE category=$2 AND target_id=$3 AND expense_id<>$4',[org,e.category,l.target_id,e.id])).rows[0].n);
+    if(other+l.amount_cents>number(targets.find(t=>t.target_id===l.target_id).amount_cents))fail('CONFLICT','Inventory cost evidence exceeds current reviewed IV cost');
+   }
+   const revision=(prior?.revision??0)+1;
+   await q('INSERT INTO oa_private.fixture_cost_expense_reviews(action_id,organization_id,expense_id,revision,supersedes_id) VALUES($1,$2,$3,$4,$5)',[p.request_id,org,e.id,revision,prior?.action_id??null]);
+   for(const l of allocations)await q('INSERT INTO oa_private.fixture_cost_expense_lines(review_id,target_id,amount_cents) VALUES($1,$2,$3)',[p.request_id,l.target_id,l.amount_cents]);
+   return {id:p.request_id,expense_id:e.id,revision,allocated_cents:sum,mode:'synthetic_test'};
   });
  }
  const lineBalances=`SELECT l.*,
@@ -301,5 +355,5 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    return {sku:p.sku,revision_id:p.request_id,reorder_threshold:p.reorder_threshold,target_stock:p.target_stock,pack_size:p.pack_size,mode:'synthetic_test'};
   });
  }
- return Object.freeze({list,taskCreate,taskChange,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
+ return Object.freeze({list,taskCreate,taskChange,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
 }

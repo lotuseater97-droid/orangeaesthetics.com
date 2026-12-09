@@ -99,7 +99,7 @@ function renderPeriodReport(parent,r){
  table(parent,['Balance','Opening','Movement','Closing'],[['Collected less refunds',r.opening.gross-r.opening.refunds,r.movement.gross-r.movement.refunds,r.closing.gross-r.closing.refunds],['Reviewed earned',r.opening.earned,r.movement.earned,r.closing.earned],['Deferred',r.opening.deferred,r.movement.deferred,r.closing.deferred],['Unresolved refund allocation',r.opening.unresolved,r.movement.unresolved,r.closing.unresolved]].map(([label,a,b,c])=>[label,money(a),money(b),money(c)]));
  parent.append(el('h3','Expense classification'));
  table(parent,['Category','Paid by payment date','Approved/paid by incurred date'],Object.keys(r.paid_expense_breakdown).map(k=>[human(k),money(r.paid_expense_breakdown[k]),money(r.incurred_expense_breakdown[k])]));
- parent.append(el('h3','Current supplier evidence (not a historical balance)'));supplierCoverage(parent,r.supplier_coverage);if(r.payroll_coverage){parent.append(el('h3','Current payroll expense evidence'));payrollCoverage(parent,r.payroll_coverage);}
+ parent.append(el('h3','Current supplier evidence (not a historical balance)'));supplierCoverage(parent,r.supplier_coverage);costCoverage(parent,r.cost_coverage);if(r.payroll_coverage){parent.append(el('h3','Current payroll expense evidence'));payrollCoverage(parent,r.payroll_coverage);}
  parent.append(el('p','Undated paid expense records: '+money(r.undated_paid_expense_cents)+'; other refunded payment records without dated refund evidence: '+money(r.other_refunded_payment_cents)+'; paid orders without settlement link: '+r.unlinked_paid_orders+'. These require review and are excluded from unsupported period totals.','fine'),el('p',r.basis,'fine'));
 }
 function periodControls(d){
@@ -179,6 +179,42 @@ function payrollCoverage(parent,r){if(!r)return;const grid=el('div','','metrics'
 function supplierCoverage(parent,r){
  if(!r)return;const grid=el('div','','metrics');for(const [label,value] of [['Matched inventory purchase evidence',r.matched_receipt_cents],['Unmatched known stock receipts',r.unmatched_known_receipt_cents],['Unmatched approved supplier expenses',r.unmatched_inventory_expense_cents]])metric(grid,label,money(value));metric(grid,'Receipt units missing cost',r.unknown_receipt_units);parent.append(grid,el('p',(r.complete?'Current skincare purchase evidence reconciles. ':'Supplier matching remains incomplete. ')+r.basis,'fine'));
 }
+function costCoverage(parent,r){
+ if(!r)return;
+ const grid=el('div','','metrics');
+ for(const [label,value] of [['IV inventory expense evidence',r.iv_inventory_expense_cents],['IV linked cost evidence',r.iv_matched_cents],['IV unused or unallocated inventory expense',r.iv_unallocated_inventory_cents],['Reviewed IV direct cost missing inventory linkage',r.iv_unlinked_cost_cents],['Recorded processing fee expense',r.fee_expense_cents],['Linked processing fee evidence',r.fee_matched_cents],['Unallocated processing fees',r.fee_unallocated_cents]])metric(grid,label,money(value));
+ metric(grid,'Stale cost evidence allocations',r.stale_allocation_count);metric(grid,'Completed IV without reviewed cost',r.unreviewed_completed_iv_count);
+ parent.append(el('h3','Current IV inventory and fee evidence'),grid,el('p',r.basis,'fine'));
+}
+function renderCostEvidence(data){
+ const root=panel('Review IV inventory and processing fee evidence (test)');
+ costCoverage(root,data.coverage);
+ for(const e of data.expenses){
+  const d=el('details');d.dataset.costEvidence=e.id;d.append(el('summary',human(e.category)+' · '+money(e.amount_cents)+' · '+e.id.slice(-8)),el('p','Recorded '+e.status+' expense · '+e.incurred_on+' · '+(e.vendor??'Unspecified')));
+  const targets=data.targets.filter(t=>t.category===e.category);
+  const lines=el('div'),controls=[];
+  const add=(prior=null)=>{
+   const row=el('div','','metric'),target=timeSelect('Cost evidence target',[['','Choose current cost or settlement'],...targets.map(t=>[t.target_id,t.source_id.slice(-8)+' · '+money(t.amount_cents)+' · '+textDate(t.occurred_at)])]);
+   if(prior&&!targets.some(t=>t.target_id===prior.target_id))target.append(option(prior.target_id,'Stale or outside displayed targets · '+prior.target_id.slice(-8)));
+   target.value=prior?.target_id??'';const amount=timeInput('number','Allocated expense USD',prior?(prior.amount_cents/100).toFixed(2):'');amount.min='0.01';amount.step='0.01';
+   const entry={target,amount,row};controls.push(entry);row.append(target,amount,action('Remove allocation',()=>{controls.splice(controls.indexOf(entry),1);row.remove();}));lines.append(row);
+  };
+  for(const a of e.allocations)add(a);if(!controls.length)add();
+  d.append(lines,action('Add cost allocation',()=>{if(controls.length<30)add();}));
+  if(e.history.length){
+   const history=el('details');history.append(el('summary','Retained cost review history (latest 20)'));
+   for(const h of e.history){history.append(el('p','Revision '+h.revision+' · '+h.review_note+' · '+textDate(h.recorded_at)));table(history,['Target','Amount'],h.allocations.map(l=>[l.target_id.slice(-8),money(l.amount_cents)]));}d.append(history);
+  }
+  const r=financialReviewFields(d);
+  d.append(action('Record reviewed cost evidence',()=>{
+   const allocations=controls.map(x=>({target_id:x.target.value,amount_cents:reviewCents(x.amount,false)}));
+   if(!r.check.checked||!r.note.value.trim()||allocations.some(l=>!l.target_id||l.amount_cents===null)||new Set(allocations.map(l=>l.target_id)).size!==allocations.length||allocations.reduce((n,l)=>n+l.amount_cents,0)>e.amount_cents||!allocations.length&&!e.review_id){setStatus('Review unique allocations within the recorded expense.');return;}
+   registerWrite('/api/owner/test-cost-evidence',{expense_id:e.id,expected_review_id:e.review_id,allocations,review_note:r.note.value,reviewed:true},'Test cost evidence recorded.');
+  }));root.append(d);
+ }
+ if(!data.expenses.length)root.append(el('p','No approved IV inventory or fee expenses.'));
+ if(!data.complete)root.append(el('p','Limited recent expense and target display. Totals include all current evidence.','fine'));
+}
 function supplierMatchForm(options){
  const p=panel('Supplier invoice matching (test)');
  p.append(el('p','Match received stock at its recorded unit cost to an approved or paid skincare inventory expense. This links evidence only, not another payment or cost deduction.','fine'));
@@ -187,9 +223,16 @@ function supplierMatchForm(options){
  const expense=timeSelect('Supplier expense',[['','Choose approved or paid inventory expense'],...options.expenses.filter(e=>!e.matched).map(e=>[e.id,(e.vendor??'Vendor')+' · '+money(e.amount_cents)+' · '+e.id.slice(-8)])]);
  p.append(expense);
  const choices=options.receipts.filter(r=>!r.expense_id&&r.unit_cost_cents!==null).map(r=>{const check=el('input');check.type='checkbox';const label=el('label',' Match stock receipt '+r.request_id.slice(-8)+' · '+human(r.sku)+' · '+money(r.quantity*r.unit_cost_cents));label.prepend(check);p.append(label);return {r,check};});
+ const discrepancy=el('p');p.append(discrepancy);
+ const update=()=>{const e=options.expenses.find(x=>x.id===expense.value),selected=choices.filter(x=>x.check.checked).map(x=>x.r),sum=selected.reduce((n,x)=>n+x.quantity*x.unit_cost_cents,0);discrepancy.textContent=e?'Selected receipt value '+money(sum)+'; expense '+money(e.amount_cents)+'; difference '+money(e.amount_cents-sum)+(selected.some(r=>r.purchase_vendor_id&&r.purchase_vendor_id!==e.vendor_id)?'; vendor mismatch.':'; exact vendor/amount evidence required.'):'Select an expense to inspect the difference.';};expense.addEventListener('change',update);for(const c of choices)c.check.addEventListener('change',update);update();
  const f=financialReviewFields(p);
  p.append(action('Record reviewed supplier match',()=>{const receipt_ids=choices.filter(x=>x.check.checked).map(x=>x.r.request_id);if(!expense.value||!receipt_ids.length||!f.check.checked||!f.note.value.trim()){setStatus('Choose the expense and its received stock, then review evidence.');return;}registerWrite('/api/owner/test-supplier-match',{expense_id:expense.value,receipt_ids,review_note:f.note.value,reviewed:true},'Supplier expense matched.');}));
- if(!options.complete)p.append(el('p','Showing up to 100 recent records per type.','fine'));
+ for(const e of options.expenses.filter(e=>e.matched&&e.match_action_id)){
+  const d=el('details');d.append(el('summary','Correct supplier match '+e.id.slice(-8)+' · '+money(e.amount_cents)),el('p','Release only the current evidence links. Original receipt, expense and recorded payment remain unchanged. Re-match corrected evidence separately.','fine'));const r=financialReviewFields(d);
+  d.append(action('Release reviewed supplier match',()=>{if(!r.check.checked||!r.note.value.trim()){setStatus('Review why the evidence link is incorrect.');return;}registerWrite('/api/owner/test-supplier-release',{expense_id:e.id,expected_action_id:e.match_action_id,review_note:r.note.value,reviewed:true},'Supplier match released; original evidence retained.');}));p.append(d);
+ }
+ if(options.history.length){const history=el('details');history.append(el('summary','Retained supplier matching history'));table(history,['Action','Expense','When','Review'],options.history.map(h=>[human(h.kind),h.evidence.expense_id.slice(-8),textDate(h.recorded_at),h.evidence.review_note]));p.append(history);}
+ if(!options.complete||!options.history_complete)p.append(el('p','Showing up to 100 recent records per type.','fine'));
 }
 function renderProcurement(data){
  const root=panel('Supplier purchases and reorder management (test)');
@@ -833,7 +876,7 @@ function renderCommerceReview(data,stock,reviews){
  for(const [name,amount] of [['Delivered sales gross',data.finance.delivered_gross_cents],['Known net earned sales',data.finance.earned_net_known_cents],['Known deferred collections',data.finance.deferred_net_known_cents],['Mixed refunds awaiting allocation',data.finance.unallocated_refund_net_cents],['Membership collections awaiting recognition',data.finance.membership_net_unrecognized_cents],['Known net FIFO skincare COGS',data.finance.known_cogs_cents],['Reviewed membership earned amount',data.finance.reviewed_membership_earned_cents],['Known completed IV direct cost',data.finance.known_iv_direct_cost_cents],['Known result after recorded costs (partial)',data.finance.known_result_after_recorded_costs_cents],['Known delivered margin before other costs',data.finance.known_delivered_margin_before_other_costs_cents]])metric(costGrid,name,money(amount));
  recognition.append(costGrid,el('p','Unknown or unallocated retail cost units: '+(data.finance.unknown_cost_units+data.finance.unallocated_fulfilled_units)+'; completed IV visits missing direct cost: '+data.finance.unknown_iv_cost_count+'; physical returns not linked to a refund: '+data.finance.unlinked_physical_return_count+'. Known result deducts allocated product/IV costs, approved or paid operating/employer/fee expenses and current approved gross wages once. Inventory purchases and gross payroll payment records are not deducted again. This is not complete profit.','fine'));
  if(data.finance.labor){const labor=data.finance.labor,laborGrid=el('div','','metrics');metric(laborGrid,'Current approved gross wage preparation',money(labor.known_approved_gross_cents));metric(laborGrid,'Pending weekly timesheets',labor.pending_count);metric(laborGrid,'Stale approved weeks',labor.stale_approved_count);finance.append(laborGrid,el('p','Approved wage preparation is not a payroll payment or paid operating expense. No double subtraction. '+(labor.history_complete?'Listed approval history only; unsubmitted work and employer costs are not included.':'Partial approval history; total is incomplete.'),'fine'));}
- finance.append(el('h3','Current supplier purchase reconciliation'));supplierCoverage(finance,data.finance.supplier_coverage);if(data.finance.payroll_coverage){finance.append(el('h3','Current payroll expense reconciliation'));payrollCoverage(finance,data.finance.payroll_coverage);}
+ finance.append(el('h3','Current supplier purchase reconciliation'));supplierCoverage(finance,data.finance.supplier_coverage);costCoverage(finance,data.finance.cost_coverage);if(data.finance.payroll_coverage){finance.append(el('h3','Current payroll expense reconciliation'));payrollCoverage(finance,data.finance.payroll_coverage);}
  finance.append(el('h3','Recorded paid expense categories'));table(finance,['Category','Treatment','Records','Amount'],data.finance.paid_expense_categories.map(x=>[human(x.category),human(x.treatment),x.count,money(x.amount_cents)]));
  finance.append(el('p','Inventory purchases, gross payroll, employer costs, processing fees and capital-review expenses are kept separate from operating expense categories to avoid duplicate profit deductions.','fine'));
  if(data.finance.other_refunded_payment_cents>0)finance.append(el('p','Other refunded payments need historical reconciliation: '+money(data.finance.other_refunded_payment_cents)+'. They are excluded from the cash proxy.','fine'));
@@ -965,6 +1008,7 @@ async function show(name,message=''){
   const sheets=name==='staffTime'?(await api('/api/staff/test-time/sheets')).sheets:null;
   const matches=name==='staffTime'&&role==='owner'?(await api('/api/owner/test-time/payroll-matches')).matches:null;
   const reviews=name==='commerceReview'?(await api('/api/owner/test-finance-reviews')).reviews:null;
+  const costEvidence=name==='commerceReview'?(await api('/api/owner/test-cost-evidence')).options:null;
   const stock=retailOperations&&name==='cart'?(await api('/api/member/test-stock')).stock:retailOperations&&['commerceReview','inventory'].includes(name)&&role==='owner'?(await api('/api/owner/test-retail')).stock:null;
   const invoiceOpts=persistentRegisters&&name==='invoices'?(await api('/api/owner/test-invoice-options')).options:null;
   const supplierOpts=persistentRegisters&&name==='inventory'&&role==='owner'?(await api('/api/owner/test-supplier-options')).options:null;
@@ -973,7 +1017,7 @@ async function show(name,message=''){
   if(name==='overview')overview(data);
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
   else if(name==='cart')renderCart(data.cart,orders,stock);
-  else if(name==='commerceReview'){renderCommerceReview(data.commerce,stock,reviews);if(reviews)renderFinancialReviews(reviews);}
+  else if(name==='commerceReview'){renderCommerceReview(data.commerce,stock,reviews);if(reviews)renderFinancialReviews(reviews);if(costEvidence)renderCostEvidence(costEvidence);}
   else if(name==='paidIv')renderPaidIv(data.iv);
   else if(name==='staffTime')renderStaffTime(data.time,sheets,matches);
   else if(name==='membershipReview')renderMembershipReview(data.review);

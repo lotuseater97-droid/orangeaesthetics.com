@@ -345,7 +345,7 @@ REVOKE ALL ON oa_private.fixture_supplier_receipt_matches FROM PUBLIC,anon,authe
 
 -- Synthetic supplier procurement. Existing retail receipt/movement and expense registers remain authoritative.
 ALTER TABLE oa_private.fixture_business_record_actions DROP CONSTRAINT IF EXISTS fixture_business_record_actions_kind_check;
-ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy','purchase_reduce'));
+ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy','purchase_reduce','supplier_release','cost_evidence_review'));
 CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_orders (
  id uuid PRIMARY KEY,
  organization_id uuid NOT NULL REFERENCES public.oa_organizations(id),
@@ -403,3 +403,23 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_reductions (
 );
 ALTER TABLE oa_private.fixture_supplier_purchase_reductions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_supplier_purchase_reductions FROM PUBLIC,anon,authenticated;
+
+-- Retained cost evidence revisions, not additional expenses, payment events or inventory movements.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_cost_expense_reviews (
+ action_id uuid PRIMARY KEY REFERENCES oa_private.fixture_business_record_actions(request_id) DEFERRABLE INITIALLY DEFERRED,
+ organization_id uuid NOT NULL,
+ expense_id uuid NOT NULL,
+ revision integer NOT NULL CHECK(revision>0),
+ supersedes_id uuid UNIQUE REFERENCES oa_private.fixture_cost_expense_reviews(action_id),
+ FOREIGN KEY(organization_id,expense_id) REFERENCES public.oa_expenses(organization_id,id),
+ UNIQUE(organization_id,expense_id,revision)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_cost_expense_lines (
+ review_id uuid NOT NULL REFERENCES oa_private.fixture_cost_expense_reviews(action_id),
+ target_id uuid NOT NULL,
+ amount_cents integer NOT NULL CHECK(amount_cents BETWEEN 1 AND 10000000),
+ PRIMARY KEY(review_id,target_id)
+);
+ALTER TABLE oa_private.fixture_cost_expense_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_cost_expense_lines ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_cost_expense_reviews,oa_private.fixture_cost_expense_lines FROM PUBLIC,anon,authenticated;

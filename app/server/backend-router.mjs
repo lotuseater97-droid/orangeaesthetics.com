@@ -114,7 +114,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  if(memberAuth?.expenses)routes.push({method:'GET',path:'/api/owner/test-expenses/report',access:'MFA owner dated synthetic expense report'},{method:'POST',path:'/api/owner/test-expenses/paid',access:'MFA owner records invented paid expense evidence'});
  if(memberAuth?.financialReviews)routes.push({method:'GET',path:'/api/owner/test-finance-reviews',access:'MFA owner disposable accounting evidence'},{method:'POST',path:'/api/owner/test-finance-reviews/refund',access:'allocate existing verified test refund'},{method:'POST',path:'/api/owner/test-finance-reviews/membership',access:'review test membership earned amount'},{method:'POST',path:'/api/owner/test-finance-reviews/iv-cost',access:'review completed synthetic IV direct cost'});
  if(memberAuth?.financialReport)routes.push({method:'GET',path:'/api/owner/test-financial-report',access:'MFA owner persistent dated test reporting'});
- if(memberAuth?.businessRegisters)routes.push({method:'GET',path:'/api/owner/test-invoice-options',access:'MFA owner invented invoice options'},{method:'POST',path:'/api/owner/test-invoice-create',access:'MFA owner invented invoice draft'},{method:'POST',path:'/api/owner/test-invoice-change',access:'MFA owner non-commerce invoice review'},{method:'POST',path:'/api/owner/test-invoice-receipt',access:'MFA owner records already received synthetic payment'},{method:'POST',path:'/api/staff/test-task-create',access:'MFA owner/manager invented task'},{method:'POST',path:'/api/staff/test-task-change',access:'MFA authorized task transition'},{method:'GET',path:'/api/owner/test-supplier-options',access:'MFA owner supplier matching evidence'},{method:'POST',path:'/api/owner/test-supplier-match',access:'MFA owner reviewed exact inventory expense match'});
+ if(memberAuth?.businessRegisters)routes.push({method:'GET',path:'/api/owner/test-invoice-options',access:'MFA owner invented invoice options'},{method:'POST',path:'/api/owner/test-invoice-create',access:'MFA owner invented invoice draft'},{method:'POST',path:'/api/owner/test-invoice-change',access:'MFA owner non-commerce invoice review'},{method:'POST',path:'/api/owner/test-invoice-receipt',access:'MFA owner records already received synthetic payment'},{method:'POST',path:'/api/staff/test-task-create',access:'MFA owner/manager invented task'},{method:'POST',path:'/api/staff/test-task-change',access:'MFA authorized task transition'},{method:'GET',path:'/api/owner/test-supplier-options',access:'MFA owner supplier matching evidence'},{method:'POST',path:'/api/owner/test-supplier-match',access:'MFA owner reviewed exact inventory expense match'},{method:'POST',path:'/api/owner/test-supplier-release',access:'MFA owner retained supplier evidence correction'},{method:'GET',path:'/api/owner/test-cost-evidence',access:'MFA owner current cost evidence'},{method:'POST',path:'/api/owner/test-cost-evidence',access:'MFA owner reviewed IV cost or fee evidence allocation'});
  if(memberAuth?.staffTimekeeping)routes.push({method:'POST',path:'/api/owner/test-time/reopen',access:'MFA owner retained premium approval correction'},{method:'GET',path:'/api/owner/test-time/payroll-matches',access:'MFA owner current reviewed payroll expense evidence'},{method:'POST',path:'/api/owner/test-time/payroll-match',access:'MFA owner matches gross payroll expense to approved week'});
  const trusted=sessions.map(s=>{
   if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
@@ -415,10 +415,17 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(!exact(body,fields))fail('VALIDATION','Invalid synthetic purchase action');
     return json(200,{record:await memberAuth.businessRegisters[fn](actor,body)});
    }
+   if(path==='/api/owner/test-cost-evidence'){
+    queryParams(url,[]);await owner(token);
+    if(method==='GET')return json(200,{options:await memberAuth.businessRegisters.costEvidenceOptions(actor)});
+    if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const body=await readJson(req);if(!exact(body,['request_id','expense_id','expected_review_id','allocations','review_note','reviewed']))fail('VALIDATION','Invalid cost evidence review');
+    return json(200,{record:await memberAuth.businessRegisters.costEvidenceReview(actor,body)});
+   }
    if(path==='/api/owner/test-invoice-options'||path==='/api/owner/test-supplier-options'){
     queryParams(url,[]);await owner(token);return json(200,{options:await memberAuth.businessRegisters[path.endsWith('invoice-options')?'invoiceOptions':'supplierOptions'](actor)});
    }
-   if(['/api/owner/test-invoice-create','/api/owner/test-invoice-change','/api/owner/test-invoice-receipt','/api/staff/test-task-create','/api/staff/test-task-change','/api/owner/test-supplier-match'].includes(path)){
+   if(['/api/owner/test-invoice-create','/api/owner/test-invoice-change','/api/owner/test-invoice-receipt','/api/staff/test-task-create','/api/staff/test-task-change','/api/owner/test-supplier-match','/api/owner/test-supplier-release'].includes(path)){
     queryParams(url,[]);await workforce(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const body=await readJson(req),operations={
      '/api/owner/test-invoice-create':['invoiceCreate',['request_id','member_id','quantity','due_on','review_note','reviewed']],
@@ -426,7 +433,8 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
      '/api/owner/test-invoice-receipt':['invoiceReceipt',['request_id','id','expected_balance_cents','amount_cents','method','review_note','reviewed']],
      '/api/staff/test-task-create':['taskCreate',['request_id','title','assignee','due_on']],
      '/api/staff/test-task-change':['taskChange',['request_id','id','expected_status','to']],
-     '/api/owner/test-supplier-match':['supplierMatch',['request_id','expense_id','receipt_ids','review_note','reviewed']]
+     '/api/owner/test-supplier-match':['supplierMatch',['request_id','expense_id','receipt_ids','review_note','reviewed']],
+     '/api/owner/test-supplier-release':['supplierRelease',['request_id','expense_id','expected_action_id','review_note','reviewed']]
     },[fn,fields]=operations[path];
     if(!exact(body,fields))fail('VALIDATION','Invalid synthetic record action');
     return json(200,{record:await memberAuth.businessRegisters[fn](actor,body)});
