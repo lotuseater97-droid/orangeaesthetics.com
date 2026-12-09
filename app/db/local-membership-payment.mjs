@@ -3,6 +3,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createLocalMembershipLedger} from './local-membership-ledger.mjs';
+import {postCommerceSettlement,markCommerceFullyRefunded} from './local-commerce-posting.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {parseVerifiedStripeEvent} from '../lib/webhook-signature.mjs';
 import {mayGrantMembershipCredit} from '../lib/stripe-events.mjs';
@@ -88,6 +89,7 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
     }
     const grant=(await q("INSERT INTO oa_private.fixture_member_grants(member_id,subscription_id,quantity,status,valid_from,expires_at) VALUES($1,$2,$3,'paid',$4,$5) RETURNING id",[order.member_id,subscription.id,order.credit_quantity,at,new Date(t+90*day).toISOString()])).rows[0];
     result=(await q("UPDATE oa_private.fixture_membership_checkouts SET state='paid',subscription_id=$2,grant_id=$3,period_start=$4,period_end=$5 WHERE id=$1 RETURNING *",[order.id,subscription.id,grant.id,at,end])).rows[0];
+    await postCommerceSettlement(q,{kind:'membership',order:result,at});
     await q("UPDATE oa_private.fixture_member_carts SET items=(SELECT COALESCE(jsonb_agg(item ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(items) WITH ORDINALITY AS x(item,ord) WHERE item->>0<>$3),revision=revision+1 WHERE member_id=$1 AND revision=$2",[order.member_id,order.cart_revision,'membership_'+order.plan_code]);
    }
    await q('INSERT INTO oa_private.fixture_membership_payment_events(event_id,checkout_id,fingerprint,recorded_at) VALUES($1,$2,$3,$4)',[event.id,order.id,fingerprint,at]);
@@ -123,6 +125,7 @@ export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
    const changed=(await q("UPDATE oa_private.fixture_member_grants SET status='refunded' WHERE id=$1 AND member_id=$2 AND status='paid' RETURNING id",[order.grant_id,order.member_id])).rows[0];
    if(!changed)fail('CONFLICT','Paid grant unavailable');
    await q("UPDATE oa_private.fixture_membership_checkouts SET state='refunded' WHERE id=$1",[order.id]);
+   await markCommerceFullyRefunded(q,{kind:'membership',order});
    // Historical refund must not suspend a subsequently renewed paid period.
    await q("UPDATE oa_private.fixture_member_subscriptions SET state='past_due',payment_verified=false WHERE member_id=$1 AND id=$2 AND period_start=$3 AND period_end=$4",[order.member_id,order.subscription_id,order.period_start,order.period_end]);
    await q('INSERT INTO oa_private.fixture_membership_refunds(checkout_id,event_id,refund_ref,amount_cents,consumed_credits,refunded_at) VALUES($1,$2,$3,$4,$5,$6)',[order.id,event.id,c.refund_id,c.amount_refunded,consumed,at]);

@@ -2,6 +2,7 @@
 import {randomBytes,createHash} from 'node:crypto';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
+import {postCommerceSettlement} from './local-commerce-posting.mjs';
 import {parseVerifiedStripeEvent} from '../lib/webhook-signature.mjs';
 import {mayGrantMembershipCredit} from '../lib/stripe-events.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
@@ -115,7 +116,8 @@ export function createLocalStripeMembershipBridge({db,membershipPayment,createMe
       }
       if(!sub)fail('CONFLICT','Provider subscription period changed');
       const grant=(await q("INSERT INTO oa_private.fixture_member_grants(member_id,subscription_id,quantity,status,valid_from,expires_at) VALUES($1,$2,$3,'paid',$4,$5) RETURNING id",[first.member_id,sub.id,first.credit_quantity,stamp(data.start),stamp(data.start+90*day)])).rows[0];
-      await q("UPDATE oa_private.fixture_membership_checkouts SET state='paid',subscription_id=$2,grant_id=$3,period_start=$4,period_end=$5 WHERE id=$1",[order.id,sub.id,grant.id,stamp(data.start),stamp(data.end)]);
+      const settled=(await q("UPDATE oa_private.fixture_membership_checkouts SET state='paid',subscription_id=$2,grant_id=$3,period_start=$4,period_end=$5 WHERE id=$1 RETURNING *",[order.id,sub.id,grant.id,stamp(data.start),stamp(data.end)])).rows[0];
+      await postCommerceSettlement(q,{kind:'membership',order:settled,at:stamp(at)});
       if(order.cart_revision!==null)await q("UPDATE oa_private.fixture_member_carts SET items=(SELECT COALESCE(jsonb_agg(item ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(items) WITH ORDINALITY AS x(item,ord) WHERE item->>0<>$3),revision=revision+1 WHERE member_id=$1 AND revision=$2",[first.member_id,order.cart_revision,'membership_'+first.plan_code]);
       result='paid';
      }

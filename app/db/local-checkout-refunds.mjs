@@ -5,6 +5,7 @@ import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runne
 import {parseVerifiedStripeEvent} from '../lib/webhook-signature.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
+import {markCommerceFullyRefunded} from './local-commerce-posting.mjs';
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const safeCents=n=>Number.isSafeInteger(n)&&n>0&&n<=99999999;
 const mapping={
@@ -64,7 +65,7 @@ export function createLocalCheckoutRefunds({db,secret,now=()=>Date.now()}={}){
      const changed=(await q("UPDATE oa_private.fixture_member_grants SET status=$3 WHERE id=$1 AND member_id=$2 AND status IN ('paid','review') RETURNING id",[order.grant_id,order.member_id,next===order.amount_cents?'refunded':'review'])).rows[0];
      if(!changed)fail('CONFLICT','Paid grant unavailable');
     }else await q('INSERT INTO oa_private.fixture_test_purchase_refunds(refund_ref,purchase_id,event_id,amount_cents,refunded_at) VALUES($1,$2,$3,$4,$5)',[r.id,order.id,event.id,r.amount,at]);
-    if(next===order.amount_cents)await q("UPDATE oa_private."+m.orders+" SET state='refunded' WHERE id=$1",[order.id]);
+    if(next===order.amount_cents){await q("UPDATE oa_private."+m.orders+" SET state='refunded' WHERE id=$1",[order.id]);await markCommerceFullyRefunded(q,{kind,order});}
     if(ownerAction)await q('INSERT INTO oa_private.fixture_owner_refund_actions(refund_ref,order_id,kind,actor_id,reason,expected_refunded_cents,amount_cents,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[r.id,order.id,kind,ownerAction.actor_id,ownerAction.reason,ownerAction.expected_refunded_cents,r.amount,at]);
    }
    return {order_id:order.id,kind,refund_cents:next,net_cents:order.amount_cents-next,state:next===order.amount_cents?'refunded':'partially_refunded',requires_review:kind==='membership',mode:'synthetic_test'};

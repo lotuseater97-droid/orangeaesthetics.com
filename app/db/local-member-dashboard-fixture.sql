@@ -250,3 +250,19 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_retail_receipts (
 ALTER TABLE oa_private.fixture_retail_reservations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_retail_receipts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_retail_reservations,oa_private.fixture_retail_receipts FROM PUBLIC,anon,authenticated;
+
+-- Link each verified disposable settlement to the existing business invoice/payment schema.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_commerce_invoice_links (
+ organization_id uuid NOT NULL,
+ member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
+ membership_id uuid UNIQUE REFERENCES oa_private.fixture_membership_checkouts(id),
+ purchase_id uuid UNIQUE REFERENCES oa_private.fixture_member_test_purchases(id),
+ invoice_id uuid PRIMARY KEY,
+ payment_id uuid NOT NULL UNIQUE,
+ posted_at timestamptz NOT NULL,
+ FOREIGN KEY(organization_id,invoice_id) REFERENCES public.oa_invoices(organization_id,id),
+ FOREIGN KEY(organization_id,payment_id) REFERENCES public.oa_payments(organization_id,id),
+ CHECK((membership_id IS NULL)<>(purchase_id IS NULL))
+);
+ALTER TABLE oa_private.fixture_commerce_invoice_links ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_commerce_invoice_links FROM PUBLIC,anon,authenticated;

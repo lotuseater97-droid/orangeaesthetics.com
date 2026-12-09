@@ -3,6 +3,7 @@ import {createHmac,createHash} from 'node:crypto';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
+import {summarizeMoney} from '../lib/owner-metrics.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const orders=`
@@ -69,20 +70,30 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   requireOwner(actor);
   const at=now(),date=new Date(at).toISOString();
   const sql=`WITH orders AS (${orders}), listing AS (
-   SELECT o.*,a.username FROM orders o JOIN oa_private.fixture_member_accounts a ON a.id=o.member_id ORDER BY o.created_at DESC,o.id LIMIT 101
+   SELECT o.*,a.username,l.invoice_id FROM orders o JOIN oa_private.fixture_member_accounts a ON a.id=o.member_id LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.organization_id=$2 AND ((o.kind='membership' AND l.membership_id=o.id) OR (o.kind='purchase' AND l.purchase_id=o.id)) ORDER BY o.created_at DESC,o.id LIMIT 101
   ), credit_actions AS (
    SELECT a.username,x.kind,x.reason,x.occurred_at,x.actor_id,r.id AS redemption_id,r.grant_id,r.status
    FROM oa_private.fixture_credit_actions x JOIN oa_private.fixture_member_redemptions r ON r.id=x.redemption_id
    JOIN oa_private.fixture_member_accounts a ON a.id=r.member_id ORDER BY x.occurred_at DESC,x.id LIMIT 101
   )
   SELECT
+   (SELECT jsonb_build_object(
+     'outstanding_invoice_cents',COALESCE((SELECT sum(i.balance_cents) FROM public.oa_invoices i WHERE i.organization_id=$2 AND i.status IN ('issued','partially_paid')),0),
+     'overdue_invoice_cents',COALESCE((SELECT sum(i.balance_cents) FROM public.oa_invoices i WHERE i.organization_id=$2 AND i.status IN ('issued','partially_paid') AND i.due_at<$1),0),
+     'other_settled_receipts_cents',COALESCE((SELECT sum(p.amount_cents) FROM public.oa_payments p WHERE p.organization_id=$2 AND p.status='succeeded' AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.organization_id=p.organization_id AND l.payment_id=p.id)),0),
+     'other_refunded_payment_cents',COALESCE((SELECT sum(p.amount_cents) FROM public.oa_payments p WHERE p.organization_id=$2 AND p.status='refunded' AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.organization_id=p.organization_id AND l.payment_id=p.id)),0),
+     'paid_operating_expenses_cents',COALESCE((SELECT sum(e.amount_cents) FROM public.oa_expenses e WHERE e.organization_id=$2 AND e.status='paid'),0),
+     'linked_orders', (SELECT count(*) FROM oa_private.fixture_commerce_invoice_links WHERE organization_id=$2)
+   )) AS finance,
    (SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.recorded_at DESC,x.refund_ref),'[]'::jsonb) FROM (SELECT refund_ref,order_id,kind,reason,amount_cents,recorded_at FROM oa_private.fixture_owner_refund_actions ORDER BY recorded_at DESC,refund_ref LIMIT 101) x) AS refund_actions,
    (SELECT jsonb_build_object('gross_cents',COALESCE(sum(amount_cents) FILTER(WHERE state IN ('paid','refunded')),0),'refund_cents',COALESCE(sum(refunded_cents),0),'net_cents',COALESCE(sum(amount_cents-refunded_cents) FILTER(WHERE state IN ('paid','refunded')),0),'pending_cents',COALESCE(sum(amount_cents) FILTER(WHERE state='pending' AND (expires_at>$1 OR payment_source='stripe_test')),0),'expired_count',count(*) FILTER(WHERE state='pending' AND expires_at<=$1 AND payment_source='fixture'),'order_count',count(*)) FROM orders) AS totals,
    COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l.created_at DESC,l.id) FROM listing l),'[]'::jsonb) AS records,
    COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.occurred_at DESC,a.redemption_id) FROM credit_actions a),'[]'::jsonb) AS credit_actions`;
-  const r=(await db.query(sql,[date])).rows[0];
+  const r=(await db.query(sql,[date,syntheticIds.org])).rows[0];
   for(const n of Object.values(r.totals))if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid fixture accounting totals');
-  return {totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
+  for(const n of Object.values(r.finance))if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid fixture financial totals');
+  const cash=summarizeMoney({charges:[{amount_cents:r.totals.gross_cents},{amount_cents:r.finance.other_settled_receipts_cents}],refunds:[{amount_cents:r.totals.refund_cents}],expenses:[{amount_cents:r.finance.paid_operating_expenses_cents}]});
+  return {finance:{...r.finance,net_recorded_cash_before_other_costs_cents:cash.net_cash_before_other_costs_cents,profitability_available:false,reason:'Recognized revenue, clinical delivery, product costs, processing fees and payroll are not fully reconciled.'},totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
  }
  return Object.freeze({own,confirm,owner,refund});
 }

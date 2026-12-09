@@ -3,6 +3,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
+import {postCommerceSettlement} from './local-commerce-posting.mjs';
 import {parseVerifiedStripeEvent} from '../lib/webhook-signature.mjs';
 import {paidCheckoutCandidate} from '../lib/paid-checkout-policy.mjs';
 import {referenceCartCatalog} from '../lib/reference-member-cart-catalog.mjs';
@@ -81,6 +82,7 @@ export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now(),retail
     if(order.stock_managed&&!retailOperations)fail('CONFLICT','Stock-managed payment requires stock operations');
     const settledAt=order.stock_managed?await retailOperations.verifyPayment(q,order):at;
     result=(await q("UPDATE oa_private.fixture_member_test_purchases SET state='paid',paid_at=$2 WHERE id=$1 RETURNING *",[order.id,settledAt])).rows[0];
+    await postCommerceSettlement(q,{kind:'purchase',order:result,at:settledAt});
     await q("UPDATE oa_private.fixture_member_carts SET items='[]'::jsonb,revision=revision+1 WHERE member_id=$1 AND revision=$2",[order.member_id,order.cart_revision]);
    }
    await q('INSERT INTO oa_private.fixture_test_purchase_events(event_id,purchase_id,fingerprint,recorded_at) VALUES($1,$2,$3,$4)',[candidate.eventId,order.id,fingerprint,at]);
