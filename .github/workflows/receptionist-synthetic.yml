@@ -78,5 +78,5 @@ jobs:
         with:
           name: receptionist-portable-${{ github.sha }}
           path: ${{ runner.temp }}/oa-portable/
-          retention-days: 3
+          retention-days: 14
           if-no-files-found: error
