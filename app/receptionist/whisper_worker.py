@@ -53,7 +53,33 @@ def decode(req):
         raise ValueError("Invalid bounded audio")
     return pcm,rate
 
-def handle(req,model):
+# Hints are fixed context vocabulary, not caller data or forced output.
+# Separate experimental profile; the original greedy adapter is unchanged by default.
+HINTS = {
+    "en": {
+        "menu": "services, prices, hours, appointment, request a visit, callback, memberships, staff, zero, one, two, three, four, five, six",
+        "price": "Botox, Dysport, Xeomin, fillers, microneedling, PRP, laser hair removal, IV therapy, NAD plus, staff, repeat, menu, zero, one, two, three, four, five, six, seven, eight, nine",
+        "service": "Botox, Dysport, Xeomin, fillers, microneedling, PRP, laser hair removal, IV therapy, NAD plus, general callback, staff, repeat, menu, zero, one, two, three, four, five, six, seven, eight, nine",
+    },
+    "es": {
+        "menu": "servicios, precios, horario, cita, solicitar cita, solicitud de cita, devolución de llamada, membresías, personal, cero, uno, dos, tres, cuatro, cinco, seis",
+        "price": "Botox, Dysport, Xeomin, rellenos, microagujas, PRP, depilación láser, terapia intravenosa, NAD plus, personal, repetir, menú, cero, uno, dos, tres, cuatro, cinco, seis, siete, ocho, nueve",
+        "service": "Botox, Dysport, Xeomin, rellenos, microagujas, PRP, depilación láser, terapia intravenosa, NAD plus, llamada, personal, repetir, menú, cero, uno, dos, tres, cuatro, cinco, seis, siete, ocho, nueve",
+    }
+}
+
+def transcribe_options(lang,context,profile="plain"):
+    if profile not in ("plain","contextual"):
+        raise ValueError("Unknown local decoder profile")
+    options=dict(language=lang,task="transcribe",beam_size=1,temperature=0.0,
+                 condition_on_previous_text=False,word_timestamps=True,vad_filter=False,
+                 log_prob_threshold=MIN_SEGMENT_LOGPROB,no_speech_threshold=MAX_NO_SPEECH,
+                 compression_ratio_threshold=2.4)
+    if profile=="contextual" and context in HINTS[lang]:
+        options.update(beam_size=3,hotwords=HINTS[lang][context])
+    return options
+
+def handle(req,model,profile="plain"):
     pcm,rate=decode(req)
     if audioop.rms(pcm,2)<120:
         return rejected()
@@ -61,13 +87,13 @@ def handle(req,model):
         pcm,_=audioop.ratecv(pcm,2,1,8000,16000,None)
     import numpy as np
     audio=np.frombuffer(pcm,dtype="<i2").astype(np.float32)/32768.0
-    segments,_=model.transcribe(audio,language=req["lang"],task="transcribe",beam_size=1,temperature=0.0,condition_on_previous_text=False,word_timestamps=True,vad_filter=False,log_prob_threshold=MIN_SEGMENT_LOGPROB,no_speech_threshold=MAX_NO_SPEECH,compression_ratio_threshold=2.4)
+    segments,_=model.transcribe(audio,**transcribe_options(req["lang"],req.get("context","legacy"),profile))
     return inspect_segments(segments)
 
 def emit(value):
     print(json.dumps(value,ensure_ascii=True,separators=(",",":")),flush=True)
 
-def main():
+def main(profile="plain"):
     p=argparse.ArgumentParser()
     p.add_argument("--synthetic",action="store_true",required=True)
     p.add_argument("--en-model",required=True)
@@ -88,7 +114,7 @@ def main():
         req=None
         try:
             req=json.loads(line)
-            result=handle(req,model)
+            result=handle(req,model,profile)
             if sys.platform.startswith("linux"):
                 import resource
                 result["peakRssKiB"]=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss

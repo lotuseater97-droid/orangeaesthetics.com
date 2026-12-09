@@ -127,7 +127,8 @@
         "schedule a visit",
         "arrange a visit",
         "i would like to arrange a visit",
-        "i'd like to arrange a visit"
+        "i'd like to arrange a visit",
+        "request a visit"
       ],
       "callback": [
         "callback",
@@ -196,7 +197,8 @@
         "hacer una cita",
         "quisiera hacer una cita",
         "quiero una cita",
-        "reservar una cita"
+        "reservar una cita",
+        "solicitar cita"
       ],
       "llamada": [
         "llamada",

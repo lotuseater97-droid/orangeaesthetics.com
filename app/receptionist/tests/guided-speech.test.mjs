@@ -49,3 +49,16 @@ test("engine never treats spoken selection as keypad confirmation or a contact n
  r=step(r.state,e("2025550101","keypad"));assert.equal(r.state.phase,"confirm");assert.equal(step(r.state,e("1")).request,null);
  assert.equal(step(r.state,e("1","keypad")).request.service,"xeomin");
 });
+
+test("announced visit-request phrase is recognized exactly in both menu languages",()=>{
+ for(const [lang,phrase] of [["en","request a visit"],["es","solicitar cita"]]){
+  const text=guidedText(speech(phrase),lang,"menu");
+  assert.ok(text);
+  const r=step(fresh(lang),{synthetic:true,channel:"call",sessionId:"demo-advertised",eventId:"demo-1",type:"speech",text,confidence:.95});
+  assert.equal(r.state.phase,"service");assert.equal(r.request,null);
+  for(const wrong of [phrase+" tomorrow",phrase+" or callback",lang==="en"?"do not "+phrase:"no "+phrase,lang==="en"?"request a":"solicitud de"]){
+   assert.equal(guidedText(speech(wrong),lang,"menu"),"")
+  }
+  assert.equal(guidedText(speech(phrase,.64),lang,"menu"),"");assert.equal(guidedText(speech(phrase),lang,"restricted"),"");
+ }
+});

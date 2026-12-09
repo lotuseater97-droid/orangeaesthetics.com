@@ -31,3 +31,8 @@ class GuidedTests(unittest.TestCase):
             self.assertNotIn(word,restricted)
             self.assertNotIn(high,menu)
             self.assertIn(high,price)
+
+    def test_advertised_visit_alias_is_in_menu_not_restricted(self):
+        for lang,phrase in (("en","request a visit"),("es","solicitar cita")):
+            self.assertIn(phrase,json.loads(grammar_for(Model(),lang,"menu")[0]))
+            self.assertNotIn(phrase,json.loads(grammar_for(Model(),lang,"restricted")[0]))
