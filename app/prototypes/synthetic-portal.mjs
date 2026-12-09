@@ -158,9 +158,9 @@ function renderAccountingExceptions(){
    result.append(el('h3','Expense date and ordinary classification review'));
    for(const e of options.expenses){
     const d=el('details');d.dataset.expenseAccounting=e.id;d.append(el('summary',human(e.category)+' · '+money(e.amount_cents)+' · '+e.id.slice(-8)),el('p','Original category '+human(e.original_category)+'; incurred '+e.incurred_on+'; original paid date '+(e.original_paid_on??'Unknown')+'; current paid date '+(e.paid_on??'Unknown')));
-    if(e.status==='paid'){const box=el('div'),date=timeInput('date','Corrected paid date',e.paid_on??'');date.min=e.incurred_on;box.append(date);const f=financialReviewFields(box);
+    if(e.status==='paid'){const box=el('div'),date=timeInput('date','Corrected paid date',e.paid_on??'');box.dataset.expenseDateReview='true';date.min=e.incurred_on;box.append(date);const f=financialReviewFields(box);
      box.append(action('Save reviewed expense date',()=>{if(!date.value||!f.check.checked||!f.note.value.trim()){setStatus('Review the corrected paid date.');return;}registerWrite('/api/owner/test-expense-date-review',{expense_id:e.id,expected_evidence_id:e.payment_evidence_id,paid_on:date.value,review_note:f.note.value,reviewed:true},'Expense date correction retained.');}));d.append(box);}
-    if(['other','equipment'].includes(e.original_category)){const box=el('div'),category=timeSelect('Reviewed ordinary expense category',options.categories.map(c=>[c,human(c)]));category.value=e.category;box.append(el('p','Only supported ordinary categories or return to unresolved equipment/other review. No capital depreciation, inventory, wage or fee classification is inferred.','fine'),category);const f=financialReviewFields(box);
+    if(['other','equipment'].includes(e.original_category)){const box=el('div'),category=timeSelect('Reviewed ordinary expense category',options.categories.map(c=>[c,human(c)]));box.dataset.expenseClassificationReview='true';category.value=e.category;box.append(el('p','Only supported ordinary categories or return to unresolved equipment/other review. No capital depreciation, inventory, wage or fee classification is inferred.','fine'),category);const f=financialReviewFields(box);
      box.append(action('Save reviewed expense classification',()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Review the ordinary expense classification.');return;}registerWrite('/api/owner/test-expense-classification-review',{expense_id:e.id,expected_review_id:e.classification_review_id,category:category.value,review_note:f.note.value,reviewed:true},'Expense classification retained.');}));d.append(box);}
     result.append(d);
    }
@@ -194,6 +194,7 @@ function renderMerchantEvidence(){
     d.append(action('Save reviewed deposit evidence',()=>save('match')));if(prior)d.append(action('Release reviewed deposit match',()=>save('release')));return d;
    };
    result.append(form());for(const batch of options.batches)result.append(form(batch));
+   result.append(el('h3','Retained deposit evidence revisions'));table(result,['Statement','Revision','Recorded date','Gross','Refunds','Fees','Net','Review'],(options.history??[]).map(h=>[h.result.statement_ref,h.result.revision,h.result.deposited_on??'Released',money(h.result.gross_cents),money(h.result.refund_cents),money(h.result.fee_cents),money(h.result.net_cents),h.evidence.review_note]));
    if(!options.complete)result.append(el('p','Showing bounded current records; full retained evidence remains in the database.','fine'));setStatus('Deposit evidence loaded.');
   }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
  }),result);

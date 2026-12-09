@@ -219,7 +219,8 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
  }
  async function merchantOptions(actor){
   guard(actor,['owner']);const {payments,batches,coverage}=await merchantEvidence(db.query);
-  return {payments:payments.slice(-100),batches:batches.slice(0,100),coverage,complete:payments.length<=100&&batches.length<=100,mode:'synthetic_test'};
+  const history=(await db.query("SELECT request_id,result,evidence,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='merchant_deposit_review' ORDER BY recorded_at DESC,request_id LIMIT 101",[org])).rows;
+  return {payments:payments.slice(-100),batches:batches.slice(0,100),history:history.slice(0,100),coverage,complete:payments.length<=100&&batches.length<=100&&history.length<=100,mode:'synthetic_test'};
  }
  async function merchantDepositReview(actor,p){
   guard(actor,['owner']);
