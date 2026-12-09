@@ -905,7 +905,26 @@ test('MFA owner simulated refunds are bounded by the reviewed balance and retain
  const token=(await auth.login({username,password})).token,actor=await auth.verify(token);
  await auth.cart.change(actor,{operation:'replace',items:[['neocutis_bio_serum_firm_30ml',1]],expected_revision:0});
  const order=await auth.purchaseCheckout.reserve(actor,{expected_revision:1});
- await auth.checkoutReview.confirm(actor,{kind:'purchase',order_id:order.id,expected_amount_cents:29000});
+ const ownerActor={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true};
+ const before=await auth.checkoutReview.owner(ownerActor);
+ assert.equal(before.finance.linked_orders,0);assert.equal(before.finance.outstanding_invoice_cents,0);assert.equal(before.totals.pending_cents,29000);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_invoices')).rows[0].n,0);
+ await Promise.all([auth.checkoutReview.confirm(actor,{kind:'purchase',order_id:order.id,expected_amount_cents:29000}),auth.checkoutReview.confirm(actor,{kind:'purchase',order_id:order.id,expected_amount_cents:29000})]);
+ const linked=(await db.query('SELECT invoice_id,payment_id FROM oa_private.fixture_commerce_invoice_links WHERE purchase_id=$1',[order.id])).rows[0];
+ assert.ok(linked.invoice_id);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,1);
+ const memberDashboard=await auth.dashboard(actor);assert.equal(memberDashboard.invoices[0].status,'paid');assert.equal(memberDashboard.invoices[0].balance_cents,0);assert.equal(memberDashboard.receipts[0].amount_cents,29000);
+ const contact=(await db.query('SELECT contact_id FROM oa_private.fixture_member_contacts WHERE member_id=$1',[actor.user_id])).rows[0].contact_id;
+ const invoice=(await db.query("INSERT INTO public.oa_invoices(organization_id,contact_id,status,total_cents,balance_cents,due_at) VALUES($1,$2,'partially_paid',10000,8000,$3) RETURNING id",[i.org,contact,new Date(now-86400000).toISOString()])).rows[0].id;
+ await db.query("INSERT INTO public.oa_payments(organization_id,invoice_id,amount_cents,method,status) VALUES($1,$2,2000,'cash','succeeded')",[i.org,invoice]);
+ await db.query("INSERT INTO public.oa_invoices(organization_id,contact_id,status,total_cents,balance_cents) VALUES($1,$2,'draft',99999,99999)",[i.org,contact]);
+ await db.query("INSERT INTO public.oa_expenses(organization_id,category,amount_cents,incurred_on,status) VALUES($1,'fixture_cost',1500,'2026-12-08','paid')",[i.org]);
+ await db.query("INSERT INTO public.oa_expenses(organization_id,category,amount_cents,incurred_on,status) VALUES($1,'fixture_unpaid',99999,'2026-12-08','approved')",[i.org]);
+ await db.query("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Other test org')",[i.otherOrg]);
+ const otherContact=(await db.query("INSERT INTO public.oa_contacts(organization_id,display_name) VALUES($1,'Other invented contact') RETURNING id",[i.otherOrg])).rows[0].id;
+ await db.query("INSERT INTO public.oa_invoices(organization_id,contact_id,status,total_cents,balance_cents,due_at) VALUES($1,$2,'issued',500000,500000,$3)",[i.otherOrg,otherContact,new Date(now-86400000).toISOString()]);
+ const moneyReport=await auth.checkoutReview.owner(ownerActor);
+ assert.equal(moneyReport.finance.linked_orders,1);assert.equal(moneyReport.finance.other_settled_receipts_cents,2000);assert.equal(moneyReport.finance.outstanding_invoice_cents,8000);assert.equal(moneyReport.finance.overdue_invoice_cents,8000);assert.equal(moneyReport.finance.paid_operating_expenses_cents,1500);
+ assert.equal(moneyReport.finance.net_recorded_cash_before_other_costs_cents,29500);assert.equal(moneyReport.finance.profitability_available,false);
  const call=async(credential,body)=>{const res=await fetch(runtime.origin+'/api/owner/test-refund',{method:'POST',headers:{authorization:'Bearer '+credential,origin:runtime.origin,'content-type':'application/json'},body:JSON.stringify(body)});return {status:res.status,json:await res.json()};};
  const draft={kind:'purchase',order_id:order.id,request_id:randomUUID(),amount_cents:1000,expected_refunded_cents:0,reason:'customer_request'};
  for(const denied of [token,manager,other])assert.equal((await call(denied,draft)).status,403);
@@ -918,6 +937,10 @@ test('MFA owner simulated refunds are bounded by the reviewed balance and retain
  assert.equal((await call(owner,{...draft,request_id:randomUUID(),amount_cents:28000,expected_refunded_cents:1000,reason:'test_correction'})).status,200);
  const data=await auth.checkoutReview.owner({role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true});
  assert.equal(data.totals.net_cents,0);assert.equal(data.refund_actions.length,2);assert.equal(data.records[0].status,'refunded');
+ assert.equal(data.finance.net_recorded_cash_before_other_costs_cents,500);assert.equal(data.finance.outstanding_invoice_cents,8000);assert.equal(data.finance.linked_orders,1);
+ assert.equal((await db.query('SELECT status,balance_cents::int AS balance FROM public.oa_invoices WHERE id=$1',[linked.invoice_id])).rows[0].status,'refunded');
+ assert.equal((await db.query('SELECT status,amount_cents::int AS amount FROM public.oa_payments WHERE id=$1',[linked.payment_id])).rows[0].status,'refunded');
+ assert.equal(data.finance.other_refunded_payment_cents,0);
 });
 
 test('stock-managed local purchases serialize inventory holds and fulfillment, release expired and fully refunded reservations',async t=>{
