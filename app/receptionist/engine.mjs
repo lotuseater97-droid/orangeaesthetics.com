@@ -123,6 +123,7 @@ function step(state,event,catalog={},approved=null){
  validateEvent(event);let s={...fresh(),...state},t=normalize(event.text),l=()=>labels[s.lang],reply=(message,action="reply",request=null,contentVersion=null)=>({state:s,message,action,request,...(contentVersion===null?{}:{contentVersion})});
  const reset=()=>{let stopped=s.stopped;s={...fresh(s.lang),stopped}};
  const good=()=>{s.retries=0;};
+ const confirmReadback=()=>{const label=serviceLabel(s.service,s.lang);if(event.channel!=="call")return (s.lang==="es"?"Servicio: ":"Service: ")+label+". "+(s.lang==="es"?"Número: ":"Number: ")+s.phone+". "+l().confirm;const words=s.lang==="es"?["cero","uno","dos","tres","cuatro","cinco","seis","siete","ocho","nueve"]:["zero","one","two","three","four","five","six","seven","eight","nine"];const number=s.phone.slice(2).split("").map(d=>words[Number(d)]).join(", ");return s.lang==="es"?"Servicio: "+label+". Número de devolución de llamada: "+number+". Marque uno para enviar la solicitud, dos para corregir el número, o numeral para repetir. Esto no confirma una cita.":"Service: "+label+". Callback number: "+number+". Press one to submit the request, two to correct the number, or pound to repeat. This is not an appointment booking."};
  const unknown=()=>{s.retries++;if(s.retries>=3){reset();return reply(l().human,"handoff")}return reply(l().unknown)};
  const askPhone=(kind,service=null)=>{s.phase="number";s.kind=kind;s.service=service;s.phone=null;s.retries=0;return reply(l().number)};
  const priceAnswer=(key)=>{const p=catalog[key],stale=approved!==null&&(approved.version===null||s.phase==="price_confirm"&&s.priceVersion!==approved.version);s.phase="menu";s.service=null;s.priceVersion=null;s.retries=0;const valid=!stale&&p?.approved===true&&typeof p[s.lang]==="string"&&p[s.lang].length<=250;return reply(valid?p[s.lang]:l().noquote,"reply",null,valid?approved?.version??null:null)};
@@ -150,7 +151,7 @@ function step(state,event,catalog={},approved=null){
  if(["menu","main menu","back","atras","inicio"].includes(t)){reset();return reply(l().menu)}
  if(["0","staff","human","operator","personal","persona","recepcionista","speak to staff","hablar con personal"].includes(t)){reset();return reply(l().human,"handoff")}
  if(["bye","goodbye","adios","exit"].includes(t)){reset();return reply(l().end,"end")}
- if(["repeat","repetir"].includes(t)){const k={number:"number",confirm:"confirm",service:"which",price:"pricing"}[s.phase]??"menu";if(s.phase==="price_confirm")return priceConfirm();return ["service","price"].includes(s.phase)?chooseReply(k):reply(l()[k])}
+ if(["repeat","repetir"].includes(t)){const k={number:"number",confirm:"confirm",service:"which",price:"pricing"}[s.phase]??"menu";if(s.phase==="price_confirm")return priceConfirm();if(s.phase==="confirm")return reply(confirmReadback());return ["service","price"].includes(s.phase)?chooseReply(k):reply(l()[k])}
  if(s.phase==="price_confirm"){
   if(event.type==="keypad"&&t==="1")return priceAnswer(s.service);
   if(event.type==="keypad"&&t==="2"){s.service=null;s.priceVersion=null;s.phase="price";good();return chooseReply("pricing")}return unknown()
@@ -158,7 +159,7 @@ function step(state,event,catalog={},approved=null){
  if(s.phase==="number"){
   if(event.channel==="call"&&event.type==="speech")return unknown();
   const p=fictionalPhone(event.text);if(!p)return unknown();
-  s.phone=p;s.phase="confirm";s.retries=0;return reply((s.lang==="es"?"Servicio: ":"Service: ")+serviceLabel(s.service,s.lang)+". "+(s.lang==="es"?"Número: ":"Number: ")+p+". "+l().confirm)
+  s.phone=p;s.phase="confirm";s.retries=0;return reply(confirmReadback())
  }
  if(s.phase==="confirm"){
   if(event.channel==="call"&&event.type==="speech")return unknown();

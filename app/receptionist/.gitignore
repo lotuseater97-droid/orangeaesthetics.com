@@ -1,0 +1,6 @@
+receptionist.local.json
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+__pycache__/

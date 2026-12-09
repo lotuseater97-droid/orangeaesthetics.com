@@ -17,3 +17,10 @@ test("ambiguous service and invalid contact rejected",()=>{assert.equal(serviceO
 test("repeated unknown leads to handoff",()=>{let r={state:fresh()};for(let i=0;i<3;i++)r=step(r.state,e("blarg"));assert.equal(r.action,"handoff")});
 test("synthetic guard and no unsupported events",()=>{assert.throws(()=>step(fresh(),{...e("hello"),synthetic:false}));assert.throws(()=>step(fresh(),{...e("hello"),sessionId:"customer"}));assert.throws(()=>step(fresh(),e("hello","speech")));assert.throws(()=>step(fresh(),e("x".repeat(257))))});
 test("correction and hangup don't create requests",()=>{let r=step(fresh(),e("callback"));r=step(r.state,e("2025550101"));r=step(r.state,e("no"));assert.equal(r.state.phase,"number");r=step(r.state,e("","hangup"));assert.equal(r.request,null);assert.equal(r.action,"end")});
+
+test("call confirmation reads digits individually in both languages, repeat retains full readback and no request",()=>{
+ for(const lang of ["en","es"]){let r=step(fresh(lang),e("5","keypad"));r=step(r.state,e("2025550101","keypad"));const first=r.message;
+ assert.match(first,lang==="en"?/two, zero, two, five, five, five, zero, one, zero, one/:/dos, cero, dos, cinco, cinco, cinco, cero, uno, cero, uno/);
+ r=step(r.state,e("repeat"));assert.equal(r.message,first);assert.equal(r.request,null);r=step(r.state,e("1","speech",{confidence:.99}));assert.equal(r.request,null);
+ assert.equal(step(r.state,e("1","keypad")).request.phone,"+12025550101")}
+});

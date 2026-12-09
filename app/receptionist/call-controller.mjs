@@ -44,7 +44,7 @@ export class DemoCall {
   else if(type==="text"&&text==="menu"||type==="speech"&&text==="menu")message=prompts[this.lang].menu;
   if(type==="speech"&&!text&&r.action==="reply"&&message)message+=" "+guidedPrompt(this.lang,this.phase);
   if(this.phase==="number")message=prompts[this.lang].digits;
-  if(this.phase==="confirm"&&message)message=message+" "+prompts[this.lang].confirm;
+  if(this.phase==="confirm"&&message&&type==="speech"&&!text)message=message+" "+prompts[this.lang].confirm;
   return this.say(message,r.action,r.requestId);
  }
  async digit(d){
