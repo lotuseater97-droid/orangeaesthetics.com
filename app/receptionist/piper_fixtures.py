@@ -17,7 +17,7 @@ def validate_cases(raw, mode):
             raise ValueError("Invalid synthetic phrase")
     return raw
 
-def generate(cases, voices, output, mode):
+def generate(cases, voices, output, mode, voice_assets=None):
     duration_limit = 8 if mode == "recognition" else 75
     output.mkdir()
     records = []
@@ -31,7 +31,7 @@ def generate(cases, voices, output, mode):
             raise ValueError("Synthetic fixture exceeds bounded telephone PCM")
         (output/f"{i}.pcm").write_bytes(result)
         records.append({"index":i,"lang":row["lang"],"sha256":hashlib.sha256(result).hexdigest(),"seconds":round(len(result)/16000,3),"generationMs":round((time.perf_counter()-start)*1000)})
-    (output/"manifest.json").write_text(json.dumps({"synthetic":True,"mode":mode,"records":records},indent=2),encoding="utf-8")
+    (output/"manifest.json").write_text(json.dumps({"synthetic":True,"mode":mode,"records":records,**({"voiceAssets":voice_assets} if voice_assets is not None else {})},indent=2),encoding="utf-8")
     print("PIPER_FIXTURES "+json.dumps({"mode":mode,"count":len(records),"maxGenerationMs":max(r["generationMs"] for r in records),"maxSeconds":max(r["seconds"] for r in records)}))
 
 def main():
@@ -53,6 +53,13 @@ def main():
             p.error("Existing local Piper model and configuration required")
     from piper_tts import PiperVoice
     voices={lang:PiperVoice.load(str(path),use_cuda=False) for lang,path in paths.items()}
-    generate(cases,voices,Path(args.out),args.mode)
+    assets = {}
+    for lang,path in paths.items():
+        with path.open("rb") as f:
+            digest = hashlib.file_digest(f,"sha256").hexdigest()
+        with Path(str(path)+".json").open("rb") as f:
+            config_digest = hashlib.file_digest(f,"sha256").hexdigest()
+        assets[lang]={"name":path.name,"sha256":digest,"configSha256":config_digest}
+    generate(cases,voices,Path(args.out),args.mode,assets)
 if __name__=="__main__":
     main()
