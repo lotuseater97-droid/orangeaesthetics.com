@@ -61,3 +61,108 @@ jobs:
           fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
       - name: Verify actual dynamic neural responses through local staff controls
         run: node app/receptionist/piper-runtime-smoke.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-piper
+
+  windows-native:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: 'x64'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          architecture: 'x64'
+      - name: Install pinned local speech Python packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: 'vosk==0.3.45' 'piper-tts==1.9.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Python voice packages unavailable' }
+          python -m pip freeze
+          if ($LASTEXITCODE -ne 0) { throw 'Python dependency report failed' }
+      - name: Prepare native eSpeak and FFmpeg on disposable Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'oa-native-tools'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $msi = Join-Path $root 'espeak-ng.msi'
+          Invoke-WebRequest -Uri 'https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi' -OutFile $msi -TimeoutSec 120
+          $expected = '7F673C709EA5DD579D3B5EBB98688CC575328A6AB7438D2BC405B88CEDAEAFB9'
+          if ((Get-FileHash -Algorithm SHA256 $msi).Hash -ne $expected) { throw 'eSpeak installer checksum mismatch' }
+          $destination = Join-Path $root 'espeak'
+          New-Item -ItemType Directory -Path $destination | Out-Null
+          $p = Start-Process msiexec.exe -ArgumentList @('/a',('"' + $msi + '"'),'/qn',('TARGETDIR="' + $destination + '"'),'/norestart') -Wait -PassThru
+          if ($p.ExitCode -notin @(0,3010)) { throw "eSpeak administrative extraction failed: $($p.ExitCode)" }
+          $exe = Get-ChildItem -LiteralPath $destination -Recurse -Filter 'espeak-ng.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Native eSpeak executable missing' }
+          $data = Join-Path $exe.DirectoryName 'espeak-ng-data'
+          if (-not (Test-Path -LiteralPath $data -PathType Container)) { throw 'Native eSpeak data missing' }
+          $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "ESPEAK_DATA_PATH=$data" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $env:ESPEAK_DATA_PATH = $data
+          & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'Native eSpeak version check failed' }
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --version=9.0.2 -y --no-progress
+            if ($LASTEXITCODE -notin @(0,3010)) { throw 'Native FFmpeg install failed' }
+            (Join-Path $env:ChocolateyInstall 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Download and verify pinned Vosk and Piper models
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vosk = Join-Path $env:RUNNER_TEMP 'oa-vosk'
+          $piper = Join-Path $env:RUNNER_TEMP 'oa-piper'
+          New-Item -ItemType Directory -Path $vosk,$piper | Out-Null
+          function Get-CheckedFile([string]$url,[string]$file,[string]$hash) {
+            Invoke-WebRequest -Uri $url -OutFile $file -TimeoutSec 120
+            if ((Get-FileHash -Algorithm SHA256 $file).Hash -ne $hash) { throw "Checksum mismatch: $(Split-Path -Leaf $file)" }
+          }
+          $models = @{
+            'vosk-model-small-en-us-0.15' = '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498'
+            'vosk-model-small-es-0.42' = '09b239888f633ef2f0b4e09736e3d9936acfd810bc65d53fad45261762c6511f'
+          }
+          foreach ($name in $models.Keys) {
+            $zip = Join-Path $vosk "$name.zip"
+            Get-CheckedFile "https://alphacephei.com/vosk/models/$name.zip" $zip $models[$name]
+            Expand-Archive -LiteralPath $zip -DestinationPath $vosk
+          }
+          function Get-Voice([string]$revision,[string]$folder,[string]$name,[string]$modelHash,[string]$configHash) {
+            $base = "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/$folder"
+            Get-CheckedFile "$base/$name.onnx" (Join-Path $piper "$name.onnx") $modelHash
+            Get-CheckedFile "$base/$name.onnx.json" (Join-Path $piper "$name.onnx.json") $configHash
+          }
+          Get-Voice 'bae641dcb5a608cff81ccaf7ff018baaca1a33e1' 'en/en_US/ljspeech/medium' 'en_US-ljspeech-medium' '6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22' '141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860'
+          Get-Voice '4a409e3cbfd0a189930b38f127a38e107677e8ac' 'es/es_MX/ald/medium' 'es_MX-ald-medium' '6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10' 'f0c958eed7d2de607746a9b3b140f0eafa9c58ab08eef472d0105f852ed5d3c4'
+      - name: Exercise native Windows offline voice from extracted portable source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'oa-native-package'
+          $zip = Join-Path $env:RUNNER_TEMP 'oa-native.zip'
+          git archive --format=zip --prefix=Orange-Aesthetics-Receptionist/ -o $zip HEAD:app/receptionist
+          if ($LASTEXITCODE -ne 0) { throw 'Native package archive failed' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $root
+          $module = Join-Path $root 'Orange-Aesthetics-Receptionist'
+          $en = Join-Path $env:RUNNER_TEMP 'oa-vosk/vosk-model-small-en-us-0.15'
+          $es = Join-Path $env:RUNNER_TEMP 'oa-vosk/vosk-model-small-es-0.42'
+          $piper = Join-Path $env:RUNNER_TEMP 'oa-piper'
+          $env:OA_DEMO_PYTHON = (Get-Command python).Source
+          node -p "JSON.stringify({platform:process.platform,arch:process.arch,node:process.version})"
+          if ($LASTEXITCODE -ne 0) { throw 'Node platform check failed' }
+          espeak-ng --version
+          if ($LASTEXITCODE -ne 0) { throw 'eSpeak PATH check failed' }
+          ffmpeg -version
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg PATH check failed' }
+          node (Join-Path $module 'local-doctor.mjs') --synthetic --en-model $en --es-model $es
+          if ($LASTEXITCODE -ne 0) { throw 'Native readiness failed' }
+          node (Join-Path $module 'runtime-smoke.mjs') $en $es
+          if ($LASTEXITCODE -ne 0) { throw 'Native bilingual Vosk/eSpeak runtime failed' }
+          node (Join-Path $module 'piper-runtime-smoke.mjs') $en $es $piper
+          if ($LASTEXITCODE -ne 0) { throw 'Native bilingual Piper runtime failed' }
+          Write-Output 'NATIVE_WINDOWS_VOICE_VERIFIED'
