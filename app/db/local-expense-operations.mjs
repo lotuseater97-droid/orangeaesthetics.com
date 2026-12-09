@@ -13,7 +13,8 @@ const org=ids.org,uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const owner=a=>{if(a?.role!=='owner'||a.user_id!==ids.owner||a.organization_id!==org||a.active!==true||a.mfaVerified!==true)fail('FORBIDDEN','Verified fixture owner required');};
 export const expenseCategories=Object.freeze(['supplies','rent','utilities','marketing','insurance','equipment','professional_services','software','other','skincare_inventory','iv_inventory','gross_payroll','employer_payroll_cost','processing_fee']);
-export const expenseTreatment=category=>({skincare_inventory:'inventory',iv_inventory:'inventory',gross_payroll:'wages',employer_payroll_cost:'employer_cost',processing_fee:'fee',equipment:'capital_review',other:'unclassified'})[category]??(expenseCategories.includes(category)?'operating':'unclassified');
+const treatments=new Map(Object.entries({skincare_inventory:'inventory',iv_inventory:'inventory',gross_payroll:'wages',employer_payroll_cost:'employer_cost',processing_fee:'fee',equipment:'capital_review',other:'unclassified'}));
+export const expenseTreatment=category=>treatments.get(category)??(expenseCategories.includes(category)?'operating':'unclassified');
 const date=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
 const number=n=>{const v=Number(n);if(!Number.isSafeInteger(v)||v<0)fail('INTERNAL','Invalid expense amount');return v;};
 export function createLocalExpenseOperations({db,now=()=>Date.now()}={}){

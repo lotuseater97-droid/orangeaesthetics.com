@@ -9,7 +9,7 @@ let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=fa
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
-let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,paidIvFulfillment=false,staffTimekeeping=false;
+let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,paidIvFulfillment=false,staffTimekeeping=false,persistentExpenses=false;
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
 let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
@@ -40,7 +40,7 @@ async function api(path,{method='GET',body,key,credential=token,signal}={}){
 function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;$('reception-open-queue').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
- if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;paidIvFulfillment=false;staffTimekeeping=false;
+ if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;paidIvFulfillment=false;staffTimekeeping=false;persistentExpenses=false;
  guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
@@ -93,7 +93,23 @@ function metric(grid,label,value){const card=el('div','','metric');card.append(e
 function overview(data){const d=data.overview,grid=el('div','','metrics');for(const [label,value] of [['Gross cash receipts',money(d.gross_cents)],['Paid operating expenses',money(d.expenses_cents)],['Net cash before other costs',money(d.net_cash_before_other_costs_cents)],['Outstanding receivables',money(d.receivables_cents)],['Pending appointment requests',d.pending_appointment_requests],['Open tasks',d.open_tasks],['Low-stock items',d.low_stock_count],['Draft expenses',d.draft_expenses],['Submitted expenses',d.submitted_expenses]])metric(grid,label,value);content.append(grid,el('p',d.accounting_basis,'fine'));const p=panel('Daily workspaces');p.append(el('p','Use the menu to review actual local API records. Draft approval is not payment or posting. Financial figures are not profit, taxes or payroll.'));
 }
 function action(label,callback){const b=el('button',label);b.type='button';b.addEventListener('click',callback);return b;}
-function expenseControls(record){const box=el('div');const transitions=record.status==='draft'?[['Submit for review','submitted']]:record.status==='submitted'?[['Approve draft','approved'],['Reject draft','rejected']]:[];for(const [label,to] of transitions)box.append(action(label,()=>beginWrite('/api/business/expenses/'+record.id+'/transition',{to})));return transitions.length?box:'—';}
+function expenseControls(record){
+ const box=el('div'),transitions=record.status==='draft'?[['Submit for review','submitted']]:record.status==='submitted'?[['Approve draft','approved'],['Reject draft','rejected']]:persistentExpenses&&record.status==='rejected'?[['Reopen draft','draft']]:[];
+ for(const [label,to] of transitions)box.append(action(label,()=>beginWrite('/api/business/expenses/'+record.id+'/transition',{to})));
+ if(persistentExpenses&&record.status==='approved'){
+  const date=timeInput('date','Recorded expense payment date'),note=timeInput('text','Invented payment review note'),confirm=el('input'),label=el('label','I reviewed this invented payment evidence. ');confirm.type='checkbox';label.append(confirm);
+  box.append(date,note,label,action('Record simulated expense payment',()=>{if(!confirm.checked||!date.value||!note.value.trim()){setStatus('Review payment evidence, date and note first.');return;}beginWrite('/api/owner/test-expenses/paid',{id:record.id,request_id:crypto.randomUUID(),paid_on:date.value,review_note:note.value,reviewed:true});}));
+ }
+ return box.childNodes.length?box:'—';
+}
+function renderExpenseReport(){
+ const p=panel('Dated paid-expense report (test)'),start=timeInput('date','Expense report start'),end=timeInput('date','Expense report end'),result=el('div');
+ p.append(el('p','Reports use the actual recorded synthetic payment date, not the expense incurred date. Unknown historical payment dates are reported separately. No money is transferred.','fine'),start,end,action('Review paid expense report',async()=>{if(busy||pending)return;const stamp=epoch;lock(true);try{
+  const r=(await api('/api/owner/test-expenses/report?'+new URLSearchParams({start:start.value,end:end.value}))).report;if(stamp!==epoch)return;
+  result.replaceChildren(el('p','Paid expenses in period: '+money(r.total_cents)),el('p','Paid records without known date: '+money(r.undated_paid_cents)));
+  table(result,['Category','Records','Paid amount'],r.categories.map(x=>[human(x.category),x.count,money(x.amount_cents)]));setStatus('Expense report loaded.');
+ }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}}),result);
+}
 function field(form,label,id,control){const l=el('label',label);l.htmlFor=id;control.id=id;control.required=true;form.append(l,control);return control;}
 function option(value,label){const o=el('option',label);o.value=value;return o;}
 function expenseForm(options){const p=panel('Create synthetic expense draft'),form=el('form');form.id='expense-form';const vendor=field(form,'Synthetic vendor','expense-vendor',el('select'));for(const v of options.vendors)vendor.append(option(v.id,v.label));const category=field(form,'Category','expense-category',el('select'));for(const c of options.categories)category.append(option(c,human(c)));const amount=field(form,'Amount (USD)','expense-amount',el('input'));amount.type='text';amount.inputMode='decimal';amount.pattern='[0-9]{1,6}(\\.[0-9]{1,2})?';amount.placeholder='12.34';amount.maxLength=9;const date=field(form,'Expense date','expense-date',el('input'));date.type='date';date.value=new Date().toISOString().slice(0,10);const submit=el('button','Save draft');submit.type='submit';form.append(submit);p.append(form,el('p','No actual charge or payment is made. Drafts do not count as paid operating expenses.','fine'));form.addEventListener('submit',event=>{event.preventDefault();if(!form.reportValidity())return;const m=/^(\d{1,6})(?:\.(\d{1,2}))?$/.exec(amount.value);if(!m){setStatus('Enter a valid dollar amount.');return;}const cents=Number(m[1])*100+Number((m[2]??'').padEnd(2,'0'));if(cents<=0||cents>10000000){setStatus('Enter an amount from $0.01 to $100,000.00.');return;}beginWrite('/api/business/expenses',{vendor_id:vendor.value,category:category.value,amount_cents:cents,incurred_on:date.value});});}
@@ -102,7 +118,7 @@ function collection(name,data){const p=panel(labels[name]),r=data.records;
  if(name==='tasks')table(p,['Task','Due','Status'],r.map(x=>[x.title,textDate(x.due_at),chip(x.status)]));
  if(name==='inventory')table(p,['SKU','Item','On hand','Reorder at','Stock'],r.map(x=>[x.sku,x.description,x.on_hand,x.reorder_threshold,chip(x.on_hand<=x.reorder_threshold?'Low stock':'Available')]));
  if(name==='invoices')table(p,['Invoice','Status','Total','Balance'],r.map(x=>[x.id.slice(-8),chip(x.status),money(x.total_cents),money(x.balance_cents)]));
- if(name==='expenses')table(p,['Date','Category','Amount','Status','Review'],r.map(x=>[textDate(x.incurred_on),human(x.category),money(x.amount_cents),chip(x.status),expenseControls(x)]));
+ if(name==='expenses'){if(persistentExpenses)table(p,['Incurred','Vendor','Category','Treatment','Amount','Status','Paid on','Review'],r.map(x=>[x.incurred_on,x.vendor??'Unspecified',human(x.category),human(x.treatment),money(x.amount_cents),chip(x.status),x.paid_on??'—',expenseControls(x)]));else table(p,['Date','Category','Amount','Status','Review'],r.map(x=>[textDate(x.incurred_on),human(x.category),money(x.amount_cents),chip(x.status),expenseControls(x)]));}
  p.append(el('p','Showing up to 50 records; not a complete register.','fine'));
 }
 const clinicDate=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
@@ -591,7 +607,8 @@ function renderCommerceReview(data,stock){
  for(const [name,amount] of [['Delivered sales gross',data.finance.delivered_gross_cents],['Known net earned sales',data.finance.earned_net_known_cents],['Known deferred collections',data.finance.deferred_net_known_cents],['Mixed refunds awaiting allocation',data.finance.unallocated_refund_net_cents],['Membership collections awaiting recognition',data.finance.membership_net_unrecognized_cents],['Known net FIFO skincare COGS',data.finance.known_cogs_cents],['Known delivered margin before other costs',data.finance.known_delivered_margin_before_other_costs_cents]])metric(costGrid,name,money(amount));
  recognition.append(costGrid,el('p','Unknown or unallocated retail cost units: '+(data.finance.unknown_cost_units+data.finance.unallocated_fulfilled_units)+'. Margin is a partial subtotal, not profit. Membership recognition, clinical supplies, labor and fees are not yet reconciled.','fine'));
  if(data.finance.labor){const labor=data.finance.labor,laborGrid=el('div','','metrics');metric(laborGrid,'Current approved gross wage preparation',money(labor.known_approved_gross_cents));metric(laborGrid,'Pending weekly timesheets',labor.pending_count);metric(laborGrid,'Stale approved weeks',labor.stale_approved_count);finance.append(laborGrid,el('p','Approved wage preparation is not a payroll payment or paid operating expense. No double subtraction. '+(labor.history_complete?'Listed approval history only; unsubmitted work and employer costs are not included.':'Partial approval history; total is incomplete.'),'fine'));}
- finance.append(el('h3','Recorded paid expense categories'));table(finance,['Category','Records','Amount'],data.finance.paid_expense_categories.map(x=>[human(x.category),x.count,money(x.amount_cents)]));
+ finance.append(el('h3','Recorded paid expense categories'));table(finance,['Category','Treatment','Records','Amount'],data.finance.paid_expense_categories.map(x=>[human(x.category),human(x.treatment),x.count,money(x.amount_cents)]));
+ finance.append(el('p','Inventory purchases, gross payroll, employer costs, processing fees and capital-review expenses are kept separate from operating expense categories to avoid duplicate profit deductions.','fine'));
  if(data.finance.other_refunded_payment_cents>0)finance.append(el('p','Other refunded payments need historical reconciliation: '+money(data.finance.other_refunded_payment_cents)+'. They are excluded from the cash proxy.','fine'));
  const detail=o=>{const d=el('details');d.append(el('summary','Review order'));d.append(el('p','Order '+o.id.slice(-8)+' · '+textDate(o.created_at)),el('p','Payment event deliveries: '+o.event_count+'; duplicate deliveries are not additional payments.'),el('p','Subtotal '+money(o.subtotal_cents)+'; discount '+money(o.discount_cents)),el('p',o.invoice_id?'Linked test invoice '+o.invoice_id.slice(-8):'No posted invoice'));
   if(o.kind==='membership')d.append(el('p','Issued quantity per paid period: '+o.credit_quantity),el('p','Period '+textDate(o.period_start)+' to '+textDate(o.period_end)),el('p','Credits consumed at refund (recorded maximum): '+o.refunded_consumed_credits),el('p','Recorded payment failures: '+o.failure_count),el('p',o.cancellation_effective_at?'Future renewal stopped effective '+textDate(o.cancellation_effective_at):'No cancellation recorded'));
@@ -736,7 +753,7 @@ async function show(name,message=''){
   else if(name==='callbacks')renderCallbackQueue(data.requests);
   else if(memberViews.includes(name)){renderMemberDashboard(name,data.dashboard,memberTimeSelection?opts?.options:opts?.requests);if(name==='receipts'&&orders)renderTestOrders(orders,true,'receipts');if(name==='membership'&&orders)renderTestMembershipLifecycle(orders);}
   else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
-  else{collection(name,data);if(opts)expenseForm(opts.options);}
+  else{collection(name,data);if(opts)expenseForm(opts.options);if(name==='expenses'&&persistentExpenses)renderExpenseReport();}
   setStatus(message||'Synthetic records loaded.');
  }catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}content.replaceChildren();setStatus(errorText(e));}
  finally{if(stamp===epoch)lock(false);}
@@ -765,7 +782,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
+ token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
  busy=false;startReceptionPolling();

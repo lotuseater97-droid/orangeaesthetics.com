@@ -1133,3 +1133,37 @@ test('staff clock, correction, rate, weekly approval and export retain independe
  assert.equal((await api(p+'/sheets',maToken)).json.sheets.records.filter(r=>r.status==='superseded').length,1);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_staff_clock_actions')),{code:'42501'});
 });
+
+test('persistent expense register records approved test payment, reconciles dated reports and survives runtime restart',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ const now=Date.parse('2026-12-08T16:00:00Z'),ownerToken=randomBytes(32).toString('base64url'),managerToken=randomBytes(32).toString('base64url'),otherToken=randomBytes(32).toString('base64url');
+ const secret='fixture_'+randomBytes(32).toString('hex');
+ const auth=()=>createLocalMemberAuth({db,now:()=>now,membershipTestSecret:secret,enableCheckoutSimulationForTests:true,enableExpenseOperationsForTests:true});
+ const sessions=[[ownerToken,i.owner,i.org],[managerToken,i.manager,i.org],[otherToken,i.otherOwner,i.otherOrg]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+86400000}));
+ const start=()=>startLocalBackend({now:()=>now,memberAuth:auth(),sessions});runtime=await start();
+ const api=async(path,token,body,key=randomUUID())=>{const res=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json','idempotency-key':key})},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,json:await res.json()};};
+ const base='/api/business/expenses',report='/api/owner/test-expenses/report?start=2026-12-01&end=2026-12-08',paid='/api/owner/test-expenses/paid';
+ assert.equal((await api(report,managerToken)).status,403);assert.equal((await api(report,otherToken)).status,403);
+ const options=(await api('/api/owner/expense-options',ownerToken)).json.options;assert.equal(options.persistent,true);assert.ok(options.categories.includes('gross_payroll'));
+ const payload={vendor_id:options.vendors[0].id,category:'rent',amount_cents:45000,incurred_on:'2026-11-30'},key=randomUUID();
+ const create=await api(base,ownerToken,payload,key);assert.equal(create.status,200);const id=create.json.record.id;
+ assert.deepEqual((await api(base,ownerToken,payload,key)).json,create.json);
+ assert.equal((await api(base,ownerToken,{...payload,amount_cents:46000},key)).status,409);
+ const pay={id,request_id:randomUUID(),paid_on:'2026-12-02',review_note:'Invented reviewed receipt',reviewed:true};
+ assert.equal((await api(paid,ownerToken,pay)).status,409);
+ assert.equal((await api(base+'/'+id+'/transition',ownerToken,{to:'approved'})).status,409);
+ for(const to of ['submitted','approved'])assert.equal((await api(base+'/'+id+'/transition',ownerToken,{to})).status,200);
+ assert.equal((await api(paid,ownerToken,{...pay,paid_on:'2026-11-29'})).status,409);
+ assert.equal((await api(paid,managerToken,pay)).status,403);
+ const race=await Promise.all([api(paid,ownerToken,pay),api(paid,ownerToken,pay)]);assert.ok(race.every(r=>r.status===200));assert.deepEqual(race[0].json,race[1].json);
+ assert.equal((await api(paid,ownerToken,{...pay,request_id:randomUUID()})).status,409);
+ await runtime.close();runtime=await start();
+ const list=(await api('/api/owner/records?collection=expenses',ownerToken)).json;assert.equal(list.persistent,true);assert.equal(list.records.length,1);assert.equal(list.records[0].paid_on,'2026-12-02');
+ const totals=(await api(report,ownerToken)).json.report;assert.equal(totals.total_cents,45000);assert.equal(totals.categories[0].category,'rent');
+ const outside=(await api('/api/owner/test-expenses/report?start=2026-11-01&end=2026-11-30',ownerToken)).json.report;assert.equal(outside.total_cents,0);
+ const commerce=(await api('/api/owner/test-commerce',ownerToken)).json.commerce;
+ assert.equal(commerce.finance.paid_operating_expenses_cents,45000);assert.equal(commerce.finance.expense_breakdown.operating,45000);assert.equal(commerce.finance.net_recorded_cash_before_other_costs_cents,-45000);
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_audit_events WHERE organization_id=$1 AND entity_type='expense' AND entity_id=$2",[i.org,id])).rows[0].n,4);
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_expense_payment_evidence')),{code:'42501'});
+});

@@ -4,6 +4,7 @@ import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 import {summarizeMoney} from '../lib/owner-metrics.mjs';
+import {expenseTreatment} from './local-expense-operations.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const orders=`
@@ -121,7 +122,10 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   const recognition=r.recognition;
   if(recognition.earned_net_known_cents+recognition.deferred_net_known_cents+recognition.unallocated_refund_net_cents!==r.totals.net_cents)fail('INTERNAL','Collected and recognized test revenue do not reconcile');
   const labor=staffTimekeeping?await staffTimekeeping.laborSummary(actor):null;
-  return {finance:{...r.finance,...recognition,labor,paid_expense_categories:r.paid_expense_categories,net_recorded_cash_before_other_costs_cents:cash.net_cash_before_other_costs_cents,known_delivered_margin_before_other_costs_cents:recognition.earned_net_known_cents-recognition.known_cogs_cents,profitability_available:false,reason:'Membership revenue allocation, unresolved mixed refunds, unknown product and IV costs, processing fees and payroll require reconciliation.'},totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,returns:r.returns.slice(0,100),returns_complete:r.returns.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
+  const expense_breakdown={operating:0,inventory:0,wages:0,employer_cost:0,fee:0,capital_review:0,unclassified:0};
+  for(const row of r.paid_expense_categories){const key=expenseTreatment(row.category);if(!Number.isSafeInteger(row.amount_cents)||row.amount_cents<0)fail('INTERNAL','Invalid expense category total');expense_breakdown[key]+=row.amount_cents;}
+  if(Object.values(expense_breakdown).some(n=>!Number.isSafeInteger(n))||Object.values(expense_breakdown).reduce((a,b)=>a+b,0)!==r.finance.paid_operating_expenses_cents)fail('INTERNAL','Expense classification mismatch');
+  return {finance:{...r.finance,...recognition,labor,expense_breakdown,paid_expense_categories:r.paid_expense_categories.map(c=>({...c,treatment:expenseTreatment(c.category)})),net_recorded_cash_before_other_costs_cents:cash.net_cash_before_other_costs_cents,known_delivered_margin_before_other_costs_cents:recognition.earned_net_known_cents-recognition.known_cogs_cents,profitability_available:false,reason:'Membership revenue allocation, unresolved mixed refunds, unknown product and IV costs, processing fees and payroll require reconciliation.'},totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,returns:r.returns.slice(0,100),returns_complete:r.returns.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
  }
  return Object.freeze({own,confirm,owner,refund});
 }
