@@ -288,7 +288,8 @@ try{
   try{
    await context.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
-   const wait=message=>page.waitForFunction(value=>document.getElementById('status').textContent===value,message);
+   page.on('response',async res=>{if(res.url().includes('/test-time')&&!res.ok())console.log('Staff browser HTTP',res.status(),new URL(res.url()).pathname,await res.text().catch(()=>''));});
+   const wait=async message=>{try{await page.waitForFunction(value=>document.getElementById('status').textContent===value,message,{timeout:12000});}catch(e){console.log('Staff browser status',JSON.stringify({expected:message,actual:await page.locator('#status').innerText(),width,staffName,errors}));throw e;}};
    const signin=async token=>{await page.goto(runtime.origin+'/portal');await page.reload();await page.locator('#fixture-token').fill(token);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');await page.locator('#workspace-nav').getByRole('button',{name:'Staff time & payroll (test)',exact:true}).click();await wait('Synthetic records loaded.');};
    const click=async label=>{await page.getByRole('button',{name:label,exact:true}).click();await wait('Test clock recorded.');};
    await signin(credential);await click('Clock in');
