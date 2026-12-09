@@ -30,7 +30,7 @@ function buildTestSessionAdapter({secretKey,fetchImpl=fetch}={},recurring){
   body.set("metadata[order_id]",params.client_reference_id);
   const result=await fetchImpl("https://api.stripe.com/v1/checkout/sessions",{
    method:"POST",redirect:"error",
-   headers:{"authorization":"Bearer "+secretKey,"content-type":"application/x-www-form-urlencoded","idempotency-key":idempotencyKey},
+   headers:{"authorization":"Bearer "+secretKey,"content-type":"application/x-www-form-urlencoded","idempotency-key":idempotencyKey,...(recurring?{"stripe-version":"2024-10-28.acacia"}:{})},
    body:body.toString(),signal:AbortSignal.timeout(10000)
   });
   if(!result.ok)throw new Error("Stripe test checkout unavailable");

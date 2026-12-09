@@ -9,7 +9,7 @@ const orders=`
  SELECT c.id,c.member_id,'membership' AS kind,c.plan_code AS label,c.state,c.amount_cents,c.amount_cents AS subtotal_cents,0 AS discount_cents,
   COALESCE(r.amount_cents,(SELECT sum(x.amount_cents)::int FROM oa_private.fixture_membership_incremental_refunds x WHERE x.checkout_id=c.id),0) AS refunded_cents,c.created_at,c.expires_at,c.period_start,c.period_end,c.credit_quantity,
   '[]'::jsonb AS lines,COALESCE(r.consumed_credits,(SELECT max(x.consumed_credits) FROM oa_private.fixture_membership_incremental_refunds x WHERE x.checkout_id=c.id),0) AS refunded_consumed_credits,
-  (SELECT count(*)::int FROM oa_private.fixture_membership_payment_events e WHERE e.checkout_id=c.id) AS event_count,c.subscription_id,
+  ((SELECT count(*) FROM oa_private.fixture_membership_payment_events e WHERE e.checkout_id=c.id)+(SELECT count(*) FROM oa_private.fixture_stripe_membership_events e JOIN oa_private.fixture_stripe_membership_invoices i ON i.invoice_id=e.invoice_id WHERE i.checkout_id=c.id))::int AS event_count,c.subscription_id,
   (SELECT effective_at FROM oa_private.fixture_membership_cancellations x WHERE x.subscription_id=c.subscription_id) AS cancellation_effective_at,
   (SELECT count(*)::int FROM oa_private.fixture_membership_payment_failures f WHERE f.checkout_id=c.id) AS failure_count
  FROM oa_private.fixture_membership_checkouts c LEFT JOIN oa_private.fixture_membership_refunds r ON r.checkout_id=c.id
@@ -35,7 +35,7 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   const id=member(actor);
   if(!['membership','purchase'].includes(kind)||!uuid.test(order_id??'')||!Number.isSafeInteger(expected_amount_cents)||expected_amount_cents<1)fail('VALIDATION','Invalid synthetic checkout confirmation');
   const membership=kind==='membership';
-  const sql=membership?'SELECT id,invoice_ref AS reference,state,amount_cents FROM oa_private.fixture_membership_checkouts WHERE id=$1 AND member_id=$2':'SELECT id,checkout_ref AS reference,state,amount_cents FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND member_id=$2';
+  const sql=membership?'SELECT id,invoice_ref AS reference,state,amount_cents FROM oa_private.fixture_membership_checkouts WHERE id=$1 AND member_id=$2 AND payment_source='fixture'':'SELECT id,checkout_ref AS reference,state,amount_cents FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND member_id=$2';
   const order=(await db.query(sql,[order_id,id])).rows[0];
   if(!order)fail('NOT_FOUND','Own test checkout unavailable');
   if(order.amount_cents!==expected_amount_cents||!['pending','paid'].includes(order.state))fail('CONFLICT','Test checkout changed');

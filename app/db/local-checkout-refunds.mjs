@@ -31,6 +31,7 @@ export function createLocalCheckoutRefunds({db,secret,now=()=>Date.now()}={}){
    if(!initial)fail('NOT_FOUND','Test order unavailable');
    await q('SELECT id FROM oa_private.fixture_member_accounts WHERE id=$1 FOR UPDATE',[initial.member_id]);
    const order=(await q('SELECT * FROM oa_private.'+m.orders+' WHERE '+m.reference+'=$1 FOR UPDATE',[reference])).rows[0];
+   if(kind==='membership'&&order.payment_source!=='fixture')fail('CONFLICT','Provider-bound refund requires provider reconciliation');
    if(!['paid','refunded'].includes(order.state))fail('CONFLICT','Paid test order required');
    const prior=(await q('SELECT '+m.foreign+' AS order_id,fingerprint FROM oa_private.'+m.events+' WHERE event_id=$1',[event.id])).rows[0];
    if(prior&&(prior.order_id!==order.id||prior.fingerprint!==fingerprint))fail('CONFLICT','Refund event identity mismatch');

@@ -32,7 +32,7 @@ export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now()}={}){
    if(!cart||cart.revision!==expected_revision)fail('CONFLICT','Cart changed; refresh and review');
    if(!Array.isArray(cart.items)||cart.items.length===0||cart.items.length>15)fail('VALIDATION','Select one-time test purchases');
    if((await q("SELECT 1 FROM oa_private.fixture_member_test_purchases WHERE member_id=$1 AND state='pending' AND expires_at>$2",[member,at])).rows.length)fail('CONFLICT','Existing test purchase pending');
-   if((await q("SELECT 1 FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state='pending' AND expires_at>$2",[member,at])).rows.length)fail('CONFLICT','Existing membership test checkout pending');
+   if((await q("SELECT 1 FROM oa_private.fixture_membership_checkouts WHERE member_id=$1 AND state='pending' AND (expires_at>$2 OR payment_source='stripe_test')",[member,at])).rows.length)fail('CONFLICT','Existing membership test checkout pending');
    const eligible=(await q(`SELECT DISTINCT s.plan_code FROM oa_private.fixture_member_subscriptions s
      JOIN oa_private.fixture_membership_checkouts c ON c.subscription_id=s.id AND c.member_id=s.member_id
      WHERE s.member_id=$1 AND s.state='active' AND s.payment_verified=true

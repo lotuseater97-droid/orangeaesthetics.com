@@ -47,7 +47,8 @@ REVOKE ALL ON oa_private.fixture_member_contacts,oa_private.fixture_member_subsc
 CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_checkouts (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
- cart_revision integer NOT NULL CHECK(cart_revision>=0),
+ cart_revision integer CHECK(cart_revision>=0),
+ payment_source text NOT NULL DEFAULT 'fixture' CHECK(payment_source IN ('fixture','stripe_test')),
  invoice_ref text NOT NULL UNIQUE CHECK(invoice_ref ~ '^in_fixture_[a-f0-9]{32}$'),
  plan_code text NOT NULL CHECK(plan_code IN ('wellness','performance','elite')),
  amount_cents integer NOT NULL CHECK(amount_cents>0),
@@ -60,6 +61,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_checkouts (
  period_start timestamptz,
  period_end timestamptz,
  UNIQUE(member_id,cart_revision),
+ CHECK(cart_revision IS NOT NULL OR payment_source='stripe_test'),
  FOREIGN KEY(member_id,subscription_id) REFERENCES oa_private.fixture_member_subscriptions(member_id,id),
  FOREIGN KEY(member_id,grant_id) REFERENCES oa_private.fixture_member_grants(member_id,id),
  CHECK((state IN ('pending','cancelled') AND subscription_id IS NULL AND grant_id IS NULL AND period_start IS NULL AND period_end IS NULL)
@@ -175,3 +177,32 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_payment_failures (
 ALTER TABLE oa_private.fixture_membership_cancellations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_membership_payment_failures ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_membership_cancellations,oa_private.fixture_membership_payment_failures FROM PUBLIC,anon,authenticated;
+
+-- Disposable provider correlation only. No hosted DB, live secrets or customer data.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_stripe_membership_bindings (
+ checkout_id uuid PRIMARY KEY REFERENCES oa_private.fixture_membership_checkouts(id),
+ session_id text NOT NULL UNIQUE CHECK(session_id ~ '^cs_test_[A-Za-z0-9_]+$' AND session_id NOT LIKE 'cs_test_fixture_%'),
+ provider_subscription text UNIQUE CHECK(provider_subscription ~ '^sub_[A-Za-z0-9]+$'),
+ cancelled_at timestamptz,
+ attached_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_stripe_membership_invoices (
+ invoice_id text PRIMARY KEY CHECK(invoice_id ~ '^in_[A-Za-z0-9]+$'),
+ binding_id uuid NOT NULL REFERENCES oa_private.fixture_stripe_membership_bindings(checkout_id),
+ checkout_id uuid NOT NULL UNIQUE REFERENCES oa_private.fixture_membership_checkouts(id),
+ period_start timestamptz NOT NULL,
+ period_end timestamptz NOT NULL CHECK(period_end>period_start),
+ UNIQUE(binding_id,period_start)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_stripe_membership_events (
+ event_id text PRIMARY KEY CHECK(event_id ~ '^evt_[A-Za-z0-9]+$'),
+ binding_id uuid NOT NULL REFERENCES oa_private.fixture_stripe_membership_bindings(checkout_id),
+ invoice_id text REFERENCES oa_private.fixture_stripe_membership_invoices(invoice_id),
+ fingerprint text NOT NULL CHECK(fingerprint ~ '^[a-f0-9]{64}$'),
+ result text NOT NULL CHECK(result IN ('bound','paid','failed','ignored','cancelled')),
+ recorded_at timestamptz NOT NULL
+);
+ALTER TABLE oa_private.fixture_stripe_membership_bindings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_stripe_membership_invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_stripe_membership_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_stripe_membership_bindings,oa_private.fixture_stripe_membership_invoices,oa_private.fixture_stripe_membership_events FROM PUBLIC,anon,authenticated;
