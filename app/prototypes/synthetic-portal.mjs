@@ -123,7 +123,6 @@ function overview(data){
  if(d.persistent)periodControls(d);
  const p=panel('Daily workspaces');p.append(el('p','Use the menu to review local API records. Draft approval is not payment or posting. Financial figures are not complete profit, taxes or payroll.'));
 }
-}
 function action(label,callback){const b=el('button',label);b.type='button';b.addEventListener('click',callback);return b;}
 function expenseControls(record){
  const box=el('div'),transitions=record.status==='draft'?[['Submit for review','submitted']]:record.status==='submitted'?[['Approve draft','approved'],['Reject draft','rejected']]:persistentExpenses&&record.status==='rejected'?[['Reopen draft','draft']]:[];
