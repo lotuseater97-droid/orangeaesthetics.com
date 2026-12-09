@@ -78,8 +78,21 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
    SELECT o.*,a.username,l.invoice_id FROM orders o JOIN oa_private.fixture_member_accounts a ON a.id=o.member_id LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.organization_id=$2 AND ((o.kind='membership' AND l.membership_id=o.id) OR (o.kind='purchase' AND l.purchase_id=o.id)) ORDER BY o.created_at DESC,o.id LIMIT 101
   ), delivered AS (
    SELECT o.id,o.kind,o.amount_cents,o.refunded_cents,
-    CASE WHEN o.kind='membership' THEN 0 ELSE COALESCE((SELECT sum((x->>'total_cents')::int) FROM jsonb_array_elements(o.lines) x WHERE (x->>'kind'='retail' AND o.retail_status='fulfilled') OR (x->>'kind'='iv' AND o.iv_status='completed_test')),0) END AS delivered_cents
+    CASE WHEN o.kind='membership' THEN COALESCE((SELECT CASE WHEN m.expected_refunded_cents=o.refunded_cents THEN m.earned_cents ELSE 0 END FROM oa_private.fixture_membership_earned_reviews m WHERE m.checkout_id=o.id ORDER BY revision DESC LIMIT 1),0)
+    ELSE COALESCE((SELECT sum((x->>'total_cents')::int) FROM jsonb_array_elements(o.lines) x WHERE (x->>'kind'='retail' AND o.retail_status='fulfilled') OR (x->>'kind'='iv' AND o.iv_status='completed_test')),0) END AS delivered_cents,
+    COALESCE((SELECT sum(l.amount_cents) FROM oa_private.fixture_purchase_refund_lines l JOIN oa_private.fixture_purchase_refund_reviews v ON v.id=l.review_id JOIN oa_private.fixture_test_purchase_refunds f ON f.refund_ref=v.refund_ref WHERE f.purchase_id=o.id AND o.kind='purchase'),0) AS allocated_refunded,
+    COALESCE((SELECT sum(l.amount_cents) FROM oa_private.fixture_purchase_refund_lines l JOIN oa_private.fixture_purchase_refund_reviews v ON v.id=l.review_id JOIN oa_private.fixture_test_purchase_refunds f ON f.refund_ref=v.refund_ref JOIN LATERAL jsonb_array_elements(o.lines) x ON x->>'sku'=l.sku WHERE f.purchase_id=o.id AND o.kind='purchase' AND ((x->>'kind'='retail' AND o.retail_status='fulfilled') OR (x->>'kind'='iv' AND o.iv_status='completed_test'))),0) AS allocated_delivered_refund
    FROM orders o WHERE o.state IN ('paid','refunded')
+  ), recognized AS (
+   SELECT d.*,CASE
+    WHEN kind='membership' THEN delivered_cents
+    WHEN refunded_cents=amount_cents THEN 0
+    WHEN delivered_cents=amount_cents THEN amount_cents-refunded_cents
+    WHEN delivered_cents=0 THEN 0
+    WHEN allocated_refunded=refunded_cents THEN delivered_cents-allocated_delivered_refund
+    ELSE 0 END AS earned_cents,
+   CASE WHEN kind='purchase' AND delivered_cents>0 AND delivered_cents<amount_cents AND refunded_cents>0 AND refunded_cents<amount_cents AND allocated_refunded<>refunded_cents THEN amount_cents-refunded_cents ELSE 0 END AS unresolved_cents
+   FROM delivered d
   ), allocated_cost AS (
    SELECT a.quantity,a.unit_cost_cents,COALESCE((SELECT sum(t.quantity) FROM oa_private.fixture_retail_return_allocations t JOIN oa_private.fixture_retail_returns x ON x.request_id=t.request_id WHERE t.allocation_id=a.id AND x.disposition='resellable'),0) AS returned
    FROM oa_private.fixture_retail_cost_allocations a JOIN oa_private.fixture_retail_reservations r ON r.purchase_id=a.purchase_id AND r.item_id=a.item_id WHERE r.organization_id=$2 AND r.movement_id IS NOT NULL
@@ -91,12 +104,16 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   SELECT
    (SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.recorded_at DESC,t.request_id),'[]'::jsonb) FROM (SELECT r.request_id,r.purchase_id,i.sku,r.quantity,r.disposition,r.reason,r.recorded_at FROM oa_private.fixture_retail_returns r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id WHERE r.organization_id=$2 ORDER BY r.recorded_at DESC,r.request_id LIMIT 101) t) AS returns,
    (SELECT jsonb_build_object(
-     'delivered_gross_cents',COALESCE((SELECT sum(delivered_cents) FROM delivered),0),
-     'earned_net_known_cents',COALESCE((SELECT sum(CASE WHEN refunded_cents=amount_cents THEN 0 WHEN delivered_cents=amount_cents THEN delivered_cents-refunded_cents WHEN refunded_cents=0 THEN delivered_cents ELSE 0 END) FROM delivered),0),
-     'deferred_net_known_cents',COALESCE((SELECT sum(CASE WHEN refunded_cents=amount_cents THEN 0 WHEN delivered_cents=0 THEN amount_cents-refunded_cents WHEN refunded_cents=0 THEN amount_cents-delivered_cents ELSE 0 END) FROM delivered),0),
-     'unallocated_refund_net_cents',COALESCE((SELECT sum(amount_cents-refunded_cents) FROM delivered WHERE delivered_cents>0 AND delivered_cents<amount_cents AND refunded_cents>0 AND refunded_cents<amount_cents),0),
-     'partial_delivery_refund_count',(SELECT count(*) FROM delivered WHERE delivered_cents>0 AND delivered_cents<amount_cents AND refunded_cents>0 AND refunded_cents<amount_cents),
-     'membership_net_unrecognized_cents',COALESCE((SELECT sum(amount_cents-refunded_cents) FROM delivered WHERE kind='membership'),0),
+     'delivered_gross_cents',COALESCE((SELECT sum(delivered_cents) FROM delivered WHERE kind='purchase'),0),
+     'earned_net_known_cents',COALESCE((SELECT sum(earned_cents) FROM recognized),0),
+     'deferred_net_known_cents',COALESCE((SELECT sum(amount_cents-refunded_cents-earned_cents-unresolved_cents) FROM recognized),0),
+     'unallocated_refund_net_cents',COALESCE((SELECT sum(unresolved_cents) FROM recognized),0),
+     'partial_delivery_refund_count',(SELECT count(*) FROM recognized WHERE unresolved_cents>0),
+     'membership_net_unrecognized_cents',COALESCE((SELECT sum(amount_cents-refunded_cents-earned_cents) FROM recognized WHERE kind='membership'),0),
+     'reviewed_membership_earned_cents',COALESCE((SELECT sum(earned_cents) FROM recognized WHERE kind='membership'),0),
+     'known_iv_direct_cost_cents',COALESCE((SELECT sum(v.cost_cents) FROM oa_private.fixture_paid_iv_fulfillment f JOIN LATERAL (SELECT cost_cents FROM oa_private.fixture_iv_cost_reviews x WHERE x.purchase_id=f.purchase_id ORDER BY revision DESC LIMIT 1) v ON true WHERE f.organization_id=$2 AND f.completed_at IS NOT NULL),0),
+     'unknown_iv_cost_count',(SELECT count(*) FROM oa_private.fixture_paid_iv_fulfillment f WHERE f.organization_id=$2 AND f.completed_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_iv_cost_reviews x WHERE x.purchase_id=f.purchase_id)),
+     'unlinked_physical_return_count',(SELECT count(*) FROM oa_private.fixture_retail_returns t WHERE t.organization_id=$2 AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_purchase_refund_lines l WHERE l.return_id=t.request_id)),
      'known_cogs_cents',COALESCE((SELECT sum((quantity-returned)*unit_cost_cents::bigint) FROM allocated_cost WHERE unit_cost_cents IS NOT NULL),0),
      'unknown_cost_units',COALESCE((SELECT sum(quantity-returned) FROM allocated_cost WHERE unit_cost_cents IS NULL),0),
      'unallocated_fulfilled_units',COALESCE((SELECT sum(r.quantity-COALESCE((SELECT sum(a.quantity) FROM oa_private.fixture_retail_cost_allocations a WHERE a.purchase_id=r.purchase_id AND a.item_id=r.item_id),0)) FROM oa_private.fixture_retail_reservations r WHERE r.organization_id=$2 AND r.movement_id IS NOT NULL),0)
@@ -110,6 +127,7 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
      'linked_orders', (SELECT count(*) FROM oa_private.fixture_commerce_invoice_links WHERE organization_id=$2)
    )) AS finance,
    (SELECT COALESCE(jsonb_agg(to_jsonb(c) ORDER BY c.amount_cents DESC,c.category),'[]'::jsonb) FROM (SELECT category,sum(amount_cents) AS amount_cents,count(*) AS count FROM public.oa_expenses WHERE organization_id=$2 AND status='paid' GROUP BY category) c) AS paid_expense_categories,
+   (SELECT COALESCE(jsonb_agg(to_jsonb(c) ORDER BY c.category),'[]'::jsonb) FROM (SELECT category,sum(amount_cents) AS amount_cents FROM public.oa_expenses WHERE organization_id=$2 AND status IN ('approved','paid') GROUP BY category) c) AS incurred_expense_categories,
    (SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.recorded_at DESC,x.refund_ref),'[]'::jsonb) FROM (SELECT refund_ref,order_id,kind,reason,amount_cents,recorded_at FROM oa_private.fixture_owner_refund_actions ORDER BY recorded_at DESC,refund_ref LIMIT 101) x) AS refund_actions,
    (SELECT jsonb_build_object('gross_cents',COALESCE(sum(amount_cents) FILTER(WHERE state IN ('paid','refunded')),0),'refund_cents',COALESCE(sum(refunded_cents),0),'net_cents',COALESCE(sum(amount_cents-refunded_cents) FILTER(WHERE state IN ('paid','refunded')),0),'pending_cents',COALESCE(sum(amount_cents) FILTER(WHERE state='pending' AND (expires_at>$1 OR payment_source='stripe_test')),0),'expired_count',count(*) FILTER(WHERE state='pending' AND expires_at<=$1 AND payment_source='fixture'),'order_count',count(*)) FROM orders) AS totals,
    COALESCE((SELECT jsonb_agg(to_jsonb(l) ORDER BY l.created_at DESC,l.id) FROM listing l),'[]'::jsonb) AS records,
@@ -125,7 +143,11 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   const expense_breakdown={operating:0,inventory:0,wages:0,employer_cost:0,fee:0,capital_review:0,unclassified:0};
   for(const row of r.paid_expense_categories){const key=expenseTreatment(row.category);if(!Number.isSafeInteger(row.amount_cents)||row.amount_cents<0)fail('INTERNAL','Invalid expense category total');expense_breakdown[key]+=row.amount_cents;}
   if(Object.values(expense_breakdown).some(n=>!Number.isSafeInteger(n))||Object.values(expense_breakdown).reduce((a,b)=>a+b,0)!==r.finance.paid_operating_expenses_cents)fail('INTERNAL','Expense classification mismatch');
-  return {finance:{...r.finance,...recognition,labor,expense_breakdown,paid_expense_categories:r.paid_expense_categories.map(c=>({...c,treatment:expenseTreatment(c.category)})),net_recorded_cash_before_other_costs_cents:cash.net_cash_before_other_costs_cents,known_delivered_margin_before_other_costs_cents:recognition.earned_net_known_cents-recognition.known_cogs_cents,profitability_available:false,reason:'Membership revenue allocation, unresolved mixed refunds, unknown product and IV costs, processing fees and payroll require reconciliation.'},totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,returns:r.returns.slice(0,100),returns_complete:r.returns.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
+  const incurred_expense_breakdown=Object.fromEntries(Object.keys(expense_breakdown).map(k=>[k,0]));
+  for(const row of r.incurred_expense_categories){if(!Number.isSafeInteger(row.amount_cents)||row.amount_cents<0)fail('INTERNAL','Invalid incurred cost');incurred_expense_breakdown[expenseTreatment(row.category)]+=row.amount_cents;}
+  const known_cost_result=recognition.earned_net_known_cents-recognition.known_cogs_cents-recognition.known_iv_direct_cost_cents-incurred_expense_breakdown.operating-incurred_expense_breakdown.employer_cost-incurred_expense_breakdown.fee-(labor?.known_approved_gross_cents??0);
+  if(Object.values(incurred_expense_breakdown).some(n=>!Number.isSafeInteger(n))||!Number.isSafeInteger(known_cost_result))fail('INTERNAL','Known cost subtotal exceeds safe range');
+  return {finance:{...r.finance,...recognition,labor,expense_breakdown,incurred_expense_breakdown,known_result_after_recorded_costs_cents:known_cost_result,paid_expense_categories:r.paid_expense_categories.map(c=>({...c,treatment:expenseTreatment(c.category)})),net_recorded_cash_before_other_costs_cents:cash.net_cash_before_other_costs_cents,known_delivered_margin_before_other_costs_cents:recognition.earned_net_known_cents-recognition.known_cogs_cents,profitability_available:false,reason:'Partial cumulative test result; reviewed membership recognition and refund attribution are not accounting-policy approval. Unsubmitted time, unmatched payroll, returns, unknown costs, actual fees, capital items, taxes and other income may remain unreconciled.'},totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,returns:r.returns.slice(0,100),returns_complete:r.returns.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
  }
  return Object.freeze({own,confirm,owner,refund});
 }

@@ -1167,3 +1167,38 @@ test('persistent expense register records approved test payment, reconciles date
  assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_audit_events WHERE organization_id=$1 AND entity_type='expense' AND entity_id=$2",[i.org,id])).rows[0].n,4);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_expense_payment_evidence')),{code:'42501'});
 });
+
+test('reviewed mixed refund allocation and membership recognition retain cash reconciliation after refunds',async t=>{
+ const db=await startDisposablePostgres();t.after(()=>db.close());
+ let now=Date.parse('2026-12-08T16:00:00Z');
+ const auth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true,enableExpenseOperationsForTests:true});
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},sku='neocutis_bio_serum_firm_30ml',iv='iv_basic_hydration';
+ const username=name(),password=fakePassword();await auth.register({username,password,plan_interest:'undecided'});const member=await auth.verify((await auth.login({username,password})).token);
+ const reviews=auth.financialReviews;
+ await auth.retailOperations.receive(owner,{sku,quantity:1,unit_cost_cents:10000,request_id:randomUUID()});
+ await auth.cart.change(member,{operation:'replace',items:[[sku,1],[iv,1]],expected_revision:0});
+ const order=await auth.purchaseCheckout.reserve(member,{expected_revision:1});await auth.checkoutReview.confirm(member,{kind:'purchase',order_id:order.id,expected_amount_cents:order.amount_cents});
+ await assert.rejects(()=>reviews.ivCost(owner,{request_id:randomUUID(),purchase_id:order.id,expected_review_id:null,cost_cents:500,review_note:'No completion',reviewed:true}),{code:'CONFLICT'});
+ await auth.retailOperations.fulfill(owner,{order_id:order.id});
+ const returned=await auth.retailOperations.recordReturn(owner,{order_id:order.id,sku,quantity:1,disposition:'resellable',reason:'customer_return',request_id:randomUUID(),reviewed:true});
+ const refundId=randomUUID();await auth.checkoutReview.refund(owner,{kind:'purchase',order_id:order.id,request_id:refundId,amount_cents:29000,expected_refunded_cents:0,reason:'customer_request'});
+ let report=await auth.checkoutReview.owner(owner);assert.equal(report.finance.unallocated_refund_net_cents,order.amount_cents-29000);
+ const ref='re_fixture_'+refundId.replaceAll('-',''),request_id=randomUUID();
+ const data={request_id,refund_ref:ref,allocations:[{sku,amount_cents:29000,return_id:returned.request_id}],review_note:'Invented physical return refunded',reviewed:true};
+ await assert.rejects(()=>reviews.allocateRefund(member,data),{code:'FORBIDDEN'});
+ await assert.rejects(()=>reviews.allocateRefund(owner,{...data,allocations:[{sku,amount_cents:28999,return_id:returned.request_id}]}),{code:'VALIDATION'});
+ const one=await reviews.allocateRefund(owner,data);assert.deepEqual(await reviews.allocateRefund(owner,data),one);
+ report=await auth.checkoutReview.owner(owner);assert.equal(report.finance.earned_net_known_cents,0);assert.equal(report.finance.deferred_net_known_cents,order.amount_cents-29000);assert.equal(report.finance.unallocated_refund_net_cents,0);assert.equal(report.finance.known_cogs_cents,0);assert.equal(report.finance.unlinked_physical_return_count,0);
+ await auth.cart.change(member,{operation:'replace',items:[['membership_wellness',1]],expected_revision:2});
+ const membership=await auth.membershipPayment.reserve(member,{expected_revision:3,separate:true});await auth.checkoutReview.confirm(member,{kind:'membership',order_id:membership.id,expected_amount_cents:9900});
+ const recognition={request_id:randomUUID(),checkout_id:membership.id,expected_review_id:null,expected_refunded_cents:0,earned_cents:4000,review_note:'Invented reviewed access performance',reviewed:true};
+ await assert.rejects(()=>reviews.membership(owner,{...recognition,earned_cents:10000}),{code:'CONFLICT'});
+ await reviews.membership(owner,recognition);report=await auth.checkoutReview.owner(owner);assert.equal(report.finance.reviewed_membership_earned_cents,4000);assert.equal(report.finance.earned_net_known_cents,4000);
+ await auth.checkoutReview.refund(owner,{kind:'membership',order_id:membership.id,request_id:randomUUID(),amount_cents:1000,expected_refunded_cents:0,reason:'customer_request'});
+ report=await auth.checkoutReview.owner(owner);assert.equal(report.finance.reviewed_membership_earned_cents,0);assert.equal(report.finance.membership_net_unrecognized_cents,8900);
+ await assert.rejects(()=>reviews.membership(owner,{...recognition,request_id:randomUUID(),expected_review_id:recognition.request_id}),{code:'CONFLICT'});
+ await reviews.membership(owner,{...recognition,request_id:randomUUID(),expected_review_id:recognition.request_id,expected_refunded_cents:1000,earned_cents:3000});
+ report=await auth.checkoutReview.owner(owner);assert.equal(report.finance.reviewed_membership_earned_cents,3000);assert.equal(report.finance.membership_net_unrecognized_cents,5900);assert.equal(report.finance.earned_net_known_cents+report.finance.deferred_net_known_cents+report.finance.unallocated_refund_net_cents,report.totals.net_cents);
+ const list=await reviews.list(owner);assert.equal(list.refunds[0].allocations[0].return_id,returned.request_id);assert.equal(list.memberships[0].earned_cents,3000);
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_membership_earned_reviews')),{code:'42501'});
+});
