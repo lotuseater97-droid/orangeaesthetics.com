@@ -1696,3 +1696,43 @@ test('persistent employee roster, vendor directory and owner audit preserve revi
  assert.ok(!JSON.stringify(audit).includes('Invented wage evidence'));assert.equal((await api('/api/owner/audit','manager')).status,403);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_team_operations')),{code:'42501'});
 });
+
+test('reviewed paid-rest interval corrections retain original evidence without changing paid hours',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ let now=Date.parse('2026-12-07T16:00:00Z');
+ const ownerToken=randomBytes(32).toString('base64url'),staffToken=randomBytes(32).toString('base64url'),managerToken=randomBytes(32).toString('base64url');
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},staff={...owner,role:'ma',user_id:i.ma};
+ const config={db,now:()=>now,enableStaffTimekeepingForTests:true};let auth=createLocalMemberAuth(config);
+ const sessions=[[ownerToken,i.owner],[staffToken,i.ma],[managerToken,i.manager]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:now+30*86400000}));
+ const startRuntime=async()=>{if(runtime)await runtime.close();runtime=await startLocalBackend({now:()=>now,memberAuth:auth,sessions});};await startRuntime();
+ const api=async(path,token,body)=>{const res=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,json:await res.json()};};
+ const p='/api/staff/test-time',o='/api/owner/test-time',week_start='2026-12-07';
+ await auth.staffTimekeeping.rate(owner,{staff_id:i.ma,request_id:randomUUID(),effective_date:week_start,hourly_cents:2000,reason:'Invented rate'});
+ for(const [action,instant] of [['in','2026-12-07T16:00:00Z'],['break-start','2026-12-07T20:00:00Z'],['break-end','2026-12-07T20:30:00Z'],['out','2026-12-08T01:30:00Z']]){
+  now=Date.parse(instant);await auth.staffTimekeeping.clock(staff,{action,request_id:randomUUID(),off_duty_reviewed:action==='break-start'});
+ }
+ now=Date.parse('2026-12-14T16:00:00Z');
+ const sheet=await api(p+'/submit',staffToken,{week_start,request_id:randomUUID()});assert.equal(sheet.status,200);
+ const approved=await api(o+'/decide',ownerToken,{id:sheet.json.result.id,request_id:randomUUID(),decision:'approved',note:'Invented initial wage review',meal_premium_days:0,rest_premium_days:1,reviewed:true});assert.equal(approved.status,200);
+ const original=(await auth.staffTimekeeping.own(staff)).clock;
+ const make=async(operation,fields)=>{
+  const correction_id=randomUUID();assert.equal((await api(p+'/correction',staffToken,{request_id:correction_id,date:week_start,kind:'rest',reason:'Invented paid rest correction'})).status,200);
+  return {staff_id:i.ma,request_id:randomUUID(),correction_id,decision:'accepted-for-correction',note:'Reviewed invented rest interval',operation,instant:null,start:null,end:null,original:null,replacement:null,...fields};
+ };
+ const add=await make('insert-rest',{start:'2026-12-07T18:00:00Z',end:'2026-12-07T18:10:00Z'});
+ assert.equal((await api(o+'/correction',managerToken,add)).status,403);
+ assert.equal((await api(o+'/correction',ownerToken,{...add,start:'2026-12-07T20:05:00Z',end:'2026-12-07T20:15:00Z'})).status,409);
+ const inserted=await api(o+'/correction',ownerToken,add);assert.equal(inserted.status,200,JSON.stringify(inserted.json));assert.deepEqual((await api(o+'/correction',ownerToken,add)).json,inserted.json);
+ assert.equal((await api(o+'/export?week_start='+week_start,ownerToken)).status,409);
+ const amend=await make('replace-rest',{original:'2026-12-07T18:00:00.000Z',start:'2026-12-07T18:05:00Z',end:'2026-12-07T18:15:00Z'});
+ assert.equal((await api(o+'/correction',ownerToken,amend)).status,200);
+ const remove=await make('remove-rest',{start:'2026-12-07T18:05:00.000Z'});assert.equal((await api(o+'/correction',ownerToken,remove)).status,200);
+ const current=(await auth.staffTimekeeping.own(staff)).clock;
+ assert.deepEqual(current.events,original.events);assert.deepEqual(current.completed,original.completed);
+ assert.equal(current.corrections.find(r=>r.id===amend.correction_id).removed_rest[0].instant,'2026-12-07T18:00:00.000Z');
+ assert.equal(current.corrections.find(r=>r.id===remove.correction_id).removed_rest[0].instant,'2026-12-07T18:05:00.000Z');
+ auth=createLocalMemberAuth(config);await startRuntime();
+ assert.equal((await auth.staffTimekeeping.own(staff)).clock.corrections.filter(r=>r.status==='applied').length,3);
+ const audit=(await api('/api/owner/audit?limit=50',ownerToken)).json;assert.ok(audit.records.some(r=>r.operation==='correction_decision'));
+});

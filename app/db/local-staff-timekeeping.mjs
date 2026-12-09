@@ -7,7 +7,7 @@ import {syntheticIds as ids} from '../lib/synthetic-business-store.mjs';
 import {validateStaffClock,standardClockActions,previewStandardWeek,weightedHourlyCandidate,reviewedBreakPremium} from '../lib/standard-ca-payroll-preview.mjs';
 import {requestClockCorrection,reviewClockCorrection,applyClockCorrection,applyMissingBreak,replaceClockTimestamp,removeRecordedBreak} from '../lib/staff-clock-corrections.mjs';
 import {addPayRate,correctPayRate} from '../lib/staff-pay-rates.mjs';
-import {parseBusinessLocalTime} from '../lib/business-local-time.mjs';
+import {parseBusinessLocalTime,businessLocalTime} from '../lib/business-local-time.mjs';
 const roles=['manager','clinician','ma'],staffIds=roles.map(r=>ids[r]);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
@@ -49,7 +49,7 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
   });
  }
  async function requestCorrection(actor,{request_id,date,kind,reason}={}){
-  guard(actor);if(!clean(reason)||!['missed-in','missed-out','break','other'].includes(kind))fail('VALIDATION','Correction kind and reason required');
+  guard(actor);if(!clean(reason)||!['missed-in','missed-out','break','rest','other'].includes(kind))fail('VALIDATION','Correction kind and reason required');
   return change(actor,actor.user_id,request_id,'correction_request',{date,kind,reason},(s,at)=>{
    const rec=wrap(()=>requestClockCorrection([],actor.user_id,{date,kind,reason}))[0];rec.id=request_id;rec.requested_at=at;
    return {corrections:[...s.corrections,rec],result:{correction:rec}};
@@ -61,6 +61,29 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
   return change(actor,staff_id,request_id,'correction_decision',{correction_id,decision,note,operation,instant,start,end,original,replacement},s=>{
    let records=wrap(()=>reviewClockCorrection(s.corrections,correction_id,decision,note));
    if(decision==='rejected'){if(operation!==null||values.length)fail('VALIDATION','Rejected request cannot edit time');return {corrections:records,result:{status:'rejected',correction_id}};}
+   if(['insert-rest','remove-rest','replace-rest'].includes(operation)){
+    const req=records.find(r=>r.id===correction_id);
+    if(req?.kind!=='rest'||!((operation==='insert-rest'&&start&&end&&values.length===2)||(operation==='remove-rest'&&start&&values.length===1)||(operation==='replace-rest'&&original&&start&&end&&values.length===3)))fail('VALIDATION','Reviewed paid-rest request and exact timestamps required');
+    const before=wrap(()=>validateStaffClock(s.events,staff_id)),removed=[],inserted=[];
+    const closed=(a,b)=>before.sessions.some(session=>a>session.start&&b<session.end);
+    const sameDate=t=>businessLocalTime(t).slice(0,10)===req.date;
+    if(operation!=='insert-rest'){
+     const old=operation==='replace-rest'?original:start,index=s.events.findIndex(e=>e.action==='rest-start'&&e.instant===old);
+     const a=s.events[index],b=s.events[index+1];
+     if(index<0||b?.action!=='rest-end'||!sameDate(a.instant)||!sameDate(b.instant)||!closed(Date.parse(a.instant),Date.parse(b.instant)))fail('CONFLICT','Completed paid-rest pair on the requested workday required');
+     removed.push(a,b);
+    }
+    if(operation!=='remove-rest'){
+     const a=Date.parse(start),b=Date.parse(end);
+     if(b<=a||!sameDate(a)||!sameDate(b)||!closed(a,b))fail('CONFLICT','Paid rest must remain within a completed shift on the requested workday');
+     inserted.push({staff_id,action:'rest-start',instant:new Date(a).toISOString(),correction_id},{staff_id,action:'rest-end',instant:new Date(b).toISOString(),correction_id});
+    }
+    const events=sortEvents([...s.events.filter(e=>!removed.includes(e)),...inserted]);
+    const after=wrap(()=>validateStaffClock(events,staff_id));
+    if(before.status!==after.status||JSON.stringify(before.completed)!==JSON.stringify(after.completed))fail('CONFLICT','Paid rest correction cannot change paid hours or active clock status');
+    records=records.map(r=>r.id===correction_id?{...r,status:'applied',application_note:note.trim(),removed_rest:removed,inserted_rest:inserted}:r);
+    return {events,corrections:records,result:{status:'applied',correction_id,paid_hours_changed:false}};
+   }
    const core=s.events.filter(e=>!e.action.startsWith('rest-')),rest=s.events.filter(e=>e.action.startsWith('rest-'));
    let corrected;
    if(operation==='insert-punch'&&instant&&values.length===1){const request=records.find(r=>r.id===correction_id);corrected=wrap(()=>applyClockCorrection(records,core,correction_id,request.kind==='missed-in'?'in':'out',instant,note));}
