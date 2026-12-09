@@ -1,6 +1,7 @@
 // Owner-only disposable reporting over the existing settlement, fulfillment, review and expense ledgers.
 // No real merchant, employee or clinical data. Historical reporting is current-evidence reconciliation,
 // not a locked accounting close. Recognition movements are calculated at two actual evidence cutoffs.
+import {localSupplierCoverage} from './local-supplier-coverage.mjs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds as ids} from '../lib/synthetic-business-store.mjs';
@@ -98,10 +99,11 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   const other=positive(row.other.other_receipts_cents),expenses=total(paid);
   const cash=summarizeMoney({charges:[{amount_cents:positive(movement.gross)},{amount_cents:other}],refunds:[{amount_cents:positive(movement.refunds)}],expenses:[{amount_cents:expenses}]});
   const labor=staffTimekeeping?await staffTimekeeping.periodLabor(actor,range):null;
+  const supplier_coverage=await localSupplierCoverage(db.query);
   const result=cents(movement.earned-movement.retail_cost-movement.iv_cost-incurred.operating-incurred.employer_cost-incurred.fee-(labor?.known_approved_gross_cents??0));
   return {...range,opening,closing,movement,cash,paid_expense_categories:row.paid_categories.map(r=>({...r,amount_cents:positive(r.amount_cents),treatment:expenseTreatment(r.category)})),paid_expense_breakdown:paid,incurred_expense_breakdown:incurred,
    other_recorded_receipts_cents:other,undated_paid_expense_cents:positive(row.undated_expense_cents),other_refunded_payment_cents:positive(row.other.other_refunded_cents),unlinked_paid_orders:positive(row.unlinked_paid_orders),
-   current_receivables:{...row.receivables,as_of:new Date(now()).toISOString()},labor,known_result_after_recorded_costs_cents:result,profitability_available:false,
+   current_receivables:{...row.receivables,as_of:new Date(now()).toISOString()},supplier_coverage,labor,known_result_after_recorded_costs_cents:result,profitability_available:false,
    basis:'Pacific calendar dates; commerce uses recorded settlement, refund, delivery and review evidence through each boundary. Expenses use current approved/paid records by incurred date and paid evidence by payment date. Other receipts use record date. Current valid payroll is booked by approval date, not allocated to individual workdays. Receivables are current, not historical. This is not a locked accounting close or actual profit.',mode:'synthetic_test'};
  }
  async function overview(actor){

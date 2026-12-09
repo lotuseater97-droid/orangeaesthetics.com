@@ -99,6 +99,7 @@ function renderPeriodReport(parent,r){
  table(parent,['Balance','Opening','Movement','Closing'],[['Collected less refunds',r.opening.gross-r.opening.refunds,r.movement.gross-r.movement.refunds,r.closing.gross-r.closing.refunds],['Reviewed earned',r.opening.earned,r.movement.earned,r.closing.earned],['Deferred',r.opening.deferred,r.movement.deferred,r.closing.deferred],['Unresolved refund allocation',r.opening.unresolved,r.movement.unresolved,r.closing.unresolved]].map(([label,a,b,c])=>[label,money(a),money(b),money(c)]));
  parent.append(el('h3','Expense classification'));
  table(parent,['Category','Paid by payment date','Approved/paid by incurred date'],Object.keys(r.paid_expense_breakdown).map(k=>[human(k),money(r.paid_expense_breakdown[k]),money(r.incurred_expense_breakdown[k])]));
+ parent.append(el('h3','Current supplier evidence (not a historical balance)'));supplierCoverage(parent,r.supplier_coverage);
  parent.append(el('p','Undated paid expense records: '+money(r.undated_paid_expense_cents)+'; other refunded payment records without dated refund evidence: '+money(r.other_refunded_payment_cents)+'; paid orders without settlement link: '+r.unlinked_paid_orders+'. These require review and are excluded from unsupported period totals.','fine'),el('p',r.basis,'fine'));
 }
 function periodControls(d){
@@ -174,9 +175,13 @@ function invoiceControls(r){
  }
  return d;
 }
+function supplierCoverage(parent,r){
+ if(!r)return;const grid=el('div','','metrics');for(const [label,value] of [['Matched inventory purchase evidence',r.matched_receipt_cents],['Unmatched known stock receipts',r.unmatched_known_receipt_cents],['Unmatched approved supplier expenses',r.unmatched_inventory_expense_cents]])metric(grid,label,money(value));metric(grid,'Receipt units missing cost',r.unknown_receipt_units);parent.append(grid,el('p',(r.complete?'Current skincare purchase evidence reconciles. ':'Supplier matching remains incomplete. ')+r.basis,'fine'));
+}
 function supplierMatchForm(options){
  const p=panel('Supplier invoice matching (test)');
  p.append(el('p','Match received stock at its recorded unit cost to an approved or paid skincare inventory expense. This links evidence only, not another payment or cost deduction.','fine'));
+ supplierCoverage(p,options.coverage);
  table(p,['Stock receipt','Quantity','Known receipt cost','Matched expense'],options.receipts.map(r=>[r.sku+' · '+r.request_id.slice(-8),r.quantity,r.unit_cost_cents===null?'Unknown':money(r.quantity*r.unit_cost_cents),r.expense_id?.slice(-8)??'Unmatched']));
  const expense=timeSelect('Supplier expense',[['','Choose approved or paid inventory expense'],...options.expenses.filter(e=>!e.matched).map(e=>[e.id,(e.vendor??'Vendor')+' · '+money(e.amount_cents)+' · '+e.id.slice(-8)])]);
  p.append(expense);
@@ -735,6 +740,7 @@ function renderCommerceReview(data,stock,reviews){
  for(const [name,amount] of [['Delivered sales gross',data.finance.delivered_gross_cents],['Known net earned sales',data.finance.earned_net_known_cents],['Known deferred collections',data.finance.deferred_net_known_cents],['Mixed refunds awaiting allocation',data.finance.unallocated_refund_net_cents],['Membership collections awaiting recognition',data.finance.membership_net_unrecognized_cents],['Known net FIFO skincare COGS',data.finance.known_cogs_cents],['Reviewed membership earned amount',data.finance.reviewed_membership_earned_cents],['Known completed IV direct cost',data.finance.known_iv_direct_cost_cents],['Known result after recorded costs (partial)',data.finance.known_result_after_recorded_costs_cents],['Known delivered margin before other costs',data.finance.known_delivered_margin_before_other_costs_cents]])metric(costGrid,name,money(amount));
  recognition.append(costGrid,el('p','Unknown or unallocated retail cost units: '+(data.finance.unknown_cost_units+data.finance.unallocated_fulfilled_units)+'; completed IV visits missing direct cost: '+data.finance.unknown_iv_cost_count+'; physical returns not linked to a refund: '+data.finance.unlinked_physical_return_count+'. Known result deducts allocated product/IV costs, approved or paid operating/employer/fee expenses and current approved gross wages once. Inventory purchases and gross payroll payment records are not deducted again. This is not complete profit.','fine'));
  if(data.finance.labor){const labor=data.finance.labor,laborGrid=el('div','','metrics');metric(laborGrid,'Current approved gross wage preparation',money(labor.known_approved_gross_cents));metric(laborGrid,'Pending weekly timesheets',labor.pending_count);metric(laborGrid,'Stale approved weeks',labor.stale_approved_count);finance.append(laborGrid,el('p','Approved wage preparation is not a payroll payment or paid operating expense. No double subtraction. '+(labor.history_complete?'Listed approval history only; unsubmitted work and employer costs are not included.':'Partial approval history; total is incomplete.'),'fine'));}
+ finance.append(el('h3','Current supplier purchase reconciliation'));supplierCoverage(finance,data.finance.supplier_coverage);
  finance.append(el('h3','Recorded paid expense categories'));table(finance,['Category','Treatment','Records','Amount'],data.finance.paid_expense_categories.map(x=>[human(x.category),human(x.treatment),x.count,money(x.amount_cents)]));
  finance.append(el('p','Inventory purchases, gross payroll, employer costs, processing fees and capital-review expenses are kept separate from operating expense categories to avoid duplicate profit deductions.','fine'));
  if(data.finance.other_refunded_payment_cents>0)finance.append(el('p','Other refunded payments need historical reconciliation: '+money(data.finance.other_refunded_payment_cents)+'. They are excluded from the cash proxy.','fine'));

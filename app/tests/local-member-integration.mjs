@@ -1310,6 +1310,7 @@ test('persistent business registers retain task lifecycle, reviewed invoice rece
  assert.equal((await records('inventory','ma'))[0].available,2);
  const opts=await service.expenses.options(actors.owner);
  const exp=await service.expenses.write(actors.owner,{operation:'create',key:randomUUID(),payload:{vendor_id:opts.vendors[0].id,category:'skincare_inventory',amount_cents:20000,incurred_on:'2026-12-08'}});
+ const unmatched=(await api('/api/owner/test-supplier-options')).json.options.coverage;assert.equal(unmatched.unmatched_known_receipt_cents,20000);assert.equal(unmatched.complete,false);
  const match={request_id:randomUUID(),expense_id:exp.id,receipt_ids:[receipt_id],review_note:'Invented supplier invoice exact match',reviewed:true};
  assert.equal((await api('/api/owner/test-supplier-match','owner',match)).status,409);
  for(const to of ['submitted','approved'])await service.expenses.write(actors.owner,{operation:'transition',key:randomUUID(),id:exp.id,to});
@@ -1320,5 +1321,6 @@ test('persistent business registers retain task lifecycle, reviewed invoice rece
  await runtime.close();service=auth();runtime=await startLocalBackend({now:()=>now,memberAuth:service,sessions});
  assert.equal((await records('tasks'))[0].status,'done');assert.equal((await records('payments')).length,2);assert.deepEqual((await records('inventory'))[0],before);
  assert.equal((await api('/api/owner/test-supplier-options')).json.options.expenses[0].matched,true);
+ const covered=(await api('/api/owner/test-financial-report?period=month')).json.report;assert.equal(covered.supplier_coverage.matched_receipt_cents,20000);assert.equal(covered.supplier_coverage.matched_supplier_expense_cents,20000);assert.equal(covered.supplier_coverage.complete,true);assert.equal(covered.known_result_after_recorded_costs_cents,0);assert.equal(covered.cash.gross_cents,10000);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_business_record_actions')),{code:'42501'});
 });

@@ -1,5 +1,6 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
+import {localSupplierCoverage} from './local-supplier-coverage.mjs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {createPostgresInvoiceCreateAdapter} from '../lib/postgres-invoice-creates.mjs';
@@ -156,7 +157,7 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now()}={}){
   guard(actor,['owner']);
   const receipts=(await db.query(`SELECT r.request_id,r.quantity,r.unit_cost_cents,r.received_at,i.sku,m.expense_id FROM oa_private.fixture_retail_receipts r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id LEFT JOIN oa_private.fixture_supplier_receipt_matches m ON m.receipt_id=r.request_id WHERE r.organization_id=$1 ORDER BY r.received_at DESC,r.request_id LIMIT 101`,[org])).rows;
   const expenses=(await db.query(`SELECT e.id,e.amount_cents,e.status,e.incurred_on::text AS incurred_on,v.name AS vendor,EXISTS(SELECT 1 FROM oa_private.fixture_supplier_receipt_matches m WHERE m.expense_id=e.id) AS matched FROM public.oa_expenses e LEFT JOIN public.oa_vendors v ON v.organization_id=e.organization_id AND v.id=e.vendor_id WHERE e.organization_id=$1 AND e.category='skincare_inventory' AND e.status IN ('approved','paid') ORDER BY e.incurred_on DESC,e.id LIMIT 101`,[org])).rows;
-  return {receipts:receipts.slice(0,100),expenses:expenses.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),complete:receipts.length<=100&&expenses.length<=100,mode:'synthetic_test'};
+  return {coverage:await localSupplierCoverage(db.query),receipts:receipts.slice(0,100),expenses:expenses.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),complete:receipts.length<=100&&expenses.length<=100,mode:'synthetic_test'};
  }
  async function supplierMatch(actor,p){
   guard(actor,['owner']);
