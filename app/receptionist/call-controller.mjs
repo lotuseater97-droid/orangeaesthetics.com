@@ -3,11 +3,8 @@ import {randomUUID} from "node:crypto";
 import {AudioSocketDecoder,encodeFrame} from "./audiosocket.mjs";
 import {TurnDetector} from "./turn-detector.mjs";
 import {contextFor,guidedText,guidedPrompt} from "./guided-speech.mjs";
+import {VOICE_PROMPTS as prompts} from "./voice-prompts.mjs";
 const terminal=new Set(["handoff","clinical_handoff","emergency","end"]);
-const prompts={
- en:{digits:"Enter the fictional ten digit callback number, then press pound. Press star for the main menu.",confirm:"Press 1 on your keypad to confirm, or 2 to correct the number.",unsupported:"I could not process that audio. Please use the keypad.",failure:"The system could not complete that action. Please contact staff directly.",limit:"This simulated call has reached its limit. Please contact staff."},
- es:{digits:"Marque el número ficticio de diez dígitos y luego numeral. Marque asterisco para el menú principal.",confirm:"Marque 1 para confirmar, o 2 para corregir el número.",unsupported:"No pude procesar el audio. Use el teclado.",failure:"No se pudo completar la acción. Contacte al personal.",limit:"La llamada simulada alcanzó su límite. Contacte al personal."}
-};
 export class DemoCall {
  constructor({synthetic,store,recognize,synthesize,maxTurns=40,autoTurns=false}={}){
   if(synthetic!==true||!store||typeof recognize!=="function"||typeof synthesize!=="function"||!Number.isInteger(maxTurns)||maxTurns<1||maxTurns>80)throw Error("Synthetic call configuration required");
@@ -35,9 +32,16 @@ export class DemoCall {
   let r;
   try{r=this.store.handle({synthetic:true,channel:"call",sessionId:this.id,eventId:"demo-"+randomUUID(),type,text,...(type==="speech"?{confidence}:{})})}
   catch{return this.say(prompts[this.lang].failure,"failure")}
+  const previousLang=this.lang;
   this.phase=r.phase;this.lang=r.lang;
   if(this.phase!=="number")this.digits="";
   let message=r.message;
+  if(type==="start"||previousLang!==this.lang)message=prompts[this.lang].welcome;
+  else if(type==="timeout")message=prompts[this.lang].timeout;
+  else if(r.action==="handoff"&&message?.includes("simulation")||r.action==="handoff"&&message?.includes("demostración"))message=prompts[this.lang].handoff;
+  else if(r.action==="clinical_handoff")message=prompts[this.lang].clinical;
+  else if(r.action==="emergency")message=prompts[this.lang].emergency;
+  else if(type==="text"&&text==="menu"||type==="speech"&&text==="menu")message=prompts[this.lang].menu;
   if(type==="speech"&&!text&&r.action==="reply"&&message)message+=" "+guidedPrompt(this.lang,this.phase);
   if(this.phase==="number")message=prompts[this.lang].digits;
   if(this.phase==="confirm"&&message)message=message+" "+prompts[this.lang].confirm;
