@@ -29,6 +29,7 @@ export async function startPreview({port=0,voiceRuntime=null,stateDir=null}={}){
   else if(v.worker?.state==="EXHAUSTED")notices.push("Speech restart budget exhausted. Stop, check local dependencies and start a new supervised test.");
   else if(v.last==="WORKER_UNAVAILABLE"||v.last==="FAILED"||v.last==="SAVED_AUDIO_OR_COMPLETION_FAILED")notices.push("Review the inbox before retrying; check the voice engine and setup prerequisites.");
   else if(v.worker?.state==="IDLE")notices.push("Speech worker is idle. Prepare it or run a synthetic voice self-test.");
+  if(v.worker?.profile&&v.worker.degraded)notices.push("Experimental secondary recognizer is not ready. Prepare or restart within the local worker budget; ordinary Vosk and keypad remain available.");
   if((messages.SIMULATED_FAILED??0)+(notifications.SIMULATED_FAILED??0)>0)notices.push("Failed simulated deliveries require staff review. No real messages were sent.");
   if((messages.SIMULATED_RETRY??0)+(notifications.SIMULATED_RETRY??0)>0)notices.push("Review retry due times in the communications workspace.");
   return {synthetic:true,liveTransport:false,uptimeSeconds:Math.floor((performance.now()-started)/1000),persistent,catalog:{status:status.status,version:status.version,expiresAt:status.expiresAt},voice:v,requests,notifications,messages,nodeRssMiB:Math.round(process.memoryUsage().rss/1048576),lastMaintenance,notices}

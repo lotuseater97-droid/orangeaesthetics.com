@@ -19,7 +19,7 @@ async function refreshHealth(){
 async function guard(fn){if(busy)return;busy=true;$("error").textContent="";try{await fn()}catch(e){$("error").textContent=e.message}finally{try{await refreshHealth()}finally{busy=false}}}
 function button(label,fn){const b=document.createElement("button");b.textContent=label;b.addEventListener("click",()=>guard(fn));return b}
 async function refreshVoice(){const s=await api("/api/voice-status");voiceState=s;$("voice-tools").hidden=!s.enabled;if(s.enabled){
- $("voice-status").textContent="Local speech: "+s.worker.state+" · "+s.last+" · "+s.worker.remainingStarts+" starts remaining · "+(s.voiceLabel??"Offline voice")+(s.paused?" · PAUSED":"");
+ $("voice-status").textContent="Local speech: "+s.worker.state+" · "+s.last+" · "+s.worker.remainingStarts+" starts remaining · "+(s.voiceLabel??"Offline voice")+(s.paused?" · PAUSED":"")+(s.worker.profile?" · Experimental "+s.worker.profile+" · Secondary "+s.worker.secondary.state+" · "+s.worker.recovery.recovered+"/"+s.worker.recovery.attempts+" recovered"+(s.worker.degraded?" · Prepare secondary":""):"");
  $("voice-en").disabled=$("voice-es").disabled=!!(s.busy||s.paused);
  $("voice-prepare").disabled=!!s.busy||s.worker.state==="EXHAUSTED";
  $("voice-restart").disabled=!!s.busy||!s.worker.remainingStarts;

@@ -3,6 +3,7 @@ import {DemoCall} from "./call-controller.mjs";
 import {encodeFrame} from "./audiosocket.mjs";
 import {OfflineAsr} from "./offline-asr.mjs";
 import {RecoverableAsr} from "./recoverable-asr.mjs";
+import {createSmallRecovery} from "./whisper-small.mjs";
 import {synthesizeLocal} from "./local-tts.mjs";
 import {createPiperRenderer} from "./piper-render.mjs";
 import {createVoiceRenderer,loadPromptPack,wavFromPcm} from "./voice-pack.mjs";
@@ -70,20 +71,21 @@ export function createVoiceRuntime({synthetic,asr,render=synthesizeLocal,fixture
   async stop(){stopped=true;await asr.stop();if(active)await active.catch(()=>{})}
  }
 }
-export async function startRuntime({synthetic,enModel,esModel,voicePack,port=8765,python,stateDir=null,piperRoot=null}={}){
- if(synthetic!==true)throw Error("Explicit synthetic runtime required");
- const ready=checkLocal({synthetic:true,enModel,esModel,python,piperRoot});
+export async function startRuntime({synthetic,enModel,esModel,voicePack,port=8765,python,stateDir=null,piperRoot=null,whisperSmall=null,whisperContextual=false}={}){
+ if(synthetic!==true||typeof whisperContextual!=="boolean"||whisperContextual&&whisperSmall===null)throw Error("Explicit synthetic runtime required");
+ const ready=checkLocal({synthetic:true,enModel,esModel,python,piperRoot,whisperSmall});
  if(!ready.ready)throw Error("Prerequisites missing: "+ready.checks.filter(c=>!c.ok).map(c=>c.name).join(", "));
  const pack=voicePack?loadPromptPack({synthetic:true,directory:voicePack}):null;
- const asr=new RecoverableAsr({synthetic:true,create:()=>OfflineAsr.start({synthetic:true,enModel,esModel,python})});
+ const primary=new RecoverableAsr({synthetic:true,create:()=>OfflineAsr.start({synthetic:true,enModel,esModel,python})});
+ const asr=whisperSmall===null?primary:createSmallRecovery({synthetic:true,primary,root:whisperSmall,contextual:whisperContextual,python});
  const fallback=piperRoot===null?synthesizeLocal:createPiperRenderer({synthetic:true,root:piperRoot,python});
  const voice=createVoiceRuntime({synthetic:true,asr,render:createVoiceRenderer({synthetic:true,pack,fallback}),voiceLabel:piperRoot===null?"eSpeak NG":"Piper neural (candidate)"});
  try{return await startPreview({port,voiceRuntime:voice,stateDir})}catch(e){await voice.stop();throw e}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const {values}=parseArgs({strict:true,options:{synthetic:{type:"boolean"},"en-model":{type:"string"},"es-model":{type:"string"},"voice-pack":{type:"string"},"piper-root":{type:"string"},python:{type:"string"},port:{type:"string"}}});
+ const {values}=parseArgs({strict:true,options:{synthetic:{type:"boolean"},"en-model":{type:"string"},"es-model":{type:"string"},"voice-pack":{type:"string"},"piper-root":{type:"string"},"whisper-small":{type:"string"},"whisper-contextual":{type:"boolean"},python:{type:"string"},port:{type:"string"}}});
  try{
-  const app=await startRuntime({synthetic:values.synthetic,enModel:values["en-model"],esModel:values["es-model"],voicePack:values["voice-pack"],piperRoot:values["piper-root"]??null,python:values.python,port:values.port===undefined?8765:Number(values.port)});
+  const app=await startRuntime({synthetic:values.synthetic,enModel:values["en-model"],esModel:values["es-model"],voicePack:values["voice-pack"],piperRoot:values["piper-root"]??null,whisperSmall:values["whisper-small"]??null,whisperContextual:values["whisper-contextual"]===true,python:values.python,port:values.port===undefined?8765:Number(values.port)});
   console.log("Synthetic voice and staff workspace: "+app.url+" — no live phone or SMS. Press Ctrl+C to stop.");
   let stopping=false;const stop=async()=>{if(stopping)return;stopping=true;await app.close();process.exitCode=0};
   process.once("SIGINT",stop);process.once("SIGTERM",stop);
