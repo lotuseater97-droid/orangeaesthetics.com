@@ -509,7 +509,7 @@ function renderOwnerRefund(order,details){
  section.append(el('h3','Test refund'),el('p','Remaining refundable '+money(remaining)),amount,reason,review,summary,confirm);details.append(section);
 }
 async function stockWrite(path,body,message){
- if(busy)return;const stamp=++epoch;lock(true);let result='';
+ if(busy)return;const stamp=++epoch;lock(true);setStatus('Saving synthetic stock or accounting action…');let result='';
  try{await api(path,{method:'POST',body});result=message;}
  catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}result=errorText(e);}
  finally{if(stamp===epoch)lock(false);}
