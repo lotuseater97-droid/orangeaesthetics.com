@@ -655,7 +655,7 @@ function renderFinancialReviews(data){
  root.append(el('p','These controls record accounting evidence only. They never move money, change treatment or expire credits. Membership earned amounts require reviewed delivery/access evidence; this is not an approved automatic accounting policy.','fine'));
  if(!data.complete)root.append(el('p','Showing most recent 100 records per type.','fine'));
  for(const r of data.refunds){
-  const d=el('details');d.append(el('summary','Refund '+r.refund_ref.slice(-8)+' · '+money(r.amount_cents)),el('p','Allocate the exact already recorded refund to original net order lines; optionally link the matching physical return.'));
+  const d=el('details');d.dataset.refundReview=r.refund_ref;d.append(el('summary','Refund '+r.refund_ref.slice(-8)+' · '+money(r.amount_cents)),el('p','Allocate the exact already recorded refund to original net order lines; optionally link the matching physical return.'));
   if(r.review_id){
    d.append(el('p','Current reviewed allocation, revision '+r.review_revision));
    table(d,['Item','Allocated amount','Return'],r.allocations.map(x=>[human(x.sku),money(x.amount_cents),x.return_id?.slice(-8)??'—']));
@@ -670,13 +670,13 @@ function renderFinancialReviews(data){
   root.append(d);
  }
  for(const m of data.memberships){
-  const d=el('details');d.append(el('summary','Membership '+human(m.plan_code)+' · '+m.id.slice(-8)),el('p','Net collected '+money(m.amount_cents-m.refunded_cents)+' · period '+textDate(m.period_start)+' to '+textDate(m.period_end)));
+  const d=el('details');d.dataset.membershipReview=m.id;d.append(el('summary','Membership '+human(m.plan_code)+' · '+m.id.slice(-8)),el('p','Net collected '+money(m.amount_cents-m.refunded_cents)+' · period '+textDate(m.period_start)+' to '+textDate(m.period_end)));
   if(m.review_id)d.append(el('p','Prior reviewed amount '+money(m.earned_cents)+(m.expected_refunded_cents!==m.refunded_cents?' — refund changed; new review required.':'')));
   const amount=timeInput('number','Reviewed net earned USD',m.review_id&&m.expected_refunded_cents===m.refunded_cents?(m.earned_cents/100).toFixed(2):'0');amount.min='0';amount.step='0.01';d.append(amount);const f=financialReviewFields(d);
   d.append(action('Record membership recognition review',()=>{const earned_cents=reviewCents(amount);if(earned_cents===null||earned_cents>m.amount_cents-m.refunded_cents||!f.note.value.trim()||!f.check.checked){setStatus('Review net earned amount and evidence.');return;}stockWrite('/api/owner/test-finance-reviews/membership',{request_id:crypto.randomUUID(),checkout_id:m.id,expected_review_id:m.review_id,expected_refunded_cents:m.refunded_cents,earned_cents,review_note:f.note.value,reviewed:true},'Membership recognition recorded.');}));root.append(d);
  }
  for(const v of data.iv){
-  const d=el('details');d.append(el('summary','Completed IV direct cost · '+v.purchase_id.slice(-8)),el('p','Reviewed aggregate nonclinical direct cost of the completed invented service. Exclude wages, fees and separately counted expenses.'));
+  const d=el('details');d.dataset.ivCostReview=v.purchase_id;d.append(el('summary','Completed IV direct cost · '+v.purchase_id.slice(-8)),el('p','Reviewed aggregate nonclinical direct cost of the completed invented service. Exclude wages, fees and separately counted expenses.'));
   const amount=timeInput('number','Reviewed IV direct cost USD',v.review_id?(v.cost_cents/100).toFixed(2):'');amount.min='0';amount.step='0.01';d.append(amount);const f=financialReviewFields(d);
   d.append(action('Record IV direct cost review',()=>{const cost_cents=reviewCents(amount);if(cost_cents===null||!f.note.value.trim()||!f.check.checked){setStatus('Review direct cost and evidence.');return;}stockWrite('/api/owner/test-finance-reviews/iv-cost',{request_id:crypto.randomUUID(),purchase_id:v.purchase_id,expected_review_id:v.review_id,cost_cents,review_note:f.note.value,reviewed:true},'IV direct cost recorded.');}));root.append(d);
  }

@@ -231,7 +231,7 @@ try{
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    const reviewData=(await call('/api/owner/test-finance-reviews',undefined,ownerToken)).data.reviews;
    const refund=reviewData.refunds.find(r=>r.purchase_id===purchase.id);assert.ok(refund);
-   const refundCard=()=>page.locator('#content details').filter({has:page.locator('summary').filter({hasText:'Refund '+refund.refund_ref.slice(-8)+' · '})}).filter({has:page.getByRole('button',{name:/^Record reviewed refund (allocation|correction)$/})}).last();
+   const refundCard=()=>page.locator('[data-refund-review="'+refund.refund_ref+'"]');
    const reviewNote=async(card,note)=>{await card.getByLabel('Invented accounting review note',{exact:true}).fill(note);await card.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();};
    const sku='neocutis_bio_serum_firm_30ml',iv='iv_basic_hydration';
    await refundCard().locator('summary').first().click();
@@ -246,7 +246,7 @@ try{
    await refundCard().getByRole('button',{name:'Record reviewed refund correction',exact:true}).click();await wait('Refund allocation recorded.');
    const amended=(await call('/api/owner/test-finance-reviews',undefined,ownerToken)).data.reviews.refunds.find(r=>r.refund_ref===refund.refund_ref);
    assert.equal(amended.review_revision,2);assert.equal(amended.review_history.length,2);assert.equal(amended.allocations.reduce((n,x)=>n+x.amount_cents,0),1000);
-   const membershipCard=()=>page.locator('#content details').filter({has:page.locator('summary').filter({hasText:' · '+pending.id.slice(-8)})}).filter({has:page.getByRole('button',{name:'Record membership recognition review',exact:true})}).last();
+   const membershipCard=()=>page.locator('[data-membership-review="'+pending.id+'"]');
    await membershipCard().locator('summary').first().click();await membershipCard().getByLabel('Reviewed net earned USD',{exact:true}).fill('25.00');
    await reviewNote(membershipCard(),'Invented delivered membership value');
    await membershipCard().getByRole('button',{name:'Record membership recognition review',exact:true}).click();await wait('Membership recognition recorded.');
@@ -298,7 +298,7 @@ try{
    await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');
    await signin(ownerToken);
    await page.locator('#workspace-nav').getByRole('button',{name:'Orders & payments',exact:true}).click();await wait('Synthetic records loaded.');
-   const ivCost=page.locator('#content details').filter({has:page.locator('summary').filter({hasText:'Completed IV direct cost · '+order.id.slice(-8)})}).last();
+   const ivCost=page.locator('[data-iv-cost-review="'+order.id+'"]');
    await ivCost.locator('summary').first().click();
    await ivCost.getByLabel('Reviewed IV direct cost USD',{exact:true}).fill('42.00');
    await ivCost.getByLabel('Invented accounting review note',{exact:true}).fill('Invented aggregate supply cost');
