@@ -21,4 +21,13 @@ async function refresh(){
  inbox.append(row)}
 }
 async function send(type){const channel=$("channel").value,text=type==="start"?"":$("text").value;const event={synthetic:true,channel,sessionId:sessions[channel],eventId:"demo-"+crypto.randomUUID(),type,text,...(channel==="sms"?{contactId}:{}),...(type==="speech"?{confidence:Number($("confidence").value)}:{})};if(type!=="start")append("You: "+text);const result=await api("/api/event",event);append("Receptionist: "+(result.message??"(no reply)")+" ["+result.action+"]");await refresh();$("text").value=""}
-$("start").onclick=()=>guard(()=>send("start"));$("send").onclick=()=>guard(()=>send($("channel").value==="sms"?"text":$("kind").value));$("refresh").onclick=()=>$("voice-en").onclick=()=>guard(()=>runVoice("en"));$("voice-es").onclick=()=>guard(()=>runVoice("es"));guard(async()=>{await refresh();await refreshVoice()});$("reset").onclick=()=>{if(busy)return;sessions[$("channel").value]="demo-"+crypto.randomUUID();$("transcript").replaceChildren()};$("example").onclick=()=>{$("text").value="2025550101";$("kind").value=$("channel").value==="call"?"keypad":"text"};$("text").addEventListener("keydown",e=>{if(e.key==="Enter")$("send").click()});guard(refresh);
+
+$("start").onclick=()=>guard(()=>send("start"));
+$("send").onclick=()=>guard(()=>send($("channel").value==="sms"?"text":$("kind").value));
+$("refresh").onclick=()=>guard(async()=>{await refresh();await refreshVoice()});
+$("voice-en").onclick=()=>guard(()=>runVoice("en"));
+$("voice-es").onclick=()=>guard(()=>runVoice("es"));
+$("reset").onclick=()=>{if(busy)return;sessions[$("channel").value]="demo-"+crypto.randomUUID();$("transcript").replaceChildren()};
+$("example").onclick=()=>{$("text").value="2025550101";$("kind").value=$("channel").value==="call"?"keypad":"text"};
+$("text").addEventListener("keydown",e=>{if(e.key==="Enter")$("send").click()});
+guard(async()=>{await refresh();await refreshVoice()});

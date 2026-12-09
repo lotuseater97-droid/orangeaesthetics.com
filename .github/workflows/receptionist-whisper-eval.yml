@@ -5,6 +5,7 @@ on:
     paths:
       - 'app/receptionist/whisper_worker.py'
       - 'app/receptionist/whisper-benchmark.mjs'
+      - 'app/receptionist/whisper-diagnostic.py'
       - '.github/workflows/receptionist-whisper-eval.yml'
   workflow_dispatch:
 permissions:
@@ -41,4 +42,4 @@ jobs:
         env:
           HF_HUB_OFFLINE: '1'
           HF_HUB_DISABLE_TELEMETRY: '1'
-        run: node app/receptionist/whisper-benchmark.mjs /tmp/oa-whisper-tiny
+        run: python app/receptionist/whisper-diagnostic.py --synthetic --model /tmp/oa-whisper-tiny
