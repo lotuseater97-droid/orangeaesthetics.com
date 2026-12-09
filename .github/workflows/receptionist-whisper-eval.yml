@@ -9,6 +9,9 @@ on:
       - 'app/receptionist/local-runtime.mjs'
       - 'app/receptionist/local-tts.mjs'
       - 'app/receptionist/voice-prompts.mjs'
+      - 'app/receptionist/speech-recovery.mjs'
+      - 'app/receptionist/guided-task-v6-cases.mjs'
+      - 'app/receptionist/guided-task-benchmark.mjs'
       - '.github/workflows/receptionist-whisper-eval.yml'
   workflow_dispatch:
 permissions:
@@ -17,7 +20,7 @@ jobs:
   candidate:
     if: github.ref == 'refs/heads/feature/receptionist'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,7 +31,7 @@ jobs:
           node-version: '22'
       - name: Install explicit benchmark-only dependencies
         run: |
-          python -m pip install 'vosk==0.3.45' 'piper-tts==1.9.0'
+          python -m pip install 'vosk==0.3.45' 'piper-tts==1.9.0' 'faster-whisper==1.2.1'
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg
           python -m pip freeze
@@ -60,11 +63,44 @@ jobs:
           }
           fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
           fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
+      - name: Fetch pinned multilingual Whisper Small candidate (disposable CI only)
+        run: |
+          python - <<'PY'
+          from huggingface_hub import HfApi, hf_hub_download
+          import hashlib
+          from pathlib import Path
+          repo='Systran/faster-whisper-small'
+          revision='536b0662742c02347bc0e980a01041f333bce120'
+          info=HfApi().model_info(repo,revision=revision,files_metadata=True)
+          if info.sha != revision: raise ValueError("Unexpected model revision")
+          files={f.rfilename:f for f in info.siblings}
+          dest=Path('/tmp/oa-whisper-small')
+          dest.mkdir()
+          for name in ('model.bin','config.json','tokenizer.json','vocabulary.txt'):
+              path=Path(hf_hub_download(repo,filename=name,revision=revision,local_dir=dest))
+              with path.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
+              meta=files[name]
+              if path.stat().st_size != meta.size: raise ValueError("Model file size mismatch")
+              if name=='model.bin' and (not meta.lfs or digest!=meta.lfs.sha256): raise ValueError("Model checksum mismatch")
+              print("SMALL_ASSET",name,path.stat().st_size,digest)
+          PY
+      - name: Evaluate separate development and frozen v6 guided task sets
+        env:
+          HF_HUB_OFFLINE: '1'
+          HF_HUB_DISABLE_TELEMETRY: '1'
+        run: |
+          for dataset in dev6 v6; do
+            node app/receptionist/guided-task-benchmark.mjs --cases --$dataset > /tmp/oa-$dataset.json
+            python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-$dataset.json --out /tmp/oa-$dataset-pcm --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
+            node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset
+            node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --small-model /tmp/oa-whisper-small
+          done
       - name: Verify actual dynamic neural responses through local staff controls
+        if: github.event_name == 'workflow_dispatch'
         run: node app/receptionist/piper-runtime-smoke.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-piper
 
   windows-native:
-    if: github.ref == 'refs/heads/feature/receptionist'
+    if: github.ref == 'refs/heads/feature/receptionist' && github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:

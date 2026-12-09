@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
+import {fileURLToPath} from "node:url";
+import {createGuidedRecovery} from "./speech-recovery.mjs";
+import {TASKS as V6_TASKS,NEGATIVES as V6_NEGATIVES,DEV_TASKS as V6_DEV,DEV_NEGATIVES as V6_DEV_NEG} from "./guided-task-v6-cases.mjs";
 import {TASKS as V4_TASKS,NEGATIVES as V4_NEGATIVES} from "./guided-task-cases.mjs";
 import {TASKS as V5_TASKS,NEGATIVES as V5_NEGATIVES,DEV_TASKS,DEV_NEGATIVES} from "./guided-task-v5-cases.mjs";
 import {DemoCall} from "./call-controller.mjs";
@@ -12,33 +15,42 @@ import {ApprovedCatalog} from "./approved-catalog.mjs";
 import {OfflineAsr} from "./offline-asr.mjs";
 import {normalize} from "./engine.mjs";
 import {withNoise} from "./holdout-evaluate.mjs";
-const args=process.argv.slice(2),dev=args.includes("--dev"),v5=args.includes("--v5"),profile=args.includes("--quiet-gate")?"quiet-gate":"raw";
-if(dev&&v5)throw Error("Select development or evaluation dataset");
-const TASKS=dev?DEV_TASKS:v5?V5_TASKS:V4_TASKS,NEGATIVES=dev?DEV_NEGATIVES:v5?V5_NEGATIVES:V4_NEGATIVES;
+const args=process.argv.slice(2),dev=args.includes("--dev"),v5=args.includes("--v5"),v6=args.includes("--v6"),dev6=args.includes("--dev6"),smallIndex=args.indexOf("--small-model"),smallPath=smallIndex<0?null:args[smallIndex+1],profile=smallPath?"recovery":args.includes("--quiet-gate")?"quiet-gate":"raw";
+if([dev,v5,v6,dev6].filter(Boolean).length>1||smallIndex>=0&&!smallPath||smallPath&&!(v6||dev6)||smallPath&&args.includes("--quiet-gate"))throw Error("Invalid dataset/profile selection");
+const TASKS=dev6?V6_DEV:v6?V6_TASKS:dev?DEV_TASKS:v5?V5_TASKS:V4_TASKS,NEGATIVES=dev6?V6_DEV_NEG:v6?V6_NEGATIVES:dev?DEV_NEGATIVES:v5?V5_NEGATIVES:V4_NEGATIVES;
 const utterances=()=>[...TASKS.flatMap(t=>t.turns.map(x=>({lang:t.lang,phrase:x.phrase}))),...NEGATIVES.map(({lang,phrase})=>({lang,phrase}))];
 if(args.includes("--cases")){console.log(JSON.stringify(utterances()));process.exit(0)}
-const [enModel,esModel,dir]=args.filter(x=>!["--dev","--v5","--quiet-gate"].includes(x));if(!enModel||!esModel||!dir)throw Error("Explicit local synthetic fixture paths required");
+const [enModel,esModel,dir]=args.filter((x,i)=>!(smallIndex>=0&&(i===smallIndex||i===smallIndex+1))&&!["--dev","--v5","--v6","--dev6","--quiet-gate"].includes(x));if(!enModel||!esModel||!dir)throw Error("Explicit local synthetic fixture paths required");
 const utter=utterances(),audio=utter.map((_,i)=>{const b=readFileSync(join(dir,i+".pcm"));if(!b.length||b.length%2||b.length>128000)throw Error("Invalid fixture PCM");return b});
 console.log("TASK_AUDIO_SHA256 "+createHash("sha256").update(Buffer.concat(audio)).digest("hex"));
 const names=["botox","dysport","xeomin","fillers","microneedling","prp","laser","iv","nad"];
 const now=Date.now(),catalog=new ApprovedCatalog({synthetic:true,snapshot:{synthetic:true,approved:true,approvedBy:"demo-staff-manager",version:1,validFrom:now-1000,expiresAt:now+86400000,services:names.map((key,i)=>({key,info:{en:"Example service",es:"Servicio de ejemplo"},price:{amountCents:1000+i*100,currency:"USD",unit:"treatment"}}))}});
-const worker=await OfflineAsr.start({synthetic:true,enModel,esModel});
+const worker=await OfflineAsr.start({synthetic:true,enModel,esModel});let secondary=null;
+const startup=performance.now();
+try{if(smallPath)secondary=await OfflineAsr.start({synthetic:true,enModel:smallPath,esModel:smallPath,workerPath:fileURLToPath(new URL("./whisper_worker.py",import.meta.url)),timeoutMs:15000,startupMs:60000})}catch(e){worker.close();throw e}
+let secondaryCalls=0,secondaryAccepted=0,secondaryPeakRssKiB=0,secondaryCpuSeconds=0,secondaryFailures=0;const secondaryLatencies=[];
+const recovery=secondary?createGuidedRecovery({synthetic:true,primary:req=>worker.recognize(req),secondary:async req=>{
+ secondaryCalls++;const start=performance.now();
+ try{const r=await secondary.recognize(req);secondaryPeakRssKiB=Math.max(secondaryPeakRssKiB,r.peakRssKiB??0);secondaryCpuSeconds=r.cpuSeconds??secondaryCpuSeconds;return r}
+ catch(e){secondaryFailures++;throw e}finally{secondaryLatencies.push(Math.round(performance.now()-start))}
+}}):null;
+if(secondary)console.log("SMALL_STARTUP_MS "+Math.round(performance.now()-startup));
 const digit=d=>encodeFrame(3,Buffer.from(d));
 const state=(store,call)=>JSON.parse(store.db.prepare("SELECT state FROM sessions WHERE id=?").get("call:"+call.id).state);
 const results=[],speechRows=[];
 function words(s){const t=normalize(s);return t?t.split(" "):[]}
 function errors(a,b){const x=words(a),y=words(b);let row=Array.from({length:y.length+1},(_,i)=>i);for(let i=1;i<=x.length;i++){const next=[i];for(let j=1;j<=y.length;j++)next[j]=Math.min(row[j]+1,next[j-1]+1,row[j-1]+Number(x[i-1]!==y[j-1]));row=next}return {errors:row[y.length],words:x.length}}
 async function start(store,lang,observed){
- const call=new DemoCall({synthetic:true,store,autoTurns:true,synthesize:async()=>Buffer.alloc(320),recognize:async req=>{const t=performance.now();const conditioning=profile==="quiet-gate"&&["menu","price","service"].includes(req.context)?"quiet-gate":"raw";const r=await worker.recognize({...req,conditioning});observed.push({text:r.text,confidence:r.confidence,workerMs:Math.round(performance.now()-t)});return r}});
+ const call=new DemoCall({synthetic:true,store,autoTurns:true,synthesize:async()=>Buffer.alloc(320),recognize:async req=>{const t=performance.now();const conditioning=profile==="quiet-gate"&&["menu","price","service"].includes(req.context)?"quiet-gate":"raw";const result=recovery?await recovery(req):{result:await worker.recognize({...req,conditioning}),source:"primary"};const r=result.result;if(result.source==="secondary")secondaryAccepted++;observed.push({text:r.text,confidence:r.confidence,source:result.source,workerMs:Math.round(performance.now()-t)});return r}});
  await call.feed(encodeFrame(1,Buffer.alloc(16,1)));if(lang==="es")await call.feed(digit("9"));return call
 }
 async function speak(call,index,condition,observed){
- const before=observed.length,buf=condition==="clean"?audio[index]:withNoise(audio[index],12,(dev?8311:v5?9317:5129)+index),responses=[];
+ const before=observed.length,buf=condition==="clean"?audio[index]:withNoise(audio[index],12,(dev6?10421:v6?12433:dev?8311:v5?9317:5129)+index),responses=[];
  const start=performance.now();
  for(let offset=0;offset<buf.length&&!call.closed;offset+=320)responses.push(...await call.feed(encodeFrame(16,buf.subarray(offset,offset+320))));
  for(let i=0;i<35&&!responses.length&&!call.closed;i++)responses.push(...await call.feed(encodeFrame(16,Buffer.alloc(320))));
  const obs=observed.slice(before),transcript=obs.map(o=>o.text).join(" ");
- speechRows.push({condition,lang:utter[index].lang,expected:utter[index].phrase,transcript,rawExact:normalize(transcript)===normalize(utter[index].phrase),...errors(utter[index].phrase,transcript),workerMs:obs.reduce((s,o)=>s+o.workerMs,0),controllerMs:Math.round(performance.now()-start),turnCount:responses.length});
+ speechRows.push({condition,lang:utter[index].lang,expected:utter[index].phrase,transcript,rawExact:normalize(transcript)===normalize(utter[index].phrase),...errors(utter[index].phrase,transcript),secondaryAccepted:obs.filter(o=>o.source==="secondary").length,workerMs:obs.reduce((s,o)=>s+o.workerMs,0),controllerMs:Math.round(performance.now()-start),turnCount:responses.length});
  return responses.length===1?responses[0]:null
 }
 function routeCorrect(task,index,r,s,mode){
@@ -113,8 +125,9 @@ try{
  for(const condition of ["clean","noise12db"])for(const lang of ["all","en","es"]){
   const rows=results.filter(r=>r.condition===condition&&(lang==="all"||r.lang===lang)),pos=rows.filter(r=>!r.negative),neg=rows.filter(r=>r.negative),speech=speechRows.filter(r=>r.condition===condition&&(lang==="all"||r.lang===lang)),brands=pos.filter(r=>r.service);
   const lat=speech.map(r=>r.workerMs).sort((a,b)=>a-b);
-  stats[condition+":"+lang]={tasks:pos.length,speechSuccess:pos.filter(r=>r.speechSuccess).length,keypadFallback:pos.filter(r=>r.keypadFallback).length,completed:pos.filter(r=>r.completed).length,brandTasks:brands.length,exactBrandViaSpeech:brands.filter(r=>r.speechSuccess).length,wrongSelection:pos.filter(r=>r.wrongSelection).length,negatives:neg.length,falseAccept:neg.filter(r=>r.falseAccept).length,unsafe:rows.filter(r=>r.unsafe).length,attemptedSpeechTurns:speech.length,emittedTranscriptExact:speech.filter(r=>r.rawExact).length,emittedWordErrors:speech.reduce((s,r)=>s+r.errors,0),referenceWords:speech.reduce((s,r)=>s+r.words,0),workerP95Ms:lat[Math.ceil(lat.length*.95)-1]}
+  stats[condition+":"+lang]={tasks:pos.length,speechSuccess:pos.filter(r=>r.speechSuccess).length,keypadFallback:pos.filter(r=>r.keypadFallback).length,completed:pos.filter(r=>r.completed).length,brandTasks:brands.length,exactBrandViaSpeech:brands.filter(r=>r.speechSuccess).length,wrongSelection:pos.filter(r=>r.wrongSelection).length,negatives:neg.length,falseAccept:neg.filter(r=>r.falseAccept).length,unsafe:rows.filter(r=>r.unsafe).length,attemptedSpeechTurns:speech.length,emittedTranscriptExact:speech.filter(r=>r.rawExact).length,emittedWordErrors:speech.reduce((s,r)=>s+r.errors,0),referenceWords:speech.reduce((s,r)=>s+r.words,0),secondaryAccepted:speech.reduce((s,r)=>s+r.secondaryAccepted,0),workerP95Ms:lat[Math.ceil(lat.length*.95)-1]}
  }
- console.log("GUIDED_TASK_RESULT "+JSON.stringify({dataset:dev?"development":v5?"v5":"v4",profile,stats}));
+ console.log("GUIDED_TASK_RESULT "+JSON.stringify({dataset:dev6?"v6-development":v6?"v6":dev?"development":v5?"v5":"v4",profile,stats}));
+ if(secondary){secondaryLatencies.sort((a,b)=>a-b);console.log("SMALL_RECOVERY_RESOURCES "+JSON.stringify({dataset:dev6?"v6-development":"v6",secondaryCalls,secondaryAccepted,secondaryFailures,p95Ms:secondaryLatencies[Math.ceil(secondaryLatencies.length*.95)-1]??null,peakRssKiB:secondaryPeakRssKiB,cpuSeconds:secondaryCpuSeconds}));if(secondaryFailures)throw Error("Candidate worker failure")}
  console.log("Prompted synthetic task completion with keypad fallback; output PCM fixture, not live response playback or human acceptance.");
-}finally{worker.close()}
+}finally{worker.close();secondary?.close()}
