@@ -75,3 +75,4 @@ jobs:
             python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-$dataset.json --out /tmp/oa-$dataset-pcm --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --parakeet-model /tmp/oa-parakeet/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+          done
