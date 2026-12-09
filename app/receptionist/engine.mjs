@@ -104,7 +104,7 @@ const services = {
 const keypadServices = ["botox","dysport","xeomin","fillers","microneedling","prp","laser","iv","nad"];
 const serviceLabels = {en:["Botox","Dysport","Xeomin","fillers","microneedling","PRP","laser hair removal","IV therapy","NAD plus"],es:["Botox","Dysport","Xeomin","rellenos","microagujas","PRP","depilación láser","terapia intravenosa","NAD plus"]};
 function serviceLabel(key,lang){const i=keypadServices.indexOf(key);return i>=0?serviceLabels[lang][i]:lang==="es"?"llamada general":"general callback"}
-function selectionPrompt(lang){return serviceLabels[lang].map((name,i)=>(i+1)+", "+name).join("; ")+ (lang==="es"?"; 0, personal.":"; 0, staff.")}
+function selectionPrompt(lang,allowed=null){const parts=serviceLabels[lang].flatMap((name,i)=>allowed===null||allowed.includes(keypadServices[i])?[(i+1)+", "+name]:[]);return [...parts,lang==="es"?"0, personal.":"0, staff."].join("; ")}
 function normalize(value){return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
 
 function isSmsStop(text){return ["stop","unsubscribe","cancel","end","quit","stopall","baja","salir","cancelar","no mas","detener"].includes(normalize(text))}
@@ -115,20 +115,20 @@ function serviceOf(text){const matches=Object.entries(services).filter(([,words]
 
 function fictionalPhone(input){const raw=String(input??"").trim();if(!/^[+0-9().\s-]{10,25}$/.test(raw))return null;let digits=raw.replace(/\D/g,"");if(digits.length===11&&digits[0]==="1")digits=digits.slice(1);return /^[2-9]\d{2}55501\d{2}$/.test(digits)?"+1"+digits:null}
 
-function fresh(lang="en"){return {phase:"menu",lang:lang==="es"?"es":"en",service:null,phone:null,retries:0,stopped:false,kind:null}}
+function fresh(lang="en"){return {phase:"menu",lang:lang==="es"?"es":"en",service:null,phone:null,retries:0,stopped:false,kind:null,priceVersion:null}}
 
 function validateEvent(e){if(!e||typeof e!=="object"||e.synthetic!==true||!["call","sms"].includes(e.channel)||!/^demo-[a-zA-Z0-9_-]{1,80}$/.test(e.sessionId??"")||!/^demo-[a-zA-Z0-9_-]{1,80}$/.test(e.eventId??"")||!["start","text","keypad","speech","timeout","hangup"].includes(e.type))throw Error("Synthetic event required");if(e.channel==="sms"&&!["start","text","timeout"].includes(e.type))throw Error("Invalid SMS event");if(e.type==="speech"&&(!Number.isFinite(e.confidence)||e.confidence<0||e.confidence>1))throw Error("Speech confidence required");if(["text","keypad","speech"].includes(e.type)&&(typeof e.text!=="string"||e.text.length>256))throw Error("Invalid input length");if(e.type==="keypad"&&!/^\d{1,11}$/.test(e.text))throw Error("Invalid keypad input");return e}
 
-function step(state,event,catalog={}){
- validateEvent(event);let s={...fresh(),...state},t=normalize(event.text),l=()=>labels[s.lang],reply=(message,action="reply",request=null)=>({state:s,message,action,request});
+function step(state,event,catalog={},approved=null){
+ validateEvent(event);let s={...fresh(),...state},t=normalize(event.text),l=()=>labels[s.lang],reply=(message,action="reply",request=null,contentVersion=null)=>({state:s,message,action,request,...(contentVersion===null?{}:{contentVersion})});
  const reset=()=>{let stopped=s.stopped;s={...fresh(s.lang),stopped}};
  const good=()=>{s.retries=0;};
  const unknown=()=>{s.retries++;if(s.retries>=3){reset();return reply(l().human,"handoff")}return reply(l().unknown)};
  const askPhone=(kind,service=null)=>{s.phase="number";s.kind=kind;s.service=service;s.phone=null;s.retries=0;return reply(l().number)};
- const priceAnswer=(key)=>{const p=catalog[key];s.phase="menu";s.service=null;s.retries=0;return reply(p?.approved===true&&typeof p[s.lang]==="string"&&p[s.lang].length<=250?p[s.lang]:l().noquote)};
+ const priceAnswer=(key)=>{const p=catalog[key],stale=approved!==null&&(approved.version===null||s.phase==="price_confirm"&&s.priceVersion!==approved.version);s.phase="menu";s.service=null;s.priceVersion=null;s.retries=0;const valid=!stale&&p?.approved===true&&typeof p[s.lang]==="string"&&p[s.lang].length<=250;return reply(valid?p[s.lang]:l().noquote,"reply",null,valid?approved?.version??null:null)};
  const priceConfirm=()=>reply(s.lang==="es"?"¿Precio de "+serviceLabel(s.service,s.lang)+"? Marque 1 para confirmar o 2 para elegir otro servicio.":"Price for "+serviceLabel(s.service,s.lang)+"? Press 1 to confirm or 2 to choose another service.");
- const quote=(key)=>{if(event.channel==="call"&&event.type==="speech"){s.phase="price_confirm";s.service=key;s.retries=0;return priceConfirm()}return priceAnswer(key)};
- const choosePrompt=(kind)=>l()[kind]+" "+selectionPrompt(s.lang);
+ const quote=(key)=>{if(approved!==null&&(!approved.version||!catalog[key]?.approved))return priceAnswer(key);if(event.channel==="call"&&event.type==="speech"){s.phase="price_confirm";s.service=key;s.priceVersion=approved?.version??null;s.retries=0;return priceConfirm()}return priceAnswer(key)};
+ const choosePrompt=(kind)=>l()[kind]+" "+selectionPrompt(s.lang,approved===null?null:kind==="pricing"?Object.keys(approved.prices):approved.serviceKeys);
  if(event.channel==="sms"){
   if(isSmsStop(t)){reset();s.stopped=true;return reply(l().stopped,"opt_out")}
   if(["start","unstop","alta","iniciar"].includes(t)&&event.type==="text"){reset();s.stopped=false;return reply(l().started+" "+l().menu,"opt_in")}
@@ -151,7 +151,7 @@ function step(state,event,catalog={}){
  if(["repeat","repetir"].includes(t)){const k={number:"number",confirm:"confirm",service:"which",price:"pricing"}[s.phase]??"menu";if(s.phase==="price_confirm")return priceConfirm();return reply(["service","price"].includes(s.phase)?choosePrompt(k):l()[k])}
  if(s.phase==="price_confirm"){
   if(event.type==="keypad"&&t==="1")return priceAnswer(s.service);
-  if(event.type==="keypad"&&t==="2"){s.service=null;s.phase="price";good();return reply(choosePrompt("pricing"))}return unknown()
+  if(event.type==="keypad"&&t==="2"){s.service=null;s.priceVersion=null;s.phase="price";good();return reply(choosePrompt("pricing"))}return unknown()
  }
  if(s.phase==="number"){
   const p=fictionalPhone(event.text);if(!p)return unknown();
@@ -163,16 +163,16 @@ function step(state,event,catalog={}){
   if(["no","2","correct","corregir"].includes(t)){s.phase="number";s.phone=null;s.retries=0;return reply(l().number)}return unknown()
  }
  const key=(event.type==="keypad"&&["service","price"].includes(s.phase)&&/^[1-9]$/.test(t))?keypadServices[Number(t)-1]:serviceOf(t);
- if(s.phase==="service"){if(key)return askPhone("service",key);if(phrase(t,["callback","call back","general","llamada"]))return askPhone("callback");return unknown()}
+ if(s.phase==="service"){if(key){if(approved!==null&&!approved.serviceKeys.includes(key)){reset();return reply(l().human,"handoff")}return askPhone("service",key)}if(phrase(t,["callback","call back","general","llamada"]))return askPhone("callback");return unknown()}
  if(s.phase==="price"){if(key)return quote(key);return unknown()}
- if(t==="1"||["services","servicios","treatments","tratamientos"].includes(t)){good();return reply(l().services+" "+l().menu)}
+ if(t==="1"||["services","servicios","treatments","tratamientos"].includes(t)){good();if(approved!==null){const list=approved.serviceList[s.lang];return reply(list?list+" "+l().menu:s.lang==="es"?"La información aprobada no está disponible. Consulte al personal.":"Approved service information is unavailable. Please contact staff.","reply",null,list?approved.version:null)}return reply(l().services+" "+l().menu)}
  if(t==="2"||phrase(t,["price","prices","cost","how much","pricing","precio","precios","cuanto","costo"])){if(key)return quote(key);s.phase="price";good();return reply(choosePrompt("pricing"))}
  if(t==="3"||phrase(t,["hours","open","horario","horarios","abierto"])){good();return reply(l().hours)}
  if(phrase(t,["address","location","directions","direccion","ubicacion"])){good();return reply(l().location)}
  if(t==="6"||phrase(t,["membership","memberships","membresia","membresias"])){good();return reply(l().memberships+" "+l().menu)}
  if(phrase(t,["cancel appointment","change appointment","reschedule","cancelar cita","cambiar cita"])){reset();return reply(l().change,"handoff")}
  if(t==="5"||phrase(t,["callback","call back","call me","devolucion de llamada","llamada"]))return askPhone("callback");
- if(t==="4"||phrase(t,["appointment","book","request","cita","reservar","solicitud"])){if(key)return askPhone("service",key);s.phase="service";good();return reply(choosePrompt("which"))}
+ if(t==="4"||phrase(t,["appointment","book","request","cita","reservar","solicitud"])){if(key){if(approved!==null&&!approved.serviceKeys.includes(key)){reset();return reply(l().human,"handoff")}return askPhone("service",key)}s.phase="service";good();return reply(choosePrompt("which"))}
  if(key){s.phase="service";good();return reply(choosePrompt("which"))}
  return unknown()
 }

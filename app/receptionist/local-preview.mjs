@@ -5,12 +5,13 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { DemoStore } from "./store.mjs";
 import { FixtureSmsTransport } from "./sms-fixture.mjs";
-const sampleCatalog={botox:{approved:true,en:"DEMO: sample price 12 per unit. Not a real quote.",es:"DEMO: precio de ejemplo 12 por unidad. No es una cotización real."}};
+import {demoCatalog} from "./approved-catalog.mjs";
 const page=readFileSync(new URL("./preview.html",import.meta.url),"utf8");
 const script=readFileSync(new URL("./preview.js",import.meta.url),"utf8");
 export async function startPreview({port=0,voiceRuntime=null}={}){
  if(!Number.isInteger(port)||port<0||port>65535||voiceRuntime!==null&&(!["status","run","stop"].every(k=>typeof voiceRuntime[k]==="function")))throw Error("Invalid local runtime configuration");
- const store=new DemoStore(":memory:",sampleCatalog);
+ const catalog=demoCatalog();
+ const store=new DemoStore(":memory:",catalog);
  const sms=new FixtureSmsTransport({synthetic:true,store,senders:["+12025550101","+12025550102"]});
  const token=randomBytes(32).toString("hex");
  let authority;
@@ -25,6 +26,7 @@ export async function startPreview({port=0,voiceRuntime=null}={}){
   if(req.headers["x-demo-token"]!==token)return j(403,{error:"Invalid demo token"});
   if(req.method==="GET"&&req.url==="/api/inbox")return j(200,{requests:store.inbox()});
   if(req.method==="GET"&&req.url==="/api/sms")return j(200,sms.dashboard());
+  if(req.method==="GET"&&req.url==="/api/catalog-status")return j(200,catalog.status());
   if(req.method==="GET"&&req.url==="/api/voice-status")return j(200,voiceRuntime?.status()??{enabled:false,synthetic:true});
   if(req.method!=="POST"||!["/api/event","/api/staff","/api/notification","/api/voice-test","/api/sms/inbound","/api/sms/staff","/api/sms/delivery"].includes(req.url))return j(404,{error:"Not found"});
   if(req.headers.origin!=="http://"+authority||req.headers["content-type"]!=="application/json")return j(403,{error:"Invalid local request"});

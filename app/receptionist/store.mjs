@@ -32,7 +32,8 @@ export class DemoStore {
    if(row&&now<row.updated)throw Error("Event clock regression");
    if(row&&now-row.updated>15*60*1000){const stopped=state.stopped;state={...fresh(state.lang),stopped}}
    if(contact!==null){const consent=this.db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(contact);if(consent)state.stopped=Boolean(consent.stopped)}
-   const r=step(state,event,this.catalog);
+   const approved=typeof this.catalog?.view==="function"?this.catalog.view(now):null;
+   const r=step(state,event,approved?.prices??this.catalog,approved);
    if(contact!==null&&["opt_in","opt_out"].includes(r.action))this.db.prepare("INSERT INTO sms_consent VALUES (?,?) ON CONFLICT(contact) DO UPDATE SET stopped=excluded.stopped").run(contact,r.state.stopped?1:0);
    let requestId=null;
    if(r.request){
@@ -41,7 +42,7 @@ export class DemoStore {
     this.db.prepare("INSERT INTO outbox VALUES (?,?)").run(requestId,"SIMULATED_PENDING");
    }
    this.db.prepare("INSERT INTO sessions VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,updated=excluded.updated").run(sid,json(r.state),now);
-   const result={message:r.message,action:r.action,requestId,phase:r.state.phase,lang:r.state.lang,synthetic:true};
+   const result={message:r.message,action:r.action,requestId,phase:r.state.phase,lang:r.state.lang,synthetic:true,...(Number.isSafeInteger(r.contentVersion)?{contentVersion:r.contentVersion}:{})};
    if(fixture!==null)result.smsMessageId=afterFixture(this.db,event,result,previousStopped,now);
    else if(contact!==null&&r.action==="opt_out")cancelPending(this.db,contact);
    this.db.prepare("INSERT INTO events VALUES (?,?,?)").run(key,fp,json(result));

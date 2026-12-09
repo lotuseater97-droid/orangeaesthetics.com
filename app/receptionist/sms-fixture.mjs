@@ -8,7 +8,8 @@ const clock=now=>{if(!Number.isSafeInteger(now)||now<0)throw Error("Invalid synt
 const id=value=>{if(typeof value!=="string"||!ID.test(value))throw Error("Invalid synthetic ID");return value};
 const fingerprint=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export function installSmsFixtureTables(db){
- db.exec("CREATE TABLE IF NOT EXISTS sms_fixture_contacts(contact TEXT PRIMARY KEY, last_sequence INTEGER NOT NULL, window_at INTEGER NOT NULL, window_count INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sms_fixture_outbox(id TEXT PRIMARY KEY, contact TEXT NOT NULL REFERENCES sms_fixture_contacts(contact), body TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, next_at INTEGER NOT NULL, created INTEGER NOT NULL, actor TEXT); CREATE TABLE IF NOT EXISTS sms_fixture_receipts(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sms_fixture_inbound(id TEXT PRIMARY KEY, contact TEXT NOT NULL REFERENCES sms_fixture_contacts(contact), sequence INTEGER NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL);");
+ db.exec("CREATE TABLE IF NOT EXISTS sms_fixture_contacts(contact TEXT PRIMARY KEY, last_sequence INTEGER NOT NULL, window_at INTEGER NOT NULL, window_count INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sms_fixture_outbox(id TEXT PRIMARY KEY, contact TEXT NOT NULL REFERENCES sms_fixture_contacts(contact), body TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, next_at INTEGER NOT NULL, created INTEGER NOT NULL, actor TEXT, content_version INTEGER); CREATE TABLE IF NOT EXISTS sms_fixture_receipts(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sms_fixture_inbound(id TEXT PRIMARY KEY, contact TEXT NOT NULL REFERENCES sms_fixture_contacts(contact), sequence INTEGER NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL);");
+ if(!db.prepare("PRAGMA table_info(sms_fixture_outbox)").all().some(c=>c.name==="content_version"))db.exec("ALTER TABLE sms_fixture_outbox ADD COLUMN content_version INTEGER");
 }
 export function validateFixture(event,meta){
  if(event.channel!=="sms"||event.type!=="text"||meta?.synthetic!==true||meta.transport!=="fixture"||!Number.isSafeInteger(meta.sequence)||meta.sequence<1||!fictionalPhone(meta.sender)||meta.sender!==fictionalPhone(meta.sender)||event.contactId!=="demo-sms-"+meta.sender.slice(1)||event.sessionId!==event.contactId)throw Error("Invalid synthetic SMS transport metadata");
@@ -29,10 +30,11 @@ export function beforeFixture(db,event,meta,now){
 export function cancelPending(db,contact,keepStop=false){
  db.prepare("UPDATE sms_fixture_outbox SET status='SIMULATED_CANCELED',next_at=0 WHERE contact=? AND status IN ('SIMULATED_PENDING','SIMULATED_RETRY')"+(keepStop?" AND kind<>'opt_out_confirmation'":"")).run(contact);
 }
-function enqueue(db,{contact,body,kind,now,actor=null,messageId="demo-"+randomUUID()}){
+function enqueue(db,{contact,body,kind,now,actor=null,contentVersion=null,messageId="demo-"+randomUUID()}){
  id(messageId);id(contact);clock(now);
  if(typeof body!=="string"||!body||body.length>1200||!["reply","opt_out_confirmation","help","manual"].includes(kind))throw Error("Invalid synthetic SMS reply");
- db.prepare("INSERT INTO sms_fixture_outbox VALUES (?,?,?,?,?,?,?,?,?)").run(messageId,contact,body,kind,"SIMULATED_PENDING",0,now,now,actor);
+ if(contentVersion!==null&&(!Number.isSafeInteger(contentVersion)||contentVersion<1))throw Error("Invalid content version");
+ db.prepare("INSERT INTO sms_fixture_outbox(id,contact,body,kind,status,attempts,next_at,created,actor,content_version) VALUES (?,?,?,?,?,?,?,?,?,?)").run(messageId,contact,body,kind,"SIMULATED_PENDING",0,now,now,actor,contentVersion);
  return messageId
 }
 export function afterFixture(db,event,result,previousStopped,now){
@@ -42,7 +44,7 @@ export function afterFixture(db,event,result,previousStopped,now){
  }
  if(result.action==="opt_in")db.prepare("UPDATE sms_fixture_outbox SET status='SIMULATED_CANCELED',next_at=0 WHERE contact=? AND kind='opt_out_confirmation' AND status IN ('SIMULATED_PENDING','SIMULATED_RETRY')").run(event.contactId);
  if(!result.message||result.action==="suppressed")return null;
- return enqueue(db,{contact:event.contactId,body:result.message,kind:result.action==="opt_out"?"opt_out_confirmation":result.action==="help"?"help":"reply",now})
+ return enqueue(db,{contact:event.contactId,body:result.message,kind:result.action==="opt_out"?"opt_out_confirmation":result.action==="help"?"help":"reply",now,contentVersion:result.contentVersion??null})
 }
 const templates={en:"Orange Aesthetics demo: a staff member would contact you to assist. This is not an appointment confirmation.",es:"Demostración de Orange Aesthetics: el personal se comunicaría con usted. Esto no confirma una cita."};
 export class FixtureSmsTransport{
@@ -56,12 +58,12 @@ export class FixtureSmsTransport{
   const contact=this.contact(sender);id(providerEventId);clock(now);
   return this.store.handle({synthetic:true,channel:"sms",type:"text",sessionId:contact,contactId:contact,eventId:providerEventId,text},now,{synthetic:true,transport:"fixture",sender,sequence})
  }
- outbox(){return this.store.db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor FROM sms_fixture_outbox ORDER BY created,id").all()}
+ outbox(){return this.store.db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created,id").all()}
  dashboard(now=Date.now()){
   clock(now);const db=this.store.db;
   const contacts=[...this.senders].map(sender=>{const contact=this.contact(sender),r=db.prepare("SELECT last_sequence FROM sms_fixture_contacts WHERE contact=?").get(contact);return {sender,contact,seen:!!r,lastSequence:r?.last_sequence??0,stopped:Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(contact)?.stopped)}});
   const ids=new Set(contacts.map(c=>c.contact));
-  const outbox=db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor FROM sms_fixture_outbox ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact)).map(r=>({...r,due:pending.includes(r.status)&&r.next_at<=now}));
+  const outbox=db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact)).map(r=>({...r,due:pending.includes(r.status)&&r.next_at<=now,contentStale:r.content_version!==null&&!(this.store.catalog?.isCurrent?.(r.content_version,now)===true)}));
   const inbound=db.prepare("SELECT id,contact,sequence,body,created FROM sms_fixture_inbound ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact));
   return {synthetic:true,now,contacts,outbox,inbound}
  }
@@ -88,7 +90,7 @@ export class FixtureSmsTransport{
    let status=row.status,attempts=row.attempts,nextAt=row.next_at;
    const stopped=Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(row.contact)?.stopped);
    if(pending.includes(status)){
-    if(stopped&&!["opt_out_confirmation","help"].includes(row.kind)){status="SIMULATED_CANCELED";nextAt=0}
+    if(stopped&&!["opt_out_confirmation","help"].includes(row.kind)||row.content_version!==null&&this.store.catalog?.isCurrent?.(row.content_version,now)!==true){status="SIMULATED_CANCELED";nextAt=0}
     else{
      if(now<nextAt)throw Error("SMS retry not due");
      attempts++;
