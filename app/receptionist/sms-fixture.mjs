@@ -63,7 +63,7 @@ export class FixtureSmsTransport{
   clock(now);const db=this.store.db;
   const contacts=[...this.senders].map(sender=>{const contact=this.contact(sender),r=db.prepare("SELECT last_sequence FROM sms_fixture_contacts WHERE contact=?").get(contact);return {sender,contact,seen:!!r,lastSequence:r?.last_sequence??0,stopped:Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(contact)?.stopped)}});
   const ids=new Set(contacts.map(c=>c.contact));
-  const outbox=db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact)).map(r=>({...r,due:pending.includes(r.status)&&r.next_at<=now,contentStale:r.content_version!==null&&!(this.store.catalog?.isCurrent?.(r.content_version,now)===true)}));
+  const outbox=db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact)).map(r=>({...r,due:pending.includes(r.status)&&r.next_at<=now,contentStale:pending.includes(r.status)&&r.content_version!==null&&!(this.store.catalog?.isCurrent?.(r.content_version,now)===true)}));
   const inbound=db.prepare("SELECT id,contact,sequence,body,created FROM sms_fixture_inbound ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact));
   return {synthetic:true,now,contacts,outbox,inbound}
  }

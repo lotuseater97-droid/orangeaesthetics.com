@@ -29,3 +29,11 @@ test("catalog dashboard status and synthetic quotes share the approved version",
  const info=await(await fetch(d.url+"/api/catalog-status",{headers})).json();assert.equal(info.version,1);assert.equal(info.priceCount,1);
  const r=await(await fetch(d.url+"/api/sms/inbound",{method:"POST",headers,body:JSON.stringify({synthetic:true,sender:"+12025550101",sequence:1,providerEventId:"demo-catalog",text:"price botox"})})).json();assert.equal(r.contentVersion,info.version);assert.match(r.message,/DEMO ONLY/);
  }finally{await d.close()}});
+
+test("catalog-backed selection prompts cannot be delivered after expiry or repeated from a stale readback",()=>{const c=new ApprovedCatalog({synthetic:true,snapshot:make()}),s=new DemoStore(":memory:",c),sender="+12025550101",t=new FixtureSmsTransport({synthetic:true,store:s,senders:[sender]});try{
+ const incoming=t.receive({synthetic:true,sender,providerEventId:"demo-select",sequence:1,text:"pricing",now:100});assert.equal(incoming.contentVersion,1);assert.equal(incoming.phase,"price");
+ const stale=t.delivery({synthetic:true,messageId:incoming.smsMessageId,receiptId:"demo-stale",success:true,now:200});assert.equal(stale.status,"SIMULATED_CANCELED");
+ const next=t.receive({synthetic:true,sender,providerEventId:"demo-next",sequence:2,text:"repeat",now:201});assert.equal(next.phase,"menu");assert.match(next.message,/not available/);assert.equal(next.contentVersion,undefined);
+ const pending=s.handle(event("price botox","speech",1,"demo-other"),150);assert.equal(pending.phase,"price_confirm");
+ const r=s.handle(event("repeat","speech",2,"demo-other"),201);assert.equal(r.phase,"menu");assert.match(r.message,/not available/);assert.doesNotMatch(r.message,/USD/)
+ }finally{s.close()}});
