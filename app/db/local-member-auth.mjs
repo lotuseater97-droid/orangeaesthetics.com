@@ -40,7 +40,7 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  const purchaseCheckout=membershipTestSecret===null?null:createLocalPurchaseCheckout({db,secret:membershipTestSecret,now,retailOperations});
  if(typeof enableCheckoutSimulationForTests!=='boolean'||enableCheckoutSimulationForTests&&membershipTestSecret===null)throw TypeError('Explicit checkout simulation requires a fixture secret');
  const checkoutRefunds=membershipTestSecret===null?null:createLocalCheckoutRefunds({db,secret:membershipTestSecret,now});
- const checkoutReview=enableCheckoutSimulationForTests?createLocalCheckoutReview({db,secret:membershipTestSecret,membershipPayment,purchaseCheckout,checkoutRefunds,now}):null;
+ const checkoutReview=enableCheckoutSimulationForTests?createLocalCheckoutReview({db,secret:membershipTestSecret,membershipPayment,purchaseCheckout,checkoutRefunds,staffTimekeeping,now}):null;
  const dummySalt=randomBytes(16),dummyHash=randomBytes(32);
  const started=[];
  let running=0;

@@ -157,13 +157,16 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
  async function exportWeek(actor,{week_start}={}){
   guard(actor,true);
   // Whole-week export requires an approved, current snapshot for every employee with recorded hours.
-  const rows=await sheets(actor);if(!rows.complete)fail('CONFLICT','Timesheet history exceeds fixture export window');
+  return tx(async({query:q})=>{
+  // Hold all fixture staff state locks in a fixed order for a coherent export snapshot.
+  for(const id of [...staffIds].sort()){await q('INSERT INTO oa_private.fixture_staff_clock_states(staff_id) VALUES($1) ON CONFLICT DO NOTHING',[id]);await q('SELECT staff_id FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR UPDATE',[id]);}
+  const rows=(await q("SELECT staff_id,week_start::text AS week_start,payroll_digest,time_digest,payroll_snapshot,status FROM oa_private.fixture_staff_weekly_sheets WHERE week_start=$1 AND status='approved'",[week_start])).rows;
   const data=[['employee','week_start','week_end','regular_minutes','overtime_minutes','doubletime_minutes','hourly_usd','meal_premium_days','rest_premium_days','gross_preparation_usd','status']];
   let total=0;
   for(const id of staffIds){
-   const s=await read(db.query,id),w=previewFor(s,week_start);closedWeek(w);
+   const s=await read(q,id),w=previewFor(s,week_start);closedWeek(w);
    if(w.worked_minutes===0)continue;
-   const row=rows.records.find(r=>r.staff_id===id&&r.week_start===week_start&&r.status==='approved'&&!r.stale);
+   const row=rows.find(r=>r.staff_id===id&&r.week_start===week_start&&r.status==='approved'&&r.time_digest===digest(timeSnapshot(w)));
    if(!row||row.payroll_digest!==digest(wageSnapshot(w)))fail('CONFLICT','Current approved timesheet required for every employee with hours');
    const p=row.payroll_snapshot;
    total+=p.gross_preparation_cents;
@@ -172,6 +175,14 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
   if(!Number.isSafeInteger(total))fail('INTERNAL','Payroll total exceeds safe range');
   const quote=v=>'"'+String(v).replaceAll('"','""')+'"';
   return {week_start,gross_preparation_cents:total,csv:data.map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n',disbursement:false,mode:'synthetic_test'};
+  });
  }
- return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview,submit,decideSheet,sheets,exportWeek});
+ async function laborSummary(actor){
+  guard(actor,true);
+  const listing=await sheets(actor),approved=listing.records.filter(r=>r.status==='approved'&&!r.stale);
+  const known=approved.reduce((n,r)=>n+r.payroll_snapshot.gross_preparation_cents,0);
+  if(!Number.isSafeInteger(known)||known<0)fail('INTERNAL','Invalid retained wage preparation total');
+  return {known_approved_gross_cents:known,current_approved_count:approved.length,pending_count:listing.records.filter(r=>r.status==='pending').length,stale_approved_count:listing.records.filter(r=>r.status==='approved'&&r.stale).length,history_complete:listing.complete,payroll_paid:false,profitability_complete:false};
+ }
+ return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview,submit,decideSheet,sheets,exportWeek,laborSummary});
 }
