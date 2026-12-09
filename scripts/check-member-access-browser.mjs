@@ -291,7 +291,12 @@ try{
    page.on('response',async res=>{if(res.url().includes('/test-time')&&!res.ok())console.log('Staff browser HTTP',res.status(),new URL(res.url()).pathname,await res.text().catch(()=>''));});
    const wait=async message=>{try{await page.waitForFunction(value=>document.getElementById('status').textContent===value,message,{timeout:12000});}catch(e){console.log('Staff browser status',JSON.stringify({expected:message,actual:await page.locator('#status').innerText(),width,staffName,errors}));throw e;}};
    const signin=async token=>{await page.goto(runtime.origin+'/portal');await page.reload();await page.locator('#fixture-token').fill(token);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');await page.locator('#workspace-nav').getByRole('button',{name:'Staff time & payroll (test)',exact:true}).click();await wait('Synthetic records loaded.');};
-   const click=async label=>{await page.getByRole('button',{name:label,exact:true}).click();await wait('Test clock recorded.');};
+   const click=async label=>{
+    const expected=new Date(staffNow).toISOString(),response=page.waitForResponse(res=>res.url().endsWith('/api/staff/test-time/clock')&&res.request().method()==='POST');
+    await page.getByRole('button',{name:label,exact:true}).click();const res=await response;assert.equal(res.status(),200);const result=(await res.json()).result;
+    assert.equal(result.event.instant,expected,'Server clock instant must match the synthetic clock before advancing time');
+    await wait('Test clock recorded.');
+   };
    await signin(credential);await click('Clock in');
    staffNow+=2*3600000;await click('Start paid rest');staffNow+=10*60000;await click('End paid rest');
    staffNow=staffStart+5*3600000;
@@ -307,7 +312,7 @@ try{
    await page.getByRole('button',{name:'Submit closed workweek',exact:true}).click();
    const response=await submission,body=response.request().postDataJSON();
    assert.equal(body.week_start,staffWeek);
-   if(!response.ok()){try{await staffAuth.staffTimekeeping.submit(staffActor,body);}catch(e){console.log('Direct fixture submit diagnostic',e.code,e.message);}assert.fail('Browser weekly submission returned '+response.status());}
+   assert.equal(response.status(),200,'Browser weekly submission must succeed');
    await wait('Test timesheet submitted.');
    await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');
    await signin(ownerToken);

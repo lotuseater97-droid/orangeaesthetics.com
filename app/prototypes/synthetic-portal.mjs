@@ -503,7 +503,7 @@ async function ivWrite(path,body,message){
  if(stamp===epoch)await show('paidIv',outcome);
 }
 async function timeWrite(path,body,message){
- if(busy)return;const stamp=++epoch;lock(true);let outcome='';
+ if(busy)return;const stamp=++epoch;lock(true);setStatus('Saving synthetic time action…');let outcome='';
  try{await api(path,{method:'POST',body});outcome=message;}
  catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}outcome=errorText(e);}
  finally{if(stamp===epoch)lock(false);}
