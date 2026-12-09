@@ -9,6 +9,7 @@ export function phraseMap(lang,context){
  const groups=[definitions.common[lang]];
  if(context==="menu")groups.push(definitions.menu[lang]);
  if(context==="price"||context==="service")groups.push(definitions.selection[lang]);
+ if(["menu","price","service"].includes(context))groups.push(Object.fromEntries(Object.entries(definitions.numbers[lang]).filter(([digit])=>context!=="menu"||Number(digit)<=6)));
  if(context==="service")groups.push(lang==="en"?{callback:["callback","general callback","call me back"]}:{llamada:["llamada","devolución de llamada"]});
  const map=new Map();
  for(const group of groups)for(const [canonical,phrases] of Object.entries(group))for(const phrase of phrases){
@@ -26,7 +27,7 @@ export function guidedText({text,confidence,synthetic},lang,context){
  return maps.get(key).get(normalize(text))??""
 }
 export function guidedPrompt(lang,phase){
- if(phase==="menu")return lang==="es"?"Diga una opción corta: servicios, precios, horario, cita, llamada, membresías o personal. También puede usar el teclado.":"Say one short option: services, pricing, hours, appointment, callback, memberships, or staff. You can also use your keypad.";
- if(phase==="price"||phase==="service")return lang==="es"?"Diga solo el nombre del tratamiento o use su número. Si no lo reconoce, marque 0 para hablar con el personal.":"Say only the treatment name or press its number. If it is not recognized, press 0 for staff.";
+ if(phase==="menu")return lang==="es"?"Diga una opción corta o su número: 1 servicios, 2 precios, 3 horario, 4 solicitud de cita, 5 llamada, 6 membresías, o 0 personal. También puede usar el teclado.":"Say one short choice or its option number: 1 services, 2 pricing, 3 hours, 4 appointment request, 5 callback, 6 memberships, or 0 staff. You can also use your keypad.";
+ if(phase==="price"||phase==="service")return lang==="es"?"Diga solo el nombre del tratamiento o su número anunciado, o marque ese número. Si no lo reconoce, marque 0 para hablar con el personal.":"Say only the treatment name or its announced option number, or press that number. If it is not recognized, press 0 for staff.";
  return lang==="es"?"Use el teclado para continuar, o diga personal.":"Use the keypad to continue, or say staff."
 }

@@ -301,5 +301,111 @@
         "nad"
       ]
     }
+  },
+  "numbers": {
+    "en": {
+      "0": [
+        "zero",
+        "option zero",
+        "number zero"
+      ],
+      "1": [
+        "one",
+        "option one",
+        "number one"
+      ],
+      "2": [
+        "two",
+        "option two",
+        "number two"
+      ],
+      "3": [
+        "three",
+        "option three",
+        "number three"
+      ],
+      "4": [
+        "four",
+        "option four",
+        "number four"
+      ],
+      "5": [
+        "five",
+        "option five",
+        "number five"
+      ],
+      "6": [
+        "six",
+        "option six",
+        "number six"
+      ],
+      "7": [
+        "seven",
+        "option seven",
+        "number seven"
+      ],
+      "8": [
+        "eight",
+        "option eight",
+        "number eight"
+      ],
+      "9": [
+        "nine",
+        "option nine",
+        "number nine"
+      ]
+    },
+    "es": {
+      "0": [
+        "cero",
+        "opción cero",
+        "número cero"
+      ],
+      "1": [
+        "uno",
+        "opción uno",
+        "número uno"
+      ],
+      "2": [
+        "dos",
+        "opción dos",
+        "número dos"
+      ],
+      "3": [
+        "tres",
+        "opción tres",
+        "número tres"
+      ],
+      "4": [
+        "cuatro",
+        "opción cuatro",
+        "número cuatro"
+      ],
+      "5": [
+        "cinco",
+        "opción cinco",
+        "número cinco"
+      ],
+      "6": [
+        "seis",
+        "opción seis",
+        "número seis"
+      ],
+      "7": [
+        "siete",
+        "opción siete",
+        "número siete"
+      ],
+      "8": [
+        "ocho",
+        "opción ocho",
+        "número ocho"
+      ],
+      "9": [
+        "nueve",
+        "opción nueve",
+        "número nueve"
+      ]
+    }
   }
 }

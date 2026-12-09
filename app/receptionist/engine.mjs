@@ -4,8 +4,8 @@ const labels = {
     "welcome": "DEMO only. Thank you for calling Orange Aesthetics. For emergencies call 911. Say or press 1 for services, 2 for pricing, 3 for hours, 4 for a service request, 5 for a callback, 6 for memberships, 0 for staff. Press 9 or say Spanish for Spanish.",
     "menu": "Say or press 1 services, 2 pricing, 3 hours, 4 request, 5 callback, 6 memberships, 0 staff, 9 Spanish.",
     "services": "Demo services: Botox, Dysport, Xeomin, fillers, microneedling, PRP, laser hair removal and IV therapy.",
-    "which": "Which service? Say its name or say general callback.",
-    "pricing": "Which service price would you like? Say the service name.",
+    "which": "Which service? Say its name or its announced option number, or press that number. You may also say general callback.",
+    "pricing": "Which service price would you like? Say its name or its announced option number, or press that number.",
     "hours": "Demo hours: Monday to Friday 8 AM to 5 PM; Saturday 8 AM to 2 PM; Sunday closed. Confirm hours with staff.",
     "memberships": "Membership pricing and eligibility require staff confirmation. Would you like a callback?",
     "number": "Enter a callback number using your keypad or type it. This simulator accepts only fictional US 555-0100 through 555-0199 numbers.",
@@ -29,8 +29,8 @@ const labels = {
     "welcome": "Solo demostración. Gracias por llamar a Orange Aesthetics. Para emergencias llame al 911. Diga o marque 1 servicios, 2 precios, 3 horario, 4 solicitud, 5 devolución de llamada, 6 membresías, 0 personal, 9 inglés.",
     "menu": "Diga o marque 1 servicios, 2 precios, 3 horario, 4 solicitud, 5 devolución de llamada, 6 membresías, 0 personal, 9 inglés.",
     "services": "Servicios de demostración: Botox, Dysport, Xeomin, rellenos, microneedling, PRP, depilación láser y terapia intravenosa.",
-    "which": "¿Qué servicio? Diga su nombre o pida una devolución de llamada.",
-    "pricing": "¿De qué servicio quiere conocer el precio?",
+    "which": "¿Qué servicio? Diga su nombre o el número anunciado, o marque ese número. También puede pedir una devolución de llamada.",
+    "pricing": "¿De qué servicio quiere conocer el precio? Diga su nombre o el número anunciado, o marque ese número.",
     "hours": "Horario de demostración: lunes a viernes 8 a 5; sábado 8 a 2; domingo cerrado. Confirme con el personal.",
     "memberships": "Confirme precios y requisitos de membresía con el personal. ¿Desea una llamada?",
     "number": "Marque o escriba un número ficticio de devolución de llamada de EE. UU. con 555-0100 a 555-0199.",
@@ -140,6 +140,8 @@ function step(state,event,catalog={},approved=null){
  if(event.type==="timeout"){reset();return reply(l().expired,"end")}
  if(event.type==="speech"&&event.confidence<0.65)return unknown();
  if(!t)return unknown();
+ // A spoken option is not DTMF. Numeric speech is only a single advertised choice in an eligible phase.
+ if(event.type==="speech"&&/^\d+$/.test(t)&&(!["menu","price","service"].includes(s.phase)||t.length!==1||s.phase==="menu"&&Number(t)>6))return unknown();
  if(phrase(t,["emergency","911","emergencia","chest pain","dolor de pecho","can t breathe","cannot breathe","can not breathe","no puedo respirar","me cuesta respirar"])){reset();return reply(l().emergency,"emergency")}
  if(phrase(t,["side effects","reaction","symptoms","efectos secundarios","reaccion","sintomas","medical advice","medical question","is it safe","safe","safety","dose","dosage","risk","risks","contraindication","pregnant","pregnancy","embarazada","embarazo","dosis","riesgos"])){reset();return reply(l().clinical,"clinical_handoff")}
  if(s.phase==="menu"&&event.type==="keypad"&&t==="9"){s={...fresh(s.lang==="en"?"es":"en"),stopped:s.stopped};return reply(l().welcome)}
@@ -154,6 +156,7 @@ function step(state,event,catalog={},approved=null){
   if(event.type==="keypad"&&t==="2"){s.service=null;s.priceVersion=null;s.phase="price";good();return chooseReply("pricing")}return unknown()
  }
  if(s.phase==="number"){
+  if(event.channel==="call"&&event.type==="speech")return unknown();
   const p=fictionalPhone(event.text);if(!p)return unknown();
   s.phone=p;s.phase="confirm";s.retries=0;return reply((s.lang==="es"?"Servicio: ":"Service: ")+serviceLabel(s.service,s.lang)+". "+(s.lang==="es"?"Número: ":"Number: ")+p+". "+l().confirm)
  }
@@ -162,7 +165,7 @@ function step(state,event,catalog={},approved=null){
   if(["yes","1","si","confirm","confirmar"].includes(t)){const req={kind:s.kind,service:s.service,phone:s.phone,lang:s.lang,source:event.channel,status:"NEW",synthetic:true};reset();return reply(l().saved,"create_request",req)}
   if(["no","2","correct","corregir"].includes(t)){s.phase="number";s.phone=null;s.retries=0;return reply(l().number)}return unknown()
  }
- const key=(event.type==="keypad"&&["service","price"].includes(s.phase)&&/^[1-9]$/.test(t))?keypadServices[Number(t)-1]:serviceOf(t);
+ const key=(["keypad","speech"].includes(event.type)&&["service","price"].includes(s.phase)&&/^[1-9]$/.test(t))?keypadServices[Number(t)-1]:serviceOf(t);
  if(s.phase==="service"){if(key){if(approved!==null&&!approved.serviceKeys.includes(key)){reset();return reply(l().human,"handoff")}return askPhone("service",key)}if(phrase(t,["callback","call back","general","llamada"]))return askPhone("callback");return unknown()}
  if(s.phase==="price"){if(key)return quote(key);return unknown()}
  if(t==="1"||["services","servicios","treatments","tratamientos"].includes(t)){good();if(approved!==null){const list=approved.serviceList[s.lang];return reply(list?list+" "+l().menu:s.lang==="es"?"La información aprobada no está disponible. Consulte al personal.":"Approved service information is unavailable. Please contact staff.","reply",null,list?approved.version:null)}return reply(l().services+" "+l().menu)}

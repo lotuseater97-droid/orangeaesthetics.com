@@ -32,3 +32,13 @@ test("failed storage transaction gives explicit failure, no acknowledgement",asy
 test("audio failure terminates with no claimed spoken confirmation",async()=>{const {store,call}=make(undefined,async()=>{throw Error("tts")});try{const r=(await call.feed(start))[0];assert.equal(r.action,"audio_failure");assert.equal(r.message,null);assert.equal(call.closed,true);assert.equal(store.inbox().length,0)}finally{store.close()}});
 test("unsupported rate and timeout never create requests",async()=>{const {store,call}=make();try{await call.feed(start);await call.feed(encodeFrame(21,Buffer.alloc(320)));const r=await call.timeout();assert.equal(r.action,"end");assert.equal(store.inbox().length,0);assert.equal(call.closed,true)}finally{store.close()}});
 test("turn limit closes a call",async()=>{const {store,call}=make(undefined,undefined,1);try{await call.feed(start);assert.equal((await call.feed(frame("5")))[0].action,"limit");assert.equal(call.closed,true)}finally{store.close()}});
+
+test("spoken option numbers stay speech events and require keypad for price and request",async()=>{
+ let spoken="option two";const {store,call}=make(async()=>({synthetic:true,text:spoken,confidence:.99}));
+ const events=[];const handle=store.handle.bind(store);store.handle=(e,...args)=>{events.push({type:e.type,text:e.text});return handle(e,...args)};
+ async function say(text){spoken=text;await call.feed(pcm);return call.finishSpeech()}
+ try{await call.feed(start);await say("option two");assert.equal(call.phase,"price");let r=await say("one");assert.equal(call.phase,"price_confirm");assert.match(r.message,/Botox/);assert.doesNotMatch(r.message,/12/);assert.deepEqual(events.slice(-2),[{type:"speech",text:"2"},{type:"speech",text:"1"}]);
+ r=await say("one");assert.equal(call.phase,"price_confirm");assert.doesNotMatch(r.message,/12/);assert.equal((await call.feed(frame("1")))[0].message,"DEMO price 12");
+ await say("four");await say("option three");assert.equal(call.phase,"number");await say("2025550101");assert.equal(call.phase,"number");await number(call);await say("one");assert.equal(store.inbox().length,0);assert.ok((await call.feed(frame("1")))[0].requestId);assert.equal(store.inbox()[0].body.service,"xeomin");
+ }finally{store.close()}
+});

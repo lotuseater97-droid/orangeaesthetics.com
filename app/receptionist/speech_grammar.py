@@ -42,6 +42,8 @@ def grammar_for(model, lang, context="legacy"):
             groups.append(definitions["menu"][lang])
         if context in ("price", "service"):
             groups.append(definitions["selection"][lang])
+        if context in ("menu", "price", "service"):
+            groups.append({digit: aliases for digit, aliases in definitions["numbers"][lang].items() if context != "menu" or int(digit) <= 6})
         if context == "service":
             groups.append({"callback": ["callback", "general callback", "call me back"]} if lang == "en" else {"llamada": ["llamada", "devolución de llamada"]})
         phrases = list(dict.fromkeys(phrase for group in groups for aliases in group.values() for phrase in aliases))

@@ -21,3 +21,13 @@ class GuidedTests(unittest.TestCase):
         self.assertIn("emergencia",phrases)
         with self.assertRaises(ValueError):
             grammar_for(Model(),"es","unknown")
+    def test_spoken_options_only_in_allowed_contexts(self):
+        for lang,word,high in (("en","option three","nine"),("es","opción tres","nueve")):
+            menu=json.loads(grammar_for(Model(),lang,"menu")[0])
+            price=json.loads(grammar_for(Model(),lang,"price")[0])
+            restricted=json.loads(grammar_for(Model(),lang,"restricted")[0])
+            self.assertIn(word,menu)
+            self.assertIn(word,price)
+            self.assertNotIn(word,restricted)
+            self.assertNotIn(high,menu)
+            self.assertIn(high,price)
