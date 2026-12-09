@@ -540,11 +540,11 @@ try{
    const review=async(scope,note)=>{await scope.getByRole('textbox',{name:'Invented accounting review note',exact:true}).fill(note);await scope.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();};
    await signIn(ownerToken);await nav('Employee administration (test)');
    const member=()=>page.locator('[data-team-staff="'+i.clinician+'"]');
-   await member().locator('summary').click();
+   await member().getByText('Review operational roster',{exact:true}).click();
    const availability=width===1280?'available':'leave';
    await member().getByLabel('Operational availability',{exact:true}).selectOption(availability);
    await member().getByLabel('Synthetic employment start date',{exact:true}).fill('2026-11-01');
-   await review(member(),'Invented browser operational roster');
+   await review(member().locator('details').filter({has:page.getByText('Review operational roster',{exact:true})}),'Invented browser operational roster');
    await member().getByRole('button',{name:'Save reviewed roster record',exact:true}).click();await wait('Test roster record saved.');
    const roster=(await req('/api/staff/test-team',ownerToken)).options;
    assert.equal(roster.records.find(r=>r.user_id===i.clinician).availability,availability);

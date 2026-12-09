@@ -79,4 +79,9 @@ ALTER TABLE oa_private.fixture_staff_clock_actions ADD CONSTRAINT fixture_staff_
 -- Retained weighted hourly-only workweek evidence, separate from original rate records.
 ALTER TABLE oa_private.fixture_staff_clock_states ADD COLUMN IF NOT EXISTS weighted_rate_reviews jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(weighted_rate_reviews)='array');
 ALTER TABLE oa_private.fixture_staff_clock_actions DROP CONSTRAINT IF EXISTS fixture_staff_clock_actions_kind_check;
-ALTER TABLE oa_private.fixture_staff_clock_actions ADD CONSTRAINT fixture_staff_clock_actions_kind_check CHECK(kind IN ('clock','correction_request','correction_decision','rate','overnight_review','rate_correction','weighted_rate_review'));
+ALTER TABLE oa_private.fixture_staff_clock_actions ADD CONSTRAINT fixture_staff_clock_actions_kind_check CHECK(kind IN ('clock','correction_request','correction_decision','rate','overnight_review','rate_correction','weighted_rate_review','offboard_correction_request'));
+
+-- Distinguish employee submissions from reviewed owner preparation after access revocation.
+ALTER TABLE oa_private.fixture_staff_weekly_sheets ADD COLUMN IF NOT EXISTS submission_source text NOT NULL DEFAULT 'employee' CHECK(submission_source IN ('employee','owner_reopened','owner_offboarded_staff'));
+ALTER TABLE oa_private.fixture_staff_weekly_sheets ADD COLUMN IF NOT EXISTS submitted_by uuid;
+ALTER TABLE oa_private.fixture_staff_weekly_sheets ADD COLUMN IF NOT EXISTS submission_note text CHECK(submission_note IS NULL OR length(submission_note) BETWEEN 1 AND 240);
