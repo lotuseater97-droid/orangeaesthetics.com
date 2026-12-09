@@ -134,7 +134,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_paid_iv_fulfillment (
  completed_at timestamptz,
  FOREIGN KEY(organization_id,appointment_id,member_id) REFERENCES oa_private.fixture_appointment_requests(organization_id,appointment_id,member_id),
  FOREIGN KEY(organization_id,appointment_id) REFERENCES oa_private.fixture_appointment_arrivals(organization_id,appointment_id),
- CHECK((completed_by IS NULL AND completed_at IS NULL) OR (completed_by IS NOT NULL AND completed_at>=authorized_at))
+ CHECK((completed_by IS NULL AND completed_at IS NULL) OR (completed_by IS NOT NULL AND completed_at IS NOT NULL AND completed_at>=authorized_at))
 );
 ALTER TABLE oa_private.fixture_paid_iv_fulfillment ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_paid_iv_fulfillment FROM PUBLIC,anon,authenticated;

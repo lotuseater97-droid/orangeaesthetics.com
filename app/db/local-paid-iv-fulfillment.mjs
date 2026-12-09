@@ -33,7 +33,8 @@ export function createLocalPaidIvFulfillment({db,now=()=>Date.now()}={}){
    FROM oa_private.fixture_member_test_purchases p JOIN oa_private.fixture_member_accounts a ON a.id=p.member_id
    LEFT JOIN oa_private.fixture_paid_iv_fulfillment f ON f.purchase_id=p.id
    WHERE p.stock_managed=true AND p.state IN ('paid','refunded') AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.lines) x WHERE x->>'kind'='iv')
-   ORDER BY p.created_at DESC,p.id LIMIT 51`,[org,syntheticIds.clinician])).rows;
+    AND (NOT $3::boolean OR f.authorized_by=$2 OR EXISTS(SELECT 1 FROM oa_private.fixture_appointment_arrivals h JOIN public.oa_appointments ap ON ap.organization_id=h.organization_id AND ap.id=h.appointment_id WHERE h.organization_id=$1 AND h.member_id=p.member_id AND ap.assigned_to=$2 AND ap.service_code='demo_iv_visit' AND ap.status='confirmed'))
+   ORDER BY p.created_at DESC,p.id LIMIT 51`,[org,syntheticIds.clinician,actor.role==='clinician'])).rows;
   return {records:rows.slice(0,50).map(r=>({id:r.id,username:r.username,sku:r.lines.find(l=>l.kind==='iv')?.sku,state:r.state,has_refund:r.has_refund,
    appointment_id:r.appointment_id,authorized_at:r.authorized_at,completed_at:r.completed_at,
    candidates:actor.role==='clinician'?r.candidates.filter(a=>businessLocalTime(Date.parse(a.requested_at)).slice(0,10)===today&&Date.parse(a.recorded_at)<=now()):[],
