@@ -1,5 +1,12 @@
 # Local testing setup — synthetic data only
 
+## Start here: portable synthetic package
+1. Extract the verified source ZIP into a dedicated local folder. Install Node.js 22.13+ first. For a basic demonstration, no Python or voice models are needed.
+2. Run `configure-receptionist.cmd` (Windows) or `sh configure-receptionist.sh` (Linux). Select typed preview; optionally choose an empty dedicated fictional workspace to preserve test records. Confirm save. For actual offline voice use the pinned prerequisites and model paths in sections below.
+3. Run `start-receptionist.cmd` or `sh start-receptionist.sh`. Open the printed 127.0.0.1 address. Check the health panel, create a fictional callback using 2025550101, assign it and simulate a notification. Test consent and SMS only with the built-in fictional senders.
+4. In offline voice mode only, prepare the engine, listen to the fixed EN/ES prompts, run the two synthetic voice buttons, and check the inbox. Review any failure before repeating. Do not use a microphone, real caller or carrier.
+5. Type `stop` and press Enter (or Ctrl+C). Restart using the saved settings and verify fictional request recovery. Use `--preview` for separate memory-only troubleshooting; no real phone/SMS or clinical use. For a supervised office test, record OS/dependency versions, startup success, actual voice results, health/queue status, listening feedback and clean shutdown. Actual office test and 24-hour reliability are not completed by CI.
+
 This is a prototype, not a production receptionist. It will not accept live calls, send real SMS, access the shared backend, or create actual appointments. No model/service is installed automatically. Do not give it real patient data. All scripts are under app/receptionist; no changes to website hosting are needed.
 
 ## 1. Basic browser preview (Windows or Linux)
