@@ -35,14 +35,24 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
  }
  async function owner(actor){worker(actor,['owner']);return {records:await list(),mode:'synthetic_test'};}
  // Called INSIDE purchase reservation transaction, after member/cart lock. SKU locks are always ordered.
- async function reserve(query,order,lines,when){
+ async function reserve(query,order,lines){
   const items=lines.filter(x=>x.kind==='retail').sort((a,b)=>a.sku.localeCompare(b.sku));
   for(const line of items){
    if(!retail.has(line.sku)||!Number.isSafeInteger(line.quantity)||line.quantity<1||line.quantity>10)fail('VALIDATION','Invalid skincare reservation');
    const item=(await query('SELECT id FROM public.oa_inventory_items WHERE organization_id=$1 AND sku=$2 FOR UPDATE',[org,line.sku])).rows[0];
-   if(!item||(await stock(query,item.id,when)).available<line.quantity)fail('CONFLICT','Requested skincare stock unavailable');
+   if(!item||(await stock(query,item.id,at())).available<line.quantity)fail('CONFLICT','Requested skincare stock unavailable');
    await query('INSERT INTO oa_private.fixture_retail_reservations(purchase_id,organization_id,item_id,quantity) VALUES($1,$2,$3,$4)',[order,org,item.id,line.quantity]);
   }
+ }
+ async function verifyPayment(query,order){
+  const requested=order.lines.filter(l=>l.kind==='retail');
+  const rows=(await query('SELECT r.item_id,r.quantity,r.movement_id,i.sku FROM oa_private.fixture_retail_reservations r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id WHERE r.purchase_id=$1 AND r.organization_id=$2 ORDER BY i.sku',[order.id,org])).rows;
+  if(rows.length!==requested.length||rows.some(r=>r.movement_id||!requested.some(l=>l.sku===r.sku&&l.quantity===r.quantity)))fail('CONFLICT','Test stock reservation mismatch');
+  // Lock the same SKUs as reserve before checking expiry; a paid order cannot resurrect an expired hold.
+  for(const row of rows)await query('SELECT id FROM public.oa_inventory_items WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,row.item_id]);
+  const when=at();if(+order.expires_at<=Date.parse(when))fail('CONFLICT','Test stock reservation expired');
+  for(const row of rows){const b=await stock(query,row.item_id,when);if(b.reserved<row.quantity||b.on_hand<row.quantity)fail('CONFLICT','Test stock reservation unavailable');}
+  return when;
  }
  async function receive(actor,{sku,quantity,request_id}={}){
   worker(actor,['owner']);
@@ -86,5 +96,5 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
    return {order_id,retail_status:'fulfilled',iv_pending:order.lines.some(l=>l.kind==='iv'),mode:'synthetic_test'};
   });
  }
- return Object.freeze({availability,owner,reserve,receive,fulfill});
+ return Object.freeze({availability,owner,reserve,verifyPayment,receive,fulfill});
 }

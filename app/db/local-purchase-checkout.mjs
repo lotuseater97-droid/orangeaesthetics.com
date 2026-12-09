@@ -55,7 +55,7 @@ export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now(),retail
    const subtotal=lines.reduce((n,l)=>n+l.subtotal_cents,0),discount=lines.reduce((n,l)=>n+l.discount_cents,0),total=subtotal-discount;
    if(!Number.isSafeInteger(total)||total<1||total>99999999)fail('VALIDATION','Test total exceeds limit');
    const row=(await q('INSERT INTO oa_private.fixture_member_test_purchases(member_id,cart_revision,checkout_ref,lines,subtotal_cents,discount_cents,amount_cents,discount_plan,created_at,expires_at,stock_managed) VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11) RETURNING *',[member,expected_revision,'cs_test_fixture_'+randomBytes(16).toString('hex'),JSON.stringify(lines),subtotal,discount,total,plan?.code??null,at,new Date(t+30*60000).toISOString(),!!retailOperations])).rows[0];
-   if(retailOperations)await retailOperations.reserve(q,row.id,lines,at);
+   if(retailOperations)await retailOperations.reserve(q,row.id,lines);
    return view(row);
   });
  }
@@ -78,7 +78,9 @@ export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now(),retail
    let result=order;
    if(order.state==='pending'){
     if(+order.expires_at<=t)fail('CONFLICT','Test checkout expired');
-    result=(await q("UPDATE oa_private.fixture_member_test_purchases SET state='paid',paid_at=$2 WHERE id=$1 RETURNING *",[order.id,at])).rows[0];
+    if(order.stock_managed&&!retailOperations)fail('CONFLICT','Stock-managed payment requires stock operations');
+    const settledAt=order.stock_managed?await retailOperations.verifyPayment(q,order):at;
+    result=(await q("UPDATE oa_private.fixture_member_test_purchases SET state='paid',paid_at=$2 WHERE id=$1 RETURNING *",[order.id,settledAt])).rows[0];
     await q("UPDATE oa_private.fixture_member_carts SET items='[]'::jsonb,revision=revision+1 WHERE member_id=$1 AND revision=$2",[order.member_id,order.cart_revision]);
    }
    await q('INSERT INTO oa_private.fixture_test_purchase_events(event_id,purchase_id,fingerprint,recorded_at) VALUES($1,$2,$3,$4)',[candidate.eventId,order.id,fingerprint,at]);

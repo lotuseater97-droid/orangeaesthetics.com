@@ -24,7 +24,7 @@ const orders=`
  ELSE 'reserved' END,
  EXISTS(SELECT 1 FROM jsonb_array_elements(p.lines) l WHERE l->>'kind'='iv')
  FROM oa_private.fixture_member_test_purchases p`;
-const decorate=(o,at)=>({...o,status:o.state==='pending'&&o.payment_source==='stripe_test'?'provider_pending':o.state==='pending'&&new Date(o.expires_at).getTime()<=at?'expired':o.state==='paid'&&o.refunded_cents>0?'partially_refunded':o.state,clinical_clearance:'not_granted',fulfillment:o.stock_managed?(o.retail_status==='fulfilled'&&!o.iv_pending?'retail_completed':o.iv_pending?'iv_review_pending':'retail_pending'):'disabled'});
+const decorate=(o,at)=>({...o,...(o.stock_managed&&o.retail_status==='reserved'&&o.state==='pending'&&new Date(o.expires_at).getTime()<=at?{retail_status:'released'}:{}),status:o.state==='pending'&&o.payment_source==='stripe_test'?'provider_pending':o.state==='pending'&&new Date(o.expires_at).getTime()<=at?'expired':o.state==='paid'&&o.refunded_cents>0?'partially_refunded':o.state,clinical_clearance:'not_granted',fulfillment:o.stock_managed?(o.retail_status==='fulfilled'&&!o.iv_pending?'retail_completed':o.iv_pending?'iv_review_pending':'retail_pending'):'disabled'});
 export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseCheckout,checkoutRefunds,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||!/^fixture_[a-f0-9]{64}$/.test(secret??'')||!membershipPayment||!purchaseCheckout||!checkoutRefunds||typeof now!=='function')throw TypeError('Explicit disposable checkout configuration required');
  const member=actor=>{
