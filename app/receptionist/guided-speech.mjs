@@ -24,6 +24,13 @@ export function guidedText({text,confidence,synthetic},lang,context){
  if(synthetic!==true||typeof text!=="string"||text.length>256||!Number.isFinite(confidence)||confidence<.65||confidence>1||text.toLowerCase().includes("[unk]"))return "";
  const key=lang+":"+context;
  if(!maps.has(key))maps.set(key,phraseMap(lang,context));
+ // Transcribers may write a spoken number as a digit. Only an entire, exact localized
+ // menu/selection option is allowed, never contact numbers or confirmations.
+ if(["menu","price","service"].includes(context)){
+  const cleaned=text.trim().normalize("NFC").toLowerCase();
+  const numeric=cleaned.match(lang==="en"?/^(?:(?:option|number)\s+)?([0-9])[.!?]?$/:/^(?:(?:opción|opcion|número|numero)\s+)?([0-9])[.!?]?$/);
+  if(numeric&&(context!=="menu"||Number(numeric[1])<=6))return numeric[1]
+ }
  return maps.get(key).get(normalize(text))??""
 }
 export function guidedPrompt(lang,phase){

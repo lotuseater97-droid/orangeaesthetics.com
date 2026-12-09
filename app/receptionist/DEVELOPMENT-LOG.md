@@ -120,3 +120,7 @@ Owner-dependent next work, in existing R06/R07/R08/R11-R14 (not a new stage):
 3. Approve carrier/gateway feasibility and any equipment/line cost before purchase or connection. Verify supported business-use voice/SMS, number ownership, routing/DTMF, same-number capability, carrier terms and messaging registration, human transfer/overflow/voicemail/fallback, outage recovery and appropriate privacy/security agreements. Actual authorized nonpatient test calls/SMS only after separate approval.
 4. After main backend completion and separate staging authorization, reconcile with actual authoritative services/prices, requests, staff/owner roles, notification queue, consent and access controls; synthetic integration tests before any approved merge. Do not create duplicate production business database or enable automatic scheduling.
 5. Final legal/privacy/clinical, staff and 24-hour acceptance and owner-approved limited pilot/rollback decision remain required. No live calls/SMS, patient data, production notifications, payments, deployment, merge, paid AI or purchases authorized. Stop autonomous continuation until the next authorized activity.
+
+
+## 2026-12-09 — owner reopens R06
+Owner requested additional speech development after a9c37c8 closeout. Restoration-head Linux offline 48262849446 completed success. Implement exact digit/localized option-prefix transcript forms only in menu/selection, and isolated secondary decoder after exact Vosk rejection. No default backend switch; evaluation pending. No change to R06 thresholds or external gates.
