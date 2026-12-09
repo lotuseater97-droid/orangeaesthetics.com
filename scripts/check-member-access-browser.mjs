@@ -1,6 +1,6 @@
 // Actual Chromium journeys for the isolated SQL-backed demo member portal.
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
@@ -163,6 +163,7 @@ try{
    const go=async name=>{await page.locator('#workspace-nav').getByRole('button',{name,exact:true}).click();await wait('Synthetic records loaded.');};
    await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(ownerToken);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');
    await go('Orders & payments');
+   await page.getByRole('spinbutton',{name:'Unit cost USD Bio Serum Firm 30 mL',exact:true}).fill('100.00');
    await page.getByRole('button',{name:'Receive Bio Serum Firm 30 mL',exact:true}).click();await wait('Test stock received.');
    await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');
    const username='demo-'+randomBytes(8).toString('hex'),password=randomBytes(20).toString('base64url');
@@ -221,9 +222,58 @@ try{
    assert.equal(refunded.totals.refund_cents,1000*(width===1280?1:2));
    assert.equal(refunded.records.find(o=>o.id===purchase.id).retail_status,'fulfilled');
    stock=(await call('/api/owner/test-retail',undefined,ownerToken)).data.stock.records.find(r=>r.sku==='neocutis_bio_serum_firm_30ml');assert.equal(stock.on_hand,0);
+   assert.equal(refunded.finance.known_cogs_cents,10000*(width===1280?1:2));
+   await purchaseRow().locator('summary').click();
+   await purchaseRow().getByRole('checkbox',{name:'I reviewed the invented physical return and disposition.'}).check();
+   await purchaseRow().getByRole('button',{name:'Record simulated physical return',exact:true}).click();await wait('Simulated physical return recorded.');
+   const returned=(await call('/api/owner/test-commerce',undefined,ownerToken)).data.commerce;
+   assert.equal(returned.returns.filter(r=>r.purchase_id===purchase.id).length,1);assert.equal(returned.finance.known_cogs_cents,10000*(width===1280?1:2));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'owner-test-commerce-'+width+'.png'),fullPage:true});
    results.push({width,checkoutSimulation:true,splitCart:true,discount:true,confirmedTestPayment:true,ownerAccounting:true,stockReceipt:true,retailHandoff:true,ownerRefund:true});
+  }finally{await context.close();}
+ }
+ // Dedicated clinician browser journey; payment and reception never confer clinical clearance.
+ await runtime.close();runtime=null;
+ const now=Date.parse('2026-12-14T15:00:00.000Z'),managerToken=randomBytes(32).toString('base64url'),clinicianToken=randomBytes(32).toString('base64url'),maToken=randomBytes(32).toString('base64url');
+ const memberAuth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true});
+ runtime=await startLocalBackend({now:()=>now,memberAuth,sessions:[[ownerToken,i.owner],[managerToken,i.manager],[clinicianToken,i.clinician],[maToken,i.ma]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:now+86400000}))});
+ const req=async(path,token,body)=>{const response=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});const result=await response.json();assert.ok(response.ok,path+' '+response.status+' '+JSON.stringify(result));return result;};
+ for(const width of [1280,375]){
+  const username='demo-'+randomBytes(8).toString('hex'),password=randomBytes(20).toString('base64url');
+  await req('/api/demo-member/signup',null,{username,password});const token=(await req('/api/demo-member/login',null,{username,password})).token;
+  await req('/api/member/cart/update',token,{operation:'replace',expected_revision:0,items:[['iv_basic_hydration',1]]});
+  const order=(await req('/api/member/test-purchase-checkout',token,{expected_revision:1})).checkout;
+  await req('/api/member/test-checkout-confirm',token,{kind:'purchase',order_id:order.id,expected_amount_cents:order.amount_cents});
+  const queue='/api/staff/service-requests';
+  const id=(await req('/api/member/service-requests/create',token,{service_code:'iv_wellness',callback_phone:'202-555-0109',request_id:randomUUID()})).request.id;
+  await req(queue+'/change',managerToken,{id,from_status:'new',to_status:'contacted'});
+  const slot=(await req(queue+'/slots?'+new URLSearchParams({id,date:'2026-12-14'}),managerToken)).options.slots.find(s=>s.resource==='pair_a');assert.ok(slot);
+  const appointment_id=(await req(queue+'/book',managerToken,{id,starts_at:slot.start_at,resource:slot.resource,agreed:true})).appointment.id;
+  const qr=(await req('/api/member/check-in/issue',token,{})).credential.token;
+  const scan=(await req('/api/staff/check-in/scan',maToken,{token:qr})).checkin.id;
+  await req('/api/staff/reception/arrive',managerToken,{appointment_id,scan_id:scan,reviewed:true});
+  const context=await browser.newContext({viewport:{width,height:900}});
+  try{
+   await context.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+   const wait=message=>page.waitForFunction(value=>document.getElementById('status').textContent===value,message);
+   const signin=async credential=>{await page.goto(runtime.origin+'/portal');await page.reload();await page.locator('#fixture-token').fill(credential);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');await page.locator('#workspace-nav').getByRole('button',{name:'Paid IV workflow (test)',exact:true}).click();await wait('Synthetic records loaded.');};
+   await signin(ownerToken);assert.equal(await page.getByRole('button',{name:'Record separate synthetic clinician review'}).count(),0);
+   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');
+   await signin(clinicianToken);
+   const card=()=>page.locator('#content .metric').filter({hasText:username});
+   assert.equal(await card().count(),1);
+   await card().getByRole('button',{name:'Record separate synthetic clinician review'}).click();await wait('Complete all separate synthetic review checks.');
+   for(const name of ['Invented identity verified','Independent simulated clinical review documented','Single test base and formulation checks reviewed'])await card().getByRole('checkbox',{name}).check();
+   await card().getByRole('button',{name:'Record separate synthetic clinician review'}).click();await wait('Separate synthetic clinician review recorded.');
+   await card().getByRole('checkbox',{name:'I confirm completion of the invented test visit only.'}).check();
+   await card().getByRole('button',{name:'Record simulated IV completion'}).click();await wait('Simulated IV completion recorded.');
+   assert.match(await card().innerText(),/Simulated completion recorded/);
+   const own=(await req('/api/member/test-orders',token)).orders.records.find(o=>o.id===order.id);assert.equal(own.fulfillment,'completed_test');assert.equal(own.clinical_clearance,'not_granted');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'clinician-iv-completion-'+width+'.png'),fullPage:true});
+   results.push({width,independentIvReview:true,simulatedIvCompletion:true});
   }finally{await context.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
