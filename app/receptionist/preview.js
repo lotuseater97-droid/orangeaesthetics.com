@@ -7,7 +7,16 @@ async function api(path,body){
  const data=await response.json();if(!response.ok)throw Error(data.error??"Demo error");return data;
 }
 function append(text){const p=document.createElement("p");p.textContent=text;$("transcript").append(p);$("transcript").scrollTop=$("transcript").scrollHeight}
-async function guard(fn){if(busy)return;busy=true;$("error").textContent="";try{await fn()}catch(e){$("error").textContent=e.message}finally{busy=false}}
+async function refreshHealth(){
+ try{
+ const s=await api("/api/health");
+ const total=values=>Object.values(values??{}).reduce((a,b)=>a+b,0),pending=values=>(values?.SIMULATED_PENDING??0)+(values?.SIMULATED_RETRY??0);
+ $("health-summary").textContent=(s.persistent?"Saved fictional workspace":"Memory-only workspace")+" · "+(s.voice?.enabled?(s.voice.paused?"Voice paused":s.voice.worker?.state??"Voice enabled"):"Typed preview")+" · Uptime "+s.uptimeSeconds+" sec · Node "+s.nodeRssMiB+" MiB · "+total(s.requests)+" requests · "+pending(s.messages)+" SMS queued/retry · "+pending(s.notifications)+" notifications queued/retry · Catalog "+s.catalog.status;
+ $("health-notices").textContent=s.notices.join(" ");
+ const m=s.lastMaintenance;$("maintenance-result").textContent=m?"Last maintenance: "+m.integrity+(m.integrity==="OK"?" · "+m.canceled+" canceled · "+m.redactedInbound+" inbound texts redacted · "+m.redactedOutbox+" outbound texts redacted":" — stop and review backup"):"Maintenance not run during this session.";
+ }catch{$("health-summary").textContent="Local health unavailable. Refresh or restart the synthetic preview."; $("health-notices").textContent="No actual phone or SMS service is connected."}
+}
+async function guard(fn){if(busy)return;busy=true;$("error").textContent="";try{await fn()}catch(e){$("error").textContent=e.message}finally{try{await refreshHealth()}finally{busy=false}}}
 function button(label,fn){const b=document.createElement("button");b.textContent=label;b.addEventListener("click",()=>guard(fn));return b}
 async function refreshVoice(){const s=await api("/api/voice-status");voiceState=s;$("voice-tools").hidden=!s.enabled;if(s.enabled){
  $("voice-status").textContent="Local speech: "+s.worker.state+" · "+s.last+" · "+s.worker.remainingStarts+" starts remaining · "+(s.voiceLabel??"Offline voice")+(s.paused?" · PAUSED":"");
@@ -65,6 +74,8 @@ async function send(type){
 $("start").onclick=()=>guard(()=>send("start"));
 $("send").onclick=()=>guard(()=>send($("channel").value==="sms"?"text":$("kind").value));
 $("refresh").onclick=()=>guard(async()=>{await refresh();await refreshVoice();await refreshSms()});
+$("health-refresh").onclick=()=>guard(async()=>{});
+$("maintenance").onclick=()=>guard(async()=>{await api("/api/maintenance",{synthetic:true,action:"review"});await refreshSms();await refresh()});
 $("voice-en").onclick=()=>guard(()=>runVoice("en"));
 $("voice-es").onclick=()=>guard(()=>runVoice("es"));
 $("voice-prepare").onclick=()=>guard(()=>voiceControl("prepare"));
