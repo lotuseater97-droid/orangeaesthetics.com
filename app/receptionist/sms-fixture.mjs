@@ -4,6 +4,9 @@ import {fictionalPhone,isSmsStop} from "./engine.mjs";
 import {planSmsSegments,joinFixtureSegments} from "./sms-segments.mjs";
 const ID=/^demo-[A-Za-z0-9_-]{1,80}$/;
 const pending=["SIMULATED_PENDING","SIMULATED_RETRY"];
+export const SMS_LIMITS=Object.freeze({historyPerContact:4096,pendingPerContact:64,retentionMs:30*86400000});
+const REDACTED="[expired synthetic message]";
+const count=(db,table,contact)=>db.prepare("SELECT count(*) AS n FROM "+table+" WHERE contact=?").get(contact).n;
 const terminal=["SIMULATED_DELIVERED","SIMULATED_FAILED","SIMULATED_CANCELED"];
 const clock=now=>{if(!Number.isSafeInteger(now)||now<0)throw Error("Invalid synthetic clock")};
 const id=value=>{if(typeof value!=="string"||!ID.test(value))throw Error("Invalid synthetic ID");return value};
@@ -15,6 +18,25 @@ export function installSmsFixtureTables(db){
 export function validateFixture(event,meta){
  if(event.channel!=="sms"||event.type!=="text"||meta?.synthetic!==true||meta.transport!=="fixture"||!Number.isSafeInteger(meta.sequence)||meta.sequence<1||!fictionalPhone(meta.sender)||meta.sender!==fictionalPhone(meta.sender)||event.contactId!=="demo-sms-"+meta.sender.slice(1)||event.sessionId!==event.contactId)throw Error("Invalid synthetic SMS transport metadata");
 }
+// Repeated STOP does not allocate unbounded event/message records, but still advances the high-water mark.
+export function redundantStop(db,event,meta,now){
+ if(!isSmsStop(event.text)||!db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(event.contactId)?.stopped)return null;
+ const previous=db.prepare("SELECT last_sequence,window_at FROM sms_fixture_contacts WHERE contact=?").get(event.contactId);
+ if(!previous||now<previous.window_at)throw Error("SMS fixture clock regression");
+ db.prepare("UPDATE sms_fixture_contacts SET last_sequence=max(last_sequence,?) WHERE contact=?").run(meta.sequence,event.contactId);
+ cancelPending(db,event.contactId,true);
+ const row=db.prepare("SELECT state FROM sessions WHERE id=?").get("sms:"+event.sessionId);
+ const lang=row?JSON.parse(row.state).lang:"en";
+ return {synthetic:true,action:"opt_out",message:null,requestId:null,smsMessageId:null,phase:"menu",lang,redundantStop:true}
+}
+// Preserve immutable IDs, fingerprints, consent, requests and delivery evidence. Redact only expired message text.
+export function retainSmsHistory(db,now){
+ clock(now);const cutoff=Math.max(0,now-SMS_LIMITS.retentionMs);
+ const eventResult=db.prepare("UPDATE events SET result=json_set(result,'$.message',NULL,'$.historyRedacted',json('true')) WHERE id IN (SELECT 'sms:'||id FROM sms_fixture_inbound WHERE created<? AND body<>?)").run(cutoff,REDACTED);
+ const inbound=db.prepare("UPDATE sms_fixture_inbound SET body=? WHERE created<? AND body<>?").run(REDACTED,cutoff,REDACTED);
+ const outbox=db.prepare("UPDATE sms_fixture_outbox SET body=? WHERE created<? AND kind<>'manual' AND status IN ('SIMULATED_DELIVERED','SIMULATED_FAILED','SIMULATED_CANCELED') AND body<>?").run(REDACTED,cutoff,REDACTED);
+ return {synthetic:true,redactedInbound:Number(inbound.changes),redactedOutbox:Number(outbox.changes),redactedEventResults:Number(eventResult.changes)}
+}
 export function beforeFixture(db,event,meta,now){
  validateFixture(event,meta);clock(now);
  const contact=event.contactId,stop=isSmsStop(event.text);
@@ -24,6 +46,7 @@ export function beforeFixture(db,event,meta,now){
  const window=previous&&now-previous.window_at<60000?previous.window_at:now;
  const count=previous&&window===previous.window_at?previous.window_count:0;
  if(!stop&&count>=20)throw Error("SMS fixture rate limit");
+ if(!stop&&db.prepare("SELECT count(*) AS n FROM sms_fixture_inbound WHERE contact=?").get(contact).n>=SMS_LIMITS.historyPerContact)throw Error("SMS fixture history capacity; archive and start a new isolated workspace");
  db.prepare("INSERT INTO sms_fixture_contacts VALUES (?,?,?,?) ON CONFLICT(contact) DO UPDATE SET last_sequence=excluded.last_sequence,window_at=excluded.window_at,window_count=excluded.window_count").run(contact,Math.max(previous?.last_sequence??0,meta.sequence),window,count+(stop?0:1));
  db.prepare("INSERT INTO sms_fixture_inbound VALUES (?,?,?,?,?)").run(event.eventId,contact,meta.sequence,event.text,now);
  return Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(contact)?.stopped)
@@ -35,6 +58,7 @@ function enqueue(db,{contact,body,kind,now,actor=null,contentVersion=null,messag
  id(messageId);id(contact);clock(now);
  if(typeof body!=="string"||!body||body.length>1200||!["reply","opt_out_confirmation","help","manual"].includes(kind))throw Error("Invalid synthetic SMS reply");
  planSmsSegments(body);
+ if(kind!=="opt_out_confirmation"&&(count(db,"sms_fixture_outbox",contact)>=SMS_LIMITS.historyPerContact||db.prepare("SELECT count(*) AS n FROM sms_fixture_outbox WHERE contact=? AND status IN ('SIMULATED_PENDING','SIMULATED_RETRY')").get(contact).n>=SMS_LIMITS.pendingPerContact))throw Error("SMS fixture queue capacity");
  if(contentVersion!==null&&(!Number.isSafeInteger(contentVersion)||contentVersion<1))throw Error("Invalid content version");
  db.prepare("INSERT INTO sms_fixture_outbox(id,contact,body,kind,status,attempts,next_at,created,actor,content_version) VALUES (?,?,?,?,?,?,?,?,?,?)").run(messageId,contact,body,kind,"SIMULATED_PENDING",0,now,now,actor,contentVersion);
  return messageId
@@ -67,7 +91,7 @@ export class FixtureSmsTransport{
    if(!this.senders.has("+"+row.contact.slice("demo-sms-".length)))continue;
    const stopped=Boolean(db.prepare("SELECT stopped FROM sms_consent WHERE contact=?").get(row.contact)?.stopped);
    if(stopped&&!["opt_out_confirmation","help"].includes(row.kind)||row.content_version!==null&&this.store.catalog?.isCurrent?.(row.content_version,now)!==true){db.prepare("UPDATE sms_fixture_outbox SET status='SIMULATED_CANCELED',next_at=0 WHERE id=?").run(row.id);canceled++}
-  }db.exec("COMMIT");return {synthetic:true,canceled}}catch(e){db.exec("ROLLBACK");throw e}
+  }const retention=retainSmsHistory(db,now);db.exec("COMMIT");return {synthetic:true,canceled,...retention}}catch(e){db.exec("ROLLBACK");throw e}
  }
  outbox(){return this.store.db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created,id").all()}
  dashboard(now=Date.now()){
@@ -76,7 +100,7 @@ export class FixtureSmsTransport{
   const ids=new Set(contacts.map(c=>c.contact));
   const outbox=db.prepare("SELECT id,contact,body,kind,status,attempts,next_at,created,actor,content_version FROM sms_fixture_outbox ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact)).map(r=>{const {encoding,segmentCount}=planSmsSegments(r.body);return {...r,encoding,segmentCount,due:pending.includes(r.status)&&r.next_at<=now,contentStale:pending.includes(r.status)&&r.content_version!==null&&!(this.store.catalog?.isCurrent?.(r.content_version,now)===true)}});
   const inbound=db.prepare("SELECT id,contact,sequence,body,created FROM sms_fixture_inbound ORDER BY created DESC,id DESC LIMIT 100").all().filter(r=>ids.has(r.contact));
-  return {synthetic:true,now,contacts,outbox,inbound}
+  return {synthetic:true,now,contacts,outbox,inbound,limits:SMS_LIMITS}
  }
  staffReply({synthetic,sender,actor,messageId,lang="en",now=Date.now()}={}){
   if(synthetic!==true||!/^demo-staff-[A-Za-z0-9_-]{1,40}$/.test(actor??"")||!Object.hasOwn(templates,lang))throw Error("Invalid synthetic staff reply");
@@ -109,7 +133,11 @@ export class FixtureSmsTransport{
      nextAt=status==="SIMULATED_RETRY"?now+1000*2**(attempts-1):0;
     }
     db.prepare("UPDATE sms_fixture_outbox SET status=?,attempts=?,next_at=? WHERE id=?").run(status,attempts,nextAt,messageId)
-   }else if(!terminal.includes(status))throw Error("Unknown simulated delivery state");
+   }else{
+    if(!terminal.includes(status))throw Error("Unknown simulated delivery state");
+    // Late new receipt IDs cannot grow the ledger or change an already terminal message.
+    db.exec("COMMIT");return {synthetic:true,messageId,status,attempts,nextAt,ignoredTerminal:true}
+   }
    const result={synthetic:true,messageId,status,attempts,nextAt};
    db.prepare("INSERT INTO sms_fixture_receipts VALUES (?,?,?)").run(receiptId,fp,JSON.stringify(result));
    db.exec("COMMIT");return result

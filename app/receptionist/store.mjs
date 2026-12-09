@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import {createHash,randomUUID} from "node:crypto";
 import {fresh,step,validateEvent} from "./engine.mjs";
 import {installStaffTables,transition,simulateNotification} from "./staff.mjs";
-import {installSmsFixtureTables,validateFixture,beforeFixture,afterFixture,cancelPending} from "./sms-fixture.mjs";
+import {installSmsFixtureTables,validateFixture,beforeFixture,afterFixture,cancelPending,redundantStop,retainSmsHistory} from "./sms-fixture.mjs";
 const json=JSON.stringify;
 export class DemoStore {
  constructor(path=":memory:",catalog={}) {
@@ -26,6 +26,7 @@ export class DemoStore {
   try {
    const prev=this.db.prepare("SELECT fingerprint,result FROM events WHERE id=?").get(key);
    if(prev){if(prev.fingerprint!==fp)throw Error("Event ID conflict");this.db.exec("COMMIT");return {...JSON.parse(prev.result),replayed:true}}
+   if(fixture!==null){const redundant=redundantStop(this.db,event,fixture,now);if(redundant){this.db.exec("COMMIT");return redundant}retainSmsHistory(this.db,now)}
    const previousStopped=fixture!==null?beforeFixture(this.db,event,fixture,now):false;
    const row=this.db.prepare("SELECT state,updated FROM sessions WHERE id=?").get(sid);
    let state=row?JSON.parse(row.state):fresh();
