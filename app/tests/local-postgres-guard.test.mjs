@@ -9,6 +9,6 @@ test('local PostgreSQL harness fails before any connection with unsafe configura
  assert.equal(cfg.host,'127.0.0.1');assert.equal(cfg.port,55432);assert.equal(cfg.database,'oa_fixture_control');assert.equal(cfg.ssl,false);
 });
 test('local fixture applies only explicit existing staged business schemas',()=>{
- assert.deepEqual(localSqlPaths(),['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql','db/local-member-fixture.sql','db/local-member-dashboard-fixture.sql','db/local-member-cart-fixture.sql','db/local-guest-retail-fixture.sql','db/local-checkin-fixture.sql','db/local-appointment-fixture.sql']);
+ assert.deepEqual(localSqlPaths(),['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql','db/local-member-fixture.sql','db/local-member-dashboard-fixture.sql','db/local-member-cart-fixture.sql','db/local-guest-retail-fixture.sql','db/local-checkin-fixture.sql','db/local-appointment-fixture.sql','db/local-staff-time-fixture.sql']);
  assert.ok(localSqlPaths().every(path=>!path.startsWith('migrations/')));
 });
