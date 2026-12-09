@@ -7,7 +7,7 @@ import {syntheticIds as ids} from '../lib/synthetic-business-store.mjs';
 import {validateStaffClock,standardClockActions,previewStandardWeek} from '../lib/standard-ca-payroll-preview.mjs';
 import {requestClockCorrection,reviewClockCorrection,applyClockCorrection,applyMissingBreak,replaceClockTimestamp,removeRecordedBreak} from '../lib/staff-clock-corrections.mjs';
 import {addPayRate} from '../lib/staff-pay-rates.mjs';
-import {parseBusinessLocalTime} from '../lib/business-local-time.mjs';
+import {parseBusinessLocalTime,businessLocalTime} from '../lib/business-local-time.mjs';
 const roles=['manager','clinician','ma'],staffIds=roles.map(r=>ids[r]);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
@@ -184,5 +184,23 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
   if(!Number.isSafeInteger(known)||known<0)fail('INTERNAL','Invalid retained wage preparation total');
   return {known_approved_gross_cents:known,current_approved_count:approved.length,pending_count:listing.records.filter(r=>r.status==='pending').length,stale_approved_count:listing.records.filter(r=>r.status==='approved'&&r.stale).length,history_complete:listing.complete,payroll_paid:false,profitability_complete:false};
  }
- return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview,submit,decideSheet,sheets,exportWeek,laborSummary});
+ async function periodLabor(actor,{start,end}){
+  guard(actor,true);
+  // Read all current approvals in the range, independently of the 100-row UI history limit.
+  return tx(async({query:q})=>{
+   for(const id of [...staffIds].sort())await q('SELECT staff_id FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR SHARE',[id]);
+   const rows=(await q("SELECT staff_id,week_start::text AS week_start,time_digest,payroll_digest,payroll_snapshot,reviewed_at FROM oa_private.fixture_staff_weekly_sheets WHERE status='approved' AND (reviewed_at AT TIME ZONE 'America/Los_Angeles')::date BETWEEN $1 AND $2 ORDER BY staff_id,week_start",[start,end])).rows;
+   const states=new Map();let known=0,approved=0,stale=0;
+   for(const r of rows){
+    if(!staffIds.includes(r.staff_id))fail('CONFLICT','Unknown fixture employee');
+    if(!states.has(r.staff_id))states.set(r.staff_id,await read(q,r.staff_id));
+    const w=previewFor(states.get(r.staff_id),r.week_start);
+    if(r.time_digest!==digest(timeSnapshot(w))||r.payroll_digest!==digest(wageSnapshot(w))){stale++;continue;}
+    known+=r.payroll_snapshot.gross_preparation_cents;approved++;
+   }
+   if(!Number.isSafeInteger(known)||known<0)fail('INTERNAL','Invalid wage total');
+   return {known_approved_gross_cents:known,current_approved_count:approved,stale_approved_count:stale,basis:'Current valid gross wage approvals by reviewed date; not paid payroll or workday accrual.',payroll_paid:false,profitability_complete:false};
+  });
+ }
+ return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview,submit,decideSheet,sheets,exportWeek,laborSummary,periodLabor});
 }

@@ -11,6 +11,7 @@ import {createLocalCheckoutReview} from './local-checkout-review.mjs';
 import {createLocalCheckoutRefunds} from './local-checkout-refunds.mjs';
 import {createLocalRetailOperations} from './local-retail-operations.mjs';
 import {createLocalPaidIvFulfillment} from './local-paid-iv-fulfillment.mjs';
+import {createLocalFinancialReport} from './local-financial-report.mjs';
 import {createLocalFinancialReviews} from './local-financial-reviews.mjs';
 import {createLocalExpenseOperations} from './local-expense-operations.mjs';
 import {createLocalStaffTimekeeping} from './local-staff-timekeeping.mjs';
@@ -46,6 +47,7 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  const checkoutRefunds=membershipTestSecret===null?null:createLocalCheckoutRefunds({db,secret:membershipTestSecret,now});
  const financialReviews=enableCheckoutSimulationForTests?createLocalFinancialReviews({db,now}):null;
  const checkoutReview=enableCheckoutSimulationForTests?createLocalCheckoutReview({db,secret:membershipTestSecret,membershipPayment,purchaseCheckout,checkoutRefunds,staffTimekeeping,now}):null;
+ const financialReport=createLocalFinancialReport({db,checkoutReview,staffTimekeeping,now});
  const dummySalt=randomBytes(16),dummyHash=randomBytes(32);
  const started=[];
  let running=0;
@@ -92,6 +94,6 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  async function logout(token){
   if(typeof token==='string'&&tokenPattern.test(token))await query("DELETE FROM oa_private.fixture_member_sessions WHERE token_hash=$1",[digest(token)]);
  }
- const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,membershipPayment,purchaseCheckout,checkoutReview,checkoutRefunds,retailOperations,paidIvFulfillment,staffTimekeeping,expenses,financialReviews,memberTimeSelection:enableMemberTimeSelectionForTests===true});
+ const api=Object.freeze({register,login,verify,accountFor,logout,dashboard,cart,guestRetail,checkin,appointments,serviceRequests,membershipReview,membershipPayment,purchaseCheckout,checkoutReview,checkoutRefunds,retailOperations,paidIvFulfillment,staffTimekeeping,expenses,financialReviews,financialReport,memberTimeSelection:enableMemberTimeSelectionForTests===true});
  return brandLocalMemberAuth(api);
 }

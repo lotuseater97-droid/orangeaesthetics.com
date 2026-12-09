@@ -1,0 +1,134 @@
+// Owner-only disposable reporting over the existing settlement, fulfillment, review and expense ledgers.
+// No real merchant, employee or clinical data. Historical reporting is current-evidence reconciliation,
+// not a locked accounting close. Recognition movements are calculated at two actual evidence cutoffs.
+import {isDisposablePostgres} from './local-postgres-fixture.mjs';
+import {BusinessError} from '../lib/business-api.mjs';
+import {syntheticIds as ids} from '../lib/synthetic-business-store.mjs';
+import {expenseTreatment} from './local-expense-operations.mjs';
+import {financialReportPeriod} from '../lib/financial-report-period.mjs';
+import {summarizeMoney} from '../lib/owner-metrics.mjs';
+import {businessLocalTime} from '../lib/business-local-time.mjs';
+const fail=(code,message)=>{throw new BusinessError(code,message);};
+const owner=a=>{if(a?.role!=='owner'||a.user_id!==ids.owner||a.organization_id!==ids.org||a.active!==true||a.mfaVerified!==true)fail('FORBIDDEN','Verified fixture owner required');};
+const cents=n=>{const x=Number(n);if(!Number.isSafeInteger(x))fail('INTERNAL','Invalid report total');return x;};
+const positive=n=>{const x=cents(n);if(x<0)fail('INTERNAL','Invalid nonnegative balance');return x;};
+const emptyCategories=()=>({operating:0,inventory:0,wages:0,employer_cost:0,fee:0,capital_review:0,unclassified:0});
+const classify=rows=>{const result=emptyCategories();for(const r of rows){const key=expenseTreatment(r.category);result[key]=positive(result[key]+positive(r.amount_cents));}return result;};
+const total=values=>cents(Object.values(values).reduce((n,v)=>n+v,0));
+// Boundaries are exclusive. A current-day report excludes evidence after the supplied server clock.
+const sql=`WITH cutoffs AS (
+ SELECT 'opening'::text AS boundary,($1::date::timestamp AT TIME ZONE 'America/Los_Angeles') AS cutoff
+ UNION ALL SELECT 'closing',LEAST((($2::date+1)::timestamp AT TIME ZONE 'America/Los_Angeles'),$4::timestamptz+interval '1 microsecond')
+ ), settled AS (
+ SELECT 'membership'::text AS kind,c.id,c.amount_cents,'[]'::jsonb AS lines,l.posted_at
+ FROM oa_private.fixture_membership_checkouts c JOIN oa_private.fixture_commerce_invoice_links l ON l.membership_id=c.id AND l.organization_id=$3
+ WHERE c.state IN ('paid','refunded')
+ UNION ALL SELECT 'purchase',p.id,p.amount_cents,p.lines,l.posted_at
+ FROM oa_private.fixture_member_test_purchases p JOIN oa_private.fixture_commerce_invoice_links l ON l.purchase_id=p.id AND l.organization_id=$3
+ WHERE p.state IN ('paid','refunded')
+ ), refunds AS (
+ SELECT 'membership'::text AS kind,checkout_id AS id,refund_ref,amount_cents,refunded_at FROM oa_private.fixture_membership_refunds
+ UNION ALL SELECT 'membership',checkout_id,refund_ref,amount_cents,refunded_at FROM oa_private.fixture_membership_incremental_refunds
+ UNION ALL SELECT 'purchase',purchase_id,refund_ref,amount_cents,refunded_at FROM oa_private.fixture_test_purchase_refunds
+ ), delivery AS (
+ SELECT t.boundary,t.cutoff,s.*,COALESCE((SELECT sum(r.amount_cents) FROM refunds r WHERE r.kind=s.kind AND r.id=s.id AND r.refunded_at<t.cutoff),0) AS refunded_cents,
+ COALESCE((SELECT sum((x->>'total_cents')::int) FROM jsonb_array_elements(s.lines) x WHERE
+ (x->>'kind'='retail' AND EXISTS(SELECT 1 FROM oa_private.fixture_retail_reservations r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id WHERE r.purchase_id=s.id AND r.organization_id=$3 AND i.sku=x->>'sku' AND r.fulfilled_at<t.cutoff))
+ OR (x->>'kind'='iv' AND EXISTS(SELECT 1 FROM oa_private.fixture_paid_iv_fulfillment f WHERE f.purchase_id=s.id AND f.organization_id=$3 AND f.sku=x->>'sku' AND f.completed_at<t.cutoff))),0) AS delivered_cents
+ FROM cutoffs t JOIN settled s ON s.posted_at<t.cutoff
+ ), attributed AS (
+ SELECT d.*,
+ COALESCE((SELECT sum(l.amount_cents) FROM refunds r JOIN oa_private.fixture_purchase_refund_reviews v ON v.refund_ref=r.refund_ref JOIN oa_private.fixture_purchase_refund_lines l ON l.review_id=v.id WHERE d.kind='purchase' AND r.kind='purchase' AND r.id=d.id AND r.refunded_at<d.cutoff AND v.reviewed_at<d.cutoff),0) AS allocated_cents,
+ COALESCE((SELECT sum(l.amount_cents) FROM refunds r JOIN oa_private.fixture_purchase_refund_reviews v ON v.refund_ref=r.refund_ref JOIN oa_private.fixture_purchase_refund_lines l ON l.review_id=v.id JOIN LATERAL jsonb_array_elements(d.lines) x ON x->>'sku'=l.sku WHERE d.kind='purchase' AND r.kind='purchase' AND r.id=d.id AND r.refunded_at<d.cutoff AND v.reviewed_at<d.cutoff AND
+ ((x->>'kind'='retail' AND EXISTS(SELECT 1 FROM oa_private.fixture_retail_reservations z JOIN public.oa_inventory_items i ON i.organization_id=z.organization_id AND i.id=z.item_id WHERE z.purchase_id=d.id AND z.organization_id=$3 AND i.sku=l.sku AND z.fulfilled_at<d.cutoff))
+ OR (x->>'kind'='iv' AND EXISTS(SELECT 1 FROM oa_private.fixture_paid_iv_fulfillment f WHERE f.purchase_id=d.id AND f.organization_id=$3 AND f.sku=l.sku AND f.completed_at<d.cutoff)))),0) AS delivered_refunds
+ FROM delivery d
+ ), recognition AS (
+ SELECT d.*,
+ CASE WHEN d.kind='membership' THEN COALESCE((SELECT CASE WHEN v.expected_refunded_cents=d.refunded_cents THEN v.earned_cents ELSE 0 END FROM oa_private.fixture_membership_earned_reviews v WHERE v.checkout_id=d.id AND v.reviewed_at<d.cutoff ORDER BY v.revision DESC LIMIT 1),0)
+ WHEN d.refunded_cents=d.amount_cents OR d.delivered_cents=0 THEN 0
+ WHEN d.delivered_cents=d.amount_cents THEN d.amount_cents-d.refunded_cents
+ WHEN d.allocated_cents=d.refunded_cents THEN d.delivered_cents-d.delivered_refunds ELSE 0 END AS earned,
+ CASE WHEN d.kind='purchase' AND d.delivered_cents>0 AND d.delivered_cents<d.amount_cents AND d.refunded_cents>0 AND d.refunded_cents<d.amount_cents AND d.allocated_cents<>d.refunded_cents THEN d.amount_cents-d.refunded_cents ELSE 0 END AS unresolved
+ FROM attributed d
+ ), balances AS (
+ SELECT t.boundary,t.cutoff,
+ COALESCE((SELECT sum(r.amount_cents) FROM recognition r WHERE r.boundary=t.boundary),0) AS gross,
+ COALESCE((SELECT sum(r.refunded_cents) FROM recognition r WHERE r.boundary=t.boundary),0) AS refunds,
+ COALESCE((SELECT sum(r.earned) FROM recognition r WHERE r.boundary=t.boundary),0) AS earned,
+ COALESCE((SELECT sum(r.unresolved) FROM recognition r WHERE r.boundary=t.boundary),0) AS unresolved,
+ COALESCE((SELECT sum(r.amount_cents-r.refunded_cents-r.earned-r.unresolved) FROM recognition r WHERE r.boundary=t.boundary),0) AS deferred,
+ COALESCE((SELECT sum(r.earned) FROM recognition r WHERE r.boundary=t.boundary AND r.kind='membership'),0) AS membership_earned,
+ COALESCE((SELECT sum((a.quantity-COALESCE((SELECT sum(z.quantity) FROM oa_private.fixture_retail_return_allocations z JOIN oa_private.fixture_retail_returns v ON v.request_id=z.request_id WHERE z.allocation_id=a.id AND v.disposition='resellable' AND v.recorded_at<t.cutoff),0))*a.unit_cost_cents::bigint)
+ FROM oa_private.fixture_retail_cost_allocations a JOIN oa_private.fixture_retail_reservations r ON r.purchase_id=a.purchase_id AND r.item_id=a.item_id WHERE r.organization_id=$3 AND r.fulfilled_at<t.cutoff AND a.unit_cost_cents IS NOT NULL),0) AS retail_cost,
+ COALESCE((SELECT sum(v.cost_cents) FROM oa_private.fixture_paid_iv_fulfillment f JOIN LATERAL (SELECT cost_cents FROM oa_private.fixture_iv_cost_reviews x WHERE x.purchase_id=f.purchase_id AND x.reviewed_at<t.cutoff ORDER BY x.revision DESC LIMIT 1) v ON true WHERE f.organization_id=$3 AND f.completed_at<t.cutoff),0) AS iv_cost
+ FROM cutoffs t
+ ), paid_expenses AS (
+ SELECT e.category,sum(e.amount_cents) AS amount_cents FROM public.oa_expenses e JOIN oa_private.fixture_expense_payment_evidence v ON v.expense_id=e.id AND v.organization_id=e.organization_id
+ WHERE e.organization_id=$3 AND e.status='paid' AND v.paid_on BETWEEN $1 AND $2 AND v.recorded_at<=$4 GROUP BY e.category
+ ), incurred_expenses AS (
+ SELECT category,sum(amount_cents) AS amount_cents FROM public.oa_expenses WHERE organization_id=$3 AND status IN ('approved','paid') AND incurred_on BETWEEN $1 AND $2 GROUP BY category
+ )
+ SELECT
+ (SELECT to_jsonb(b) FROM balances b WHERE boundary='opening') AS opening,
+ (SELECT to_jsonb(b) FROM balances b WHERE boundary='closing') AS closing,
+ (SELECT COALESCE(jsonb_agg(to_jsonb(e) ORDER BY e.category),'[]'::jsonb) FROM paid_expenses e) AS paid_categories,
+ (SELECT COALESCE(jsonb_agg(to_jsonb(e) ORDER BY e.category),'[]'::jsonb) FROM incurred_expenses e) AS incurred_categories,
+ (SELECT jsonb_build_object(
+ 'other_receipts_cents',COALESCE(sum(p.amount_cents) FILTER(WHERE p.status='succeeded' AND (p.created_at AT TIME ZONE 'America/Los_Angeles')::date BETWEEN $1 AND $2 AND p.created_at<=$4),0),
+ 'other_refunded_cents',COALESCE(sum(p.amount_cents) FILTER(WHERE p.status='refunded'),0)
+ ) FROM public.oa_payments p WHERE p.organization_id=$3 AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.organization_id=p.organization_id AND l.payment_id=p.id)) AS other,
+ (SELECT COALESCE(sum(e.amount_cents),0) FROM public.oa_expenses e WHERE e.organization_id=$3 AND e.status='paid' AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_expense_payment_evidence v WHERE v.expense_id=e.id AND v.organization_id=e.organization_id)) AS undated_expense_cents,
+ (SELECT count(*) FROM oa_private.fixture_membership_checkouts c WHERE c.state IN ('paid','refunded') AND NOT EXISTS(SELECT 1 FROM settled s WHERE s.kind='membership' AND s.id=c.id))+
+ (SELECT count(*) FROM oa_private.fixture_member_test_purchases p WHERE p.state IN ('paid','refunded') AND NOT EXISTS(SELECT 1 FROM settled s WHERE s.kind='purchase' AND s.id=p.id)) AS unlinked_paid_orders,
+ (SELECT jsonb_build_object(
+ 'receivables_cents',COALESCE(sum(balance_cents) FILTER(WHERE status IN ('issued','partially_paid')),0),
+ 'overdue_cents',COALESCE(sum(balance_cents) FILTER(WHERE status IN ('issued','partially_paid') AND due_at<$4),0)) FROM public.oa_invoices WHERE organization_id=$3) AS receivables`;
+export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeeping=null,now=()=>Date.now()}={}){
+ if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Explicit disposable report database required');
+ async function report(actor,options={}){
+  owner(actor);
+  let range;try{range=financialReportPeriod(options,now());}catch(e){fail('VALIDATION',e.message);}
+  const row=(await db.query(sql,[range.start,range.end,ids.org,new Date(now()).toISOString()])).rows[0];
+  const unpack=b=>Object.fromEntries(['gross','refunds','earned','unresolved','deferred','membership_earned','retail_cost','iv_cost'].map(k=>[k,positive(b[k])]));
+  const opening=unpack(row.opening),closing=unpack(row.closing);
+  for(const b of [opening,closing])if(b.gross-b.refunds!==b.earned+b.deferred+b.unresolved)fail('INTERNAL','Period recognition balance mismatch');
+  const movement=Object.fromEntries(Object.keys(opening).map(k=>[k,cents(closing[k]-opening[k])]));
+  const paid=classify(row.paid_categories),incurred=classify(row.incurred_categories);
+  const other=positive(row.other.other_receipts_cents),expenses=total(paid);
+  const cash=summarizeMoney({charges:[{amount_cents:positive(movement.gross)},{amount_cents:other}],refunds:[{amount_cents:positive(movement.refunds)}],expenses:[{amount_cents:expenses}]});
+  const labor=staffTimekeeping?await staffTimekeeping.periodLabor(actor,range):null;
+  const result=cents(movement.earned-movement.retail_cost-movement.iv_cost-incurred.operating-incurred.employer_cost-incurred.fee-(labor?.known_approved_gross_cents??0));
+  return {...range,opening,closing,movement,cash,paid_expense_categories:row.paid_categories.map(r=>({...r,amount_cents:positive(r.amount_cents),treatment:expenseTreatment(r.category)})),paid_expense_breakdown:paid,incurred_expense_breakdown:incurred,
+   other_recorded_receipts_cents:other,undated_paid_expense_cents:positive(row.undated_expense_cents),other_refunded_payment_cents:positive(row.other.other_refunded_cents),unlinked_paid_orders:positive(row.unlinked_paid_orders),
+   current_receivables:{...row.receivables,as_of:new Date(now()).toISOString()},labor,known_result_after_recorded_costs_cents:result,profitability_available:false,
+   basis:'Pacific calendar dates; commerce uses recorded settlement, refund, delivery and review evidence through each boundary. Expenses use current approved/paid records by incurred date and paid evidence by payment date. Other receipts use record date. Current valid payroll is booked by approval date, not allocated to individual workdays. Receivables are current, not historical. This is not a locked accounting close or actual profit.',mode:'synthetic_test'};
+ }
+ async function overview(actor){
+  owner(actor);const at=new Date(now()).toISOString(),today=businessLocalTime(now()).slice(0,10);
+  const records=(await db.query(`SELECT jsonb_build_object(
+   'pending_appointment_requests',(SELECT count(*) FROM public.oa_appointments WHERE organization_id=$1 AND status IN ('requested','under_review')),
+   'confirmed_appointments_today',(SELECT count(*) FROM public.oa_appointments WHERE organization_id=$1 AND status='confirmed' AND (requested_at AT TIME ZONE 'America/Los_Angeles')::date=$2),
+   'pending_callbacks',(SELECT count(*) FROM oa_private.fixture_service_requests WHERE organization_id=$1 AND status IN ('new','contacted')),
+   'open_tasks',(SELECT count(*) FROM public.oa_tasks WHERE organization_id=$1 AND status IN ('open','in_progress')),
+   'low_stock_count',(SELECT count(*) FROM public.oa_inventory_items i WHERE i.organization_id=$1 AND COALESCE((SELECT sum(m.quantity_delta) FROM public.oa_inventory_movements m WHERE m.organization_id=i.organization_id AND m.item_id=i.id),0)-COALESCE((SELECT sum(r.quantity) FROM oa_private.fixture_retail_reservations r JOIN oa_private.fixture_member_test_purchases p ON p.id=r.purchase_id WHERE r.organization_id=i.organization_id AND r.item_id=i.id AND r.movement_id IS NULL AND (p.state='paid' OR (p.state='pending' AND p.expires_at>$3))),0)<=i.reorder_threshold),
+   'draft_expenses',(SELECT count(*) FROM public.oa_expenses WHERE organization_id=$1 AND status='draft'),
+   'submitted_expenses',(SELECT count(*) FROM public.oa_expenses WHERE organization_id=$1 AND status='submitted'),
+   'member_accounts',(SELECT count(*) FROM oa_private.fixture_member_accounts),
+   'active_verified_memberships',(SELECT count(*) FROM oa_private.fixture_member_subscriptions WHERE state='active' AND payment_verified AND period_start<=$3 AND period_end>$3),
+   'paid_iv_review_pending',(SELECT count(*) FROM oa_private.fixture_member_test_purchases p WHERE p.state='paid' AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.lines) l WHERE l->>'kind'='iv') AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_paid_iv_fulfillment f WHERE f.purchase_id=p.id AND f.completed_at IS NOT NULL))
+   ) AS counts`,[ids.org,today,at])).rows[0].counts;
+  // Current commerce aggregates already implement complete fixture-ledger reconciliation.
+  const commerce=checkoutReview?await checkoutReview.owner(actor):null;
+  const monthly=await report(actor,{period:'month'});
+  const fallback=monthly.cash;
+  return {...records,persistent:true,today,month:monthly,commerce_enabled:!!commerce,
+   gross_cents:commerce?commerce.totals.gross_cents+commerce.finance.other_settled_receipts_cents:fallback.gross_cents,
+   refunds_cents:commerce?commerce.totals.refund_cents:fallback.refunds_cents,
+   expenses_cents:commerce?commerce.finance.paid_operating_expenses_cents:fallback.expenses_cents,
+   net_cash_before_other_costs_cents:commerce?commerce.finance.net_recorded_cash_before_other_costs_cents:fallback.net_cash_before_other_costs_cents,
+   receivables_cents:monthly.current_receivables.receivables_cents,
+   accounting_basis:commerce?'Current cumulative disposable business records; month report uses dated evidence. Counts and current receivables are not historical. No actual profit.':'Persistent month-to-date recorded evidence; no simulated checkout enabled. No actual profit.'};
+ }
+ return Object.freeze({report,overview});
+}
