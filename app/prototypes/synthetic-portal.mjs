@@ -473,8 +473,9 @@ function renderStockManagement(stock){
  p.append(el('p','Invented inventory only. Pending quotes reserve stock for 30 minutes. Paid reservations are retained until handoff or full refund. Refunds never automatically restock handed-off items.','fine'));
  table(p,['Product','On hand','Reserved','Available','Receive test stock'],stock.records.map(r=>{
   const controls=el('div'),qty=el('input');qty.type='number';qty.min='1';qty.max='10000';qty.step='1';qty.value='1';qty.setAttribute('aria-label','Receive quantity '+r.name);
-  const button=action('Receive '+r.name,()=>{const n=Number(qty.value);if(!Number.isSafeInteger(n)||n<1||n>10000){setStatus('Enter a valid stock quantity.');return;}stockWrite('/api/owner/test-retail-receive',{sku:r.sku,quantity:n,request_id:crypto.randomUUID()},'Test stock received.');});
-  controls.append(qty,button);
+  const cost=el('input');cost.type='number';cost.min='0';cost.step='0.01';cost.placeholder='Unit cost USD (optional)';cost.setAttribute('aria-label','Unit cost USD '+r.name);
+  const button=action('Receive '+r.name,()=>{const n=Number(qty.value),c=cost.value===''?null:Math.round(Number(cost.value)*100);if(!Number.isSafeInteger(n)||n<1||n>10000||c!==null&&(!/^\d+(?:\.\d{1,2})?$/.test(cost.value)||!Number.isSafeInteger(c)||c<0||c>99999999)){setStatus('Enter a valid stock quantity and optional unit cost.');return;}stockWrite('/api/owner/test-retail-receive',{sku:r.sku,quantity:n,unit_cost_cents:c,request_id:crypto.randomUUID()},'Test stock received.');});
+  controls.append(qty,cost,button);
   return [r.name,r.on_hand,r.reserved,r.available,controls];
  }));
 }
@@ -504,6 +505,23 @@ function renderPaidIv(data){
  }
  if(!data.records.length)p.append(el('p','No paid test IV orders.'));
 }
+function renderRetailReturn(o,d,returns){
+ if(o.retail_status!=='fulfilled')return;
+ const section=el('div','','metric');section.append(el('h3','Reviewed physical return'),el('p','Return and refund are separate. Resellable means inspected, unopened and suitable for resale in this invented test. Damaged or opened items must not be restocked.','fine'));
+ for(const line of o.lines.filter(l=>l.kind==='retail')){
+  const retained=returns.filter(r=>r.purchase_id===o.id&&r.sku===line.sku).reduce((n,r)=>n+r.quantity,0);
+  if(retained>=line.quantity)continue;
+  const field=el('div'),qty=el('input'),disposition=el('select'),reason=el('select'),review=el('input'),label=el('label','I reviewed the invented physical return and disposition. ');
+  qty.type='number';qty.min='1';qty.max=String(line.quantity-retained);qty.value='1';qty.setAttribute('aria-label','Return quantity '+human(line.sku));
+  for(const [value,text] of [['not_resellable','Not resellable'],['resellable','Inspected and resellable']]){const option=el('option',text);option.value=value;disposition.append(option);}
+  disposition.setAttribute('aria-label','Return disposition');
+  for(const [value,text] of [['customer_return','Customer return'],['wrong_item','Wrong item'],['damaged','Damaged'],['test_correction','Test correction']]){const option=el('option',text);option.value=value;reason.append(option);}
+  reason.setAttribute('aria-label','Return reason');review.type='checkbox';label.append(review);
+  const record=action('Record simulated physical return',()=>{const n=Number(qty.value);if(!review.checked||!Number.isSafeInteger(n)||n<1||n>line.quantity-retained){setStatus('Review the return and enter a valid quantity.');return;}stockWrite('/api/owner/test-retail-return',{order_id:o.id,sku:line.sku,quantity:n,disposition:disposition.value,reason:reason.value,request_id:crypto.randomUUID(),reviewed:true},'Simulated physical return recorded.');});
+  field.append(el('p',human(line.sku)+' — '+(line.quantity-retained)+' units available for return'),qty,disposition,reason,label,record);section.append(field);
+ }
+ d.append(section);
+}
 function renderCommerceReview(data,stock){
  const p=panel('Orders & payments — test accounting'),grid=el('div','','metrics');
  for(const [name,amount] of [['Simulated gross payments',data.totals.gross_cents],['Recorded refunds',data.totals.refund_cents],['Net simulated payments',data.totals.net_cents],['Open test quotes (not receivables)',data.totals.pending_cents]])metric(grid,name,money(amount));
@@ -512,11 +530,15 @@ function renderCommerceReview(data,stock){
  const finance=panel('Business financial reconciliation — test records'),summary=el('div','','metrics');
  for(const [name,amount] of [['Outstanding issued invoices',data.finance.outstanding_invoice_cents],['Overdue invoice balances',data.finance.overdue_invoice_cents],['Other settled receipts (not double counted)',data.finance.other_settled_receipts_cents],['Recorded paid operating expenses',data.finance.paid_operating_expenses_cents],['Recorded cash before other costs',data.finance.net_recorded_cash_before_other_costs_cents]])metric(summary,name,money(amount));
  finance.append(summary,el('p',data.finance.linked_orders+' verified test orders linked to business invoices and payment records. Open quotes are not invoice debt. This is a cash reconciliation, not recognized revenue or profit. '+data.finance.reason,'fine'));
+ const recognition=panel('Delivered sales and skincare costs — test records'),costGrid=el('div','','metrics');
+ for(const [name,amount] of [['Delivered sales gross',data.finance.delivered_gross_cents],['Known net earned sales',data.finance.earned_net_known_cents],['Known deferred collections',data.finance.deferred_net_known_cents],['Mixed refunds awaiting allocation',data.finance.unallocated_refund_net_cents],['Membership collections awaiting recognition',data.finance.membership_net_unrecognized_cents],['Known net FIFO skincare COGS',data.finance.known_cogs_cents],['Known delivered margin before other costs',data.finance.known_delivered_margin_before_other_costs_cents]])metric(costGrid,name,money(amount));
+ recognition.append(costGrid,el('p','Unknown or unallocated retail cost units: '+(data.finance.unknown_cost_units+data.finance.unallocated_fulfilled_units)+'. Margin is a partial subtotal, not profit. Membership recognition, clinical supplies, labor and fees are not yet reconciled.','fine'));
  if(data.finance.other_refunded_payment_cents>0)finance.append(el('p','Other refunded payments need historical reconciliation: '+money(data.finance.other_refunded_payment_cents)+'. They are excluded from the cash proxy.','fine'));
  const detail=o=>{const d=el('details');d.append(el('summary','Review order'));d.append(el('p','Order '+o.id.slice(-8)+' · '+textDate(o.created_at)),el('p','Payment event deliveries: '+o.event_count+'; duplicate deliveries are not additional payments.'),el('p','Subtotal '+money(o.subtotal_cents)+'; discount '+money(o.discount_cents)),el('p',o.invoice_id?'Linked test invoice '+o.invoice_id.slice(-8):'No posted invoice'));
   if(o.kind==='membership')d.append(el('p','Issued quantity per paid period: '+o.credit_quantity),el('p','Period '+textDate(o.period_start)+' to '+textDate(o.period_end)),el('p','Credits consumed at refund (recorded maximum): '+o.refunded_consumed_credits),el('p','Recorded payment failures: '+o.failure_count),el('p',o.cancellation_effective_at?'Future renewal stopped effective '+textDate(o.cancellation_effective_at):'No cancellation recorded'));
   if(o.lines.length)table(d,['Item','Qty','Discount','Total'],o.lines.map(l=>[human(l.sku),l.quantity,money(l.discount_cents),money(l.total_cents)]));
   if(o.stock_managed){d.append(el('p','Skincare: '+human(o.retail_status)+(o.iv_pending?' · IV '+human(o.iv_status):o.iv_status==='completed_test'?' · IV simulated completion recorded':'')+'.'));if(stock&&o.retail_status==='reserved'&&o.state==='paid'&&o.refunded_cents===0)d.append(action('Record simulated skincare handoff',()=>stockWrite('/api/staff/test-retail-fulfill',{order_id:o.id},'Simulated skincare handoff recorded.')));}
+  if(stock&&data.returns_complete)renderRetailReturn(o,d,data.returns);
   renderOwnerRefund(o,d);return d;};
  table(p,['Demo member','Order','Status','Amount','Refund','Net received','Details'],data.records.map(o=>[o.username,human(o.kind)+' · '+human(o.label),chip(o.status),money(o.amount_cents),money(o.refunded_cents),money(['paid','refunded'].includes(o.state)?o.amount_cents-o.refunded_cents:0),detail(o)]));
  const audit=panel('IV credit transaction audit');
@@ -525,7 +547,7 @@ function renderCommerceReview(data,stock){
  if(!data.credit_actions_complete)audit.append(el('p','Most recent 100 credit actions shown.','fine'));
  const refunds=panel('Owner refund actions');table(refunds,['Order','Kind','Reason','Amount','When'],data.refund_actions.map(x=>[x.order_id.slice(-8),human(x.kind),human(x.reason),money(x.amount_cents),textDate(x.recorded_at)]));
  if(!data.refund_actions_complete)refunds.append(el('p','Most recent 100 owner actions shown.','fine'));
- if(stock)renderStockManagement(stock);
+ if(stock){const returns=panel('Physical skincare returns');table(returns,['Order','SKU','Qty','Disposition','Reason','When'],data.returns.map(x=>[x.purchase_id.slice(-8),human(x.sku),x.quantity,human(x.disposition),human(x.reason),textDate(x.recorded_at)]));if(!data.returns_complete)returns.append(el('p','Return controls paused because the displayed history is incomplete.','fine'));renderStockManagement(stock);}
 }
 function renderMembershipReview(data){
  const p=panel('Membership administration');
