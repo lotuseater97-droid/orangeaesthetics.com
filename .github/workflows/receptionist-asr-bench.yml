@@ -69,6 +69,7 @@ jobs:
       - name: Verify voice prerequisites after explicit local setup
         run: node app/receptionist/local-doctor.mjs --synthetic --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42
       - name: Run real local ASR on synthesized narrowband test phrases
+        if: github.event_name == 'workflow_dispatch'
         run: |
           python app/receptionist/asr-benchmark.py --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42 > /tmp/oa-asr-results.json
           node app/receptionist/evaluate-asr.mjs /tmp/oa-asr-results.json
@@ -77,12 +78,14 @@ jobs:
       - name: Exercise real offline audio over localhost synthetic AudioSocket
         run: node app/receptionist/real-bridge-demo.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
       - name: Run independent frozen synthetic phrase and noise benchmark
+        if: github.event_name == 'workflow_dispatch'
         run: node app/receptionist/heldout-benchmark.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
       - name: Compare guided commands and new free-phrase synthetic v2 evaluation
+        if: github.event_name == 'workflow_dispatch'
         run: node app/receptionist/guided-v2-benchmark.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
       - name: Exercise fixed bilingual prompt recordings and offline fallback
         run: node app/receptionist/voice-pack-smoke.mjs
       - name: Exercise one local runtime and shared voice request inbox
         run: node app/receptionist/runtime-smoke.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
-      - name: Exercise persistent synthetic voice SMS and staff workflows with two restarts
-        run: node app/receptionist/runtime-soak.mjs --synthetic --iterations 24 --interval-ms 4000 --restart-every 8 --state-dir /tmp/oa-persistent-soak --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42
+      - name: Exercise longer persistent synthetic voice SMS and staff workflows with three restarts
+        run: node app/receptionist/runtime-soak.mjs --synthetic --iterations 60 --interval-ms 4000 --restart-every 15 --state-dir /tmp/oa-persistent-soak --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42

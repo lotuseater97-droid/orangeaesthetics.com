@@ -42,3 +42,16 @@ test("spoken option numbers stay speech events and require keypad for price and 
  await say("four");await say("option three");assert.equal(call.phase,"number");await say("2025550101");assert.equal(call.phase,"number");await number(call);await say("one");assert.equal(store.inbox().length,0);assert.ok((await call.feed(frame("1")))[0].requestId);assert.equal(store.inbox()[0].body.service,"xeomin");
  }finally{store.close()}
 });
+
+import {VOICE_PROMPTS} from "../voice-prompts.mjs";
+test("short bilingual welcome retains emergency, staff and language choices; pound repeats fixed menu",async()=>{
+ const {store,call}=make();try{
+ const en=(await call.feed(start))[0];assert.equal(en.message,VOICE_PROMPTS.en.welcome);assert.match(en.message,/Demo only/);assert.match(en.message,/911/);assert.match(en.message,/Zero, staff/);assert.match(en.message,/marque nueve/);assert.ok(en.message.length<250);
+ assert.equal((await call.feed(frame("#")))[0].message,VOICE_PROMPTS.en.menu);
+ const es=(await call.feed(frame("9")))[0];assert.equal(es.message,VOICE_PROMPTS.es.welcome);assert.match(es.message,/Demostración/);assert.match(es.message,/911/);assert.match(es.message,/Cero, personal/);assert.match(es.message,/press nine/);assert.ok(es.message.length<290);
+ assert.equal((await call.feed(frame("#")))[0].message,VOICE_PROMPTS.es.menu);
+ await call.feed(frame("5"));const confirmation=await number(call);assert.match(confirmation.message,/dos, cero, dos/);
+ const repeated=(await call.feed(frame("#")))[0];assert.equal(repeated.message,confirmation.message);assert.equal(store.inbox().length,0);
+ assert.ok((await call.feed(frame("1")))[0].requestId)
+ }finally{store.close()}
+});

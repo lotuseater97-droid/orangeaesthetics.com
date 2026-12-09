@@ -17,7 +17,9 @@ try{
   for(const id of ["welcome","confirm"]){
    const start=performance.now(),r=await post("/api/voice-sample",{lang,id});assert.equal(r.status,200);
    const pcm=pcmFromWav(Buffer.from(await r.arrayBuffer()));assert.ok(pcm.length>8000);assert.ok(pcm.some(b=>b!==0));
-   timings.push({lang,id,ms:Math.round(performance.now()-start),seconds:pcm.length/16000})
+   const seconds=pcm.length/16000;
+   if(id==="welcome")assert.ok(seconds<(lang==="en"?25.077625:27.329875),"Welcome must be shorter than prior measured candidate");
+   timings.push({lang,id,ms:Math.round(performance.now()-start),seconds})
   }
  }
  assert.equal((await get("/api/inbox")).requests.length,0);

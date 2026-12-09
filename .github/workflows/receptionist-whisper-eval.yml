@@ -7,6 +7,7 @@ on:
       - 'app/receptionist/piper_render.py'
       - 'app/receptionist/piper-runtime-smoke.mjs'
       - 'app/receptionist/local-runtime.mjs'
+      - 'app/receptionist/voice-prompts.mjs'
       - '.github/workflows/receptionist-whisper-eval.yml'
   workflow_dispatch:
 permissions:

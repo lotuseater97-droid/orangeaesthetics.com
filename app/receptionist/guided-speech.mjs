@@ -27,7 +27,7 @@ export function guidedText({text,confidence,synthetic},lang,context){
  return maps.get(key).get(normalize(text))??""
 }
 export function guidedPrompt(lang,phase){
- if(phase==="menu")return lang==="es"?"Diga solo un número: uno, dos, tres, cuatro, cinco, seis o cero. Si hay ruido, use el teclado. Marque numeral para oír las opciones otra vez.":"Say just the option number, or use your keypad. Press pound to hear the options again.";
+ if(phase==="menu")return lang==="es"?"Diga un número o use el teclado. Numeral repite el menú.":"Say one number or use the keypad. Pound repeats the menu.";
  if(phase==="price"||phase==="service")return lang==="es"?"Diga solo el número anunciado o márquelo. Marque numeral para repetir las opciones, o cero para hablar con el personal.":"Say just the announced option number or press it. Press pound to repeat the choices, or zero for staff.";
  return lang==="es"?"Use el teclado para continuar, o diga personal.":"Use the keypad to continue, or say staff."
 }

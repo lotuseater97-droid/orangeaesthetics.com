@@ -41,7 +41,7 @@ export class DemoCall {
   else if(r.action==="handoff"&&message?.includes("simulation")||r.action==="handoff"&&message?.includes("demostración"))message=prompts[this.lang].handoff;
   else if(r.action==="clinical_handoff")message=prompts[this.lang].clinical;
   else if(r.action==="emergency")message=prompts[this.lang].emergency;
-  else if(type==="text"&&text==="menu"||type==="speech"&&text==="menu")message=prompts[this.lang].menu;
+  else if(["text","speech"].includes(type)&&text==="menu"||type==="text"&&text==="repeat"&&this.phase==="menu"&&r.action==="reply")message=prompts[this.lang].menu;
   if(type==="speech"&&!text&&r.action==="reply"&&message)message+=" "+guidedPrompt(this.lang,this.phase);
   if(this.phase==="number")message=prompts[this.lang].digits;
   if(this.phase==="confirm"&&message&&type==="speech"&&!text)message=message+" "+prompts[this.lang].confirm;

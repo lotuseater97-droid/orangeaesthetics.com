@@ -1,9 +1,9 @@
 /* Fixed bilingual call prompts; synthetic only until separately reviewed. */
 export const VOICE_PROMPTS=Object.freeze({
   "en": {
-    "welcome": "Thank you for calling Orange Aesthetics. This is a demonstration of our automated receptionist. For emergencies, call 911. Say a short choice or its option number, or use your keypad. Say or press 1 for services, 2 for pricing, 3 for hours, 4 for a request, 5 for a callback, 6 for memberships, or 0 for staff. Para español, marque 9.",
-    "menu": "Say or press 1 for services, 2 for pricing, 3 for hours, 4 for an appointment request, 5 for a callback, 6 for memberships, or 0 for staff.",
-    "digits": "Enter the fictional ten digit callback number, then press pound. Press star for the main menu.",
+    "welcome": "Orange Aesthetics. Demo only. For emergencies, call 911. Say or press a number. One, services. Two, prices. Three, hours. Four, request a visit. Five, callback. Six, memberships. Zero, staff. Para español, marque nueve.",
+    "menu": "Say or press a number. One, services. Two, prices. Three, hours. Four, request a visit. Five, callback. Six, memberships. Zero, staff. Para español, marque nueve.",
+    "digits": "Enter a fictional ten-digit callback number, then press pound. Star returns to the menu.",
     "confirm": "Press 1 on your keypad to confirm, or 2 to correct the number.",
     "failure": "The system could not complete that action. Please contact staff directly.",
     "limit": "This simulated call has reached its limit. Please contact staff.",
@@ -13,9 +13,9 @@ export const VOICE_PROMPTS=Object.freeze({
     "timeout": "This demonstration session has ended. Please contact the office if you still need assistance."
   },
   "es": {
-    "welcome": "Gracias por llamar a Orange Aesthetics. Esta es una demostración de nuestra recepción automática. En caso de emergencia, llame al 911. Diga solo el número de su opción, o use el teclado. Uno, servicios. Dos, precios. Tres, horario. Cuatro, solicitar una cita. Cinco, recibir una llamada. Seis, membresías. Cero, hablar con el personal. For English, press 9.",
-    "menu": "Diga o marque solo el número. Uno, servicios. Dos, precios. Tres, horario. Cuatro, solicitar cita. Cinco, recibir una llamada. Seis, membresías. Cero, personal.",
-    "digits": "Marque el número ficticio de diez dígitos y luego numeral. Marque asterisco para el menú principal.",
+    "welcome": "Gracias por llamar a Orange Aesthetics. Demostración. Emergencias: llame al 911. Diga o marque un número. Uno, servicios. Dos, precios. Tres, horario. Cuatro, solicitar cita. Cinco, devolución de llamada. Seis, membresías. Cero, personal. For English, press nine.",
+    "menu": "Diga o marque un número. Uno, servicios. Dos, precios. Tres, horario. Cuatro, solicitar cita. Cinco, devolución de llamada. Seis, membresías. Cero, personal. For English, press nine.",
+    "digits": "Marque el número ficticio de diez dígitos y luego numeral. Asterisco vuelve al menú.",
     "confirm": "Marque 1 para confirmar, o 2 para corregir el número.",
     "failure": "No se pudo completar la acción. Contacte al personal.",
     "limit": "La llamada simulada alcanzó su límite. Contacte al personal.",
