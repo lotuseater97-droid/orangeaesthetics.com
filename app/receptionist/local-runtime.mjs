@@ -55,14 +55,14 @@ export function createVoiceRuntime({synthetic,asr,render=synthesizeLocal,fixture
   async stop(){stopped=true;await asr.stop();if(active)await active.catch(()=>{})}
  }
 }
-export async function startRuntime({synthetic,enModel,esModel,voicePack,port=8765,python}={}){
+export async function startRuntime({synthetic,enModel,esModel,voicePack,port=8765,python,stateDir=null}={}){
  if(synthetic!==true)throw Error("Explicit synthetic runtime required");
  const ready=checkLocal({synthetic:true,enModel,esModel,python});
  if(!ready.ready)throw Error("Prerequisites missing: "+ready.checks.filter(c=>!c.ok).map(c=>c.name).join(", "));
  const pack=voicePack?loadPromptPack({synthetic:true,directory:voicePack}):null;
  const asr=new RecoverableAsr({synthetic:true,create:()=>OfflineAsr.start({synthetic:true,enModel,esModel,python})});
  const voice=createVoiceRuntime({synthetic:true,asr,render:createVoiceRenderer({synthetic:true,pack})});
- try{return await startPreview({port,voiceRuntime:voice})}catch(e){await voice.stop();throw e}
+ try{return await startPreview({port,voiceRuntime:voice,stateDir})}catch(e){await voice.stop();throw e}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const {values}=parseArgs({strict:true,options:{synthetic:{type:"boolean"},"en-model":{type:"string"},"es-model":{type:"string"},"voice-pack":{type:"string"},python:{type:"string"},port:{type:"string"}}});

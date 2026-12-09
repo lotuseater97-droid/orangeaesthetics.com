@@ -3,16 +3,15 @@ import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { DemoStore } from "./store.mjs";
+import {openSyntheticStore} from "./local-state.mjs";
 import { FixtureSmsTransport } from "./sms-fixture.mjs";
-import {demoCatalog} from "./approved-catalog.mjs";
 const page=readFileSync(new URL("./preview.html",import.meta.url),"utf8");
 const script=readFileSync(new URL("./preview.js",import.meta.url),"utf8");
-export async function startPreview({port=0,voiceRuntime=null}={}){
+export async function startPreview({port=0,voiceRuntime=null,stateDir=null}={}){
  if(!Number.isInteger(port)||port<0||port>65535||voiceRuntime!==null&&(!["status","run","stop"].every(k=>typeof voiceRuntime[k]==="function")))throw Error("Invalid local runtime configuration");
- const catalog=demoCatalog();
- const store=new DemoStore(":memory:",catalog);
+ const {store,catalog,persistent}=openSyntheticStore({synthetic:true,stateDir});
  const sms=new FixtureSmsTransport({synthetic:true,store,senders:["+12025550101","+12025550102"]});
+ if(persistent){try{sms.recoverPending()}catch(e){store.close();throw e}}
  const token=randomBytes(32).toString("hex");
  let authority;
  const server=http.createServer(async(req,res)=>{
@@ -25,7 +24,7 @@ export async function startPreview({port=0,voiceRuntime=null}={}){
   if(req.method==="GET"&&req.url==="/preview.js")return send(200,script,"text/javascript; charset=utf-8");
   if(req.headers["x-demo-token"]!==token)return j(403,{error:"Invalid demo token"});
   if(req.method==="GET"&&req.url==="/api/inbox")return j(200,{requests:store.inbox()});
-  if(req.method==="GET"&&req.url==="/api/sms")return j(200,sms.dashboard());
+  if(req.method==="GET"&&req.url==="/api/sms")return j(200,{...sms.dashboard(),persistent});
   if(req.method==="GET"&&req.url==="/api/catalog-status")return j(200,catalog.status());
   if(req.method==="GET"&&req.url==="/api/voice-status")return j(200,voiceRuntime?.status()??{enabled:false,synthetic:true});
   if(req.method!=="POST"||!["/api/event","/api/staff","/api/notification","/api/voice-test","/api/sms/inbound","/api/sms/staff","/api/sms/delivery"].includes(req.url))return j(404,{error:"Not found"});

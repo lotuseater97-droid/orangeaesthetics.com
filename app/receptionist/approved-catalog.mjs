@@ -39,10 +39,11 @@ export class ApprovedCatalog {
  isCurrent(version,now){return Number.isSafeInteger(version)&&this.view(now).version===version}
  status(now=Date.now()){const v=this.view(now);return {synthetic:true,status:v.status,version:v.version,lastVersion:v.lastVersion,expiresAt:v.expiresAt,serviceCount:v.serviceKeys.length,priceCount:Object.keys(v.prices).length}}
 }
-export function demoCatalog(now=Date.now()){
- return new ApprovedCatalog({synthetic:true,snapshot:{synthetic:true,approved:true,approvedBy:"demo-staff-manager",version:1,validFrom:now,expiresAt:now+86400000,services:[
+export function demoSnapshot(now=Date.now()){
+ return {synthetic:true,approved:true,approvedBy:"demo-staff-manager",version:1,validFrom:now,expiresAt:now+86400000,services:[
  {key:"botox",info:{en:"Example treatment information; staff confirms eligibility",es:"Información de ejemplo; el personal confirma elegibilidad"},price:{amountCents:1200,currency:"USD",unit:"unit"}},
  {key:"fillers",info:{en:"Example consultation request only",es:"Solo solicitud de consulta de ejemplo"},price:null},
  {key:"iv",info:{en:"Example service request; clinical authorization required",es:"Solicitud de ejemplo; requiere autorización clínica"},price:null}
- ]}})
+ ]}
 }
+export function demoCatalog(now=Date.now()){return new ApprovedCatalog({synthetic:true,snapshot:demoSnapshot(now)})}

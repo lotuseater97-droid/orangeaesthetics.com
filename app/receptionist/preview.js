@@ -15,7 +15,7 @@ function showChannel(){const isSms=$("channel").value==="sms";$("sms-sender-wrap
 async function refreshSms(){
  smsState=await api("/api/sms");showChannel();
  const {contacts,inbound,outbox}=smsState;
- $("sms-summary").textContent=inbound.length+" recent inbound · "+outbox.filter(r=>["SIMULATED_PENDING","SIMULATED_RETRY"].includes(r.status)).length+" recent queued/retry · "+outbox.filter(r=>r.status==="SIMULATED_FAILED").length+" recent failed";
+ $("sms-summary").textContent=(smsState.persistent?"Persistent fictional workspace · ":"Memory-only workspace · ")+inbound.length+" recent inbound · "+outbox.filter(r=>["SIMULATED_PENDING","SIMULATED_RETRY"].includes(r.status)).length+" recent queued/retry · "+outbox.filter(r=>r.status==="SIMULATED_FAILED").length+" recent failed";
  const cbox=$("sms-contacts");cbox.replaceChildren();
  for(const c of contacts){const row=document.createElement("article"),p=document.createElement("p");p.textContent=c.sender+" · "+(c.stopped?"OPTED OUT":c.seen?"ACTIVE":"NOT STARTED")+" · sequence "+c.lastSequence;row.append(p);for(const lang of ["en","es"]){const b=button("Queue staff reply "+lang.toUpperCase(),async()=>{await api("/api/sms/staff",{synthetic:true,sender:c.sender,messageId:fixtureId(),lang});await refreshSms()});b.disabled=c.stopped||!c.seen;row.append(b)}cbox.append(row)}
  const ib=$("sms-inbound");ib.replaceChildren();for(const m of inbound){const p=document.createElement("p");p.textContent=m.contact.replace("demo-sms-","+")+" · #"+m.sequence+" · "+m.body;ib.append(p)}
