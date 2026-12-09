@@ -1061,3 +1061,33 @@ test('paid IV test completion requires independent clinician review of a matchin
  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_paid_iv_fulfillment')).rows[0].n,1);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_paid_iv_fulfillment')),{code:'42501'});
 });
+
+test('FIFO cost and physical return reconciliation distinguish collections from earned test sales',async t=>{
+ const db=await startDisposablePostgres();t.after(()=>db.close());let now=Date.parse('2026-12-08T12:00:00Z');
+ const auth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true});
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},sku='neocutis_bio_serum_firm_30ml';
+ const username=name(),password=fakePassword();await auth.register({username,password,plan_interest:'undecided'});const member=await auth.verify((await auth.login({username,password})).token);
+ const receipt={sku,quantity:1,unit_cost_cents:10000,request_id:randomUUID()};await auth.retailOperations.receive(owner,receipt);
+ await assert.rejects(()=>auth.retailOperations.receive(owner,{...receipt,unit_cost_cents:12000}),{code:'CONFLICT'});
+ now+=1000;await auth.retailOperations.receive(owner,{sku,quantity:2,unit_cost_cents:12000,request_id:randomUUID()});
+ await auth.cart.change(member,{operation:'replace',items:[[sku,2]],expected_revision:0});
+ const o=await auth.purchaseCheckout.reserve(member,{expected_revision:1});await auth.checkoutReview.confirm(member,{kind:'purchase',order_id:o.id,expected_amount_cents:58000});
+ let d=await auth.checkoutReview.owner(owner);assert.equal(d.finance.earned_net_known_cents,0);assert.equal(d.finance.deferred_net_known_cents,58000);
+ await auth.retailOperations.fulfill(owner,{order_id:o.id});d=await auth.checkoutReview.owner(owner);
+ assert.equal(d.finance.earned_net_known_cents,58000);assert.equal(d.finance.known_cogs_cents,22000);assert.equal(d.finance.known_delivered_margin_before_other_costs_cents,36000);
+ const draft={order_id:o.id,sku,quantity:1,disposition:'resellable',reason:'customer_return',reviewed:true,request_id:randomUUID()};
+ await assert.rejects(()=>auth.retailOperations.recordReturn(member,draft),{code:'FORBIDDEN'});
+ const [a,b]=await Promise.all([auth.retailOperations.recordReturn(owner,draft),auth.retailOperations.recordReturn(owner,draft)]);assert.deepEqual(a,b);
+ d=await auth.checkoutReview.owner(owner);assert.equal(d.finance.known_cogs_cents,12000);assert.equal(d.totals.net_cents,58000);assert.equal(d.returns.length,1);
+ const stock=()=>auth.retailOperations.owner(owner).then(s=>s.records.find(r=>r.sku===sku).on_hand);
+ assert.equal(await stock(),2);
+ await auth.retailOperations.recordReturn(owner,{...draft,request_id:randomUUID(),disposition:'not_resellable',reason:'damaged'});assert.equal(await stock(),2);
+ await assert.rejects(()=>auth.retailOperations.recordReturn(owner,{...draft,request_id:randomUUID()}),{code:'CONFLICT'});
+ await auth.checkoutReview.refund(owner,{kind:'purchase',order_id:o.id,request_id:randomUUID(),amount_cents:29000,expected_refunded_cents:0,reason:'customer_request'});
+ d=await auth.checkoutReview.owner(owner);assert.equal(d.finance.earned_net_known_cents,29000);assert.equal(d.finance.known_cogs_cents,12000);assert.equal(d.finance.known_delivered_margin_before_other_costs_cents,17000);
+ assert.equal(d.finance.profitability_available,false);
+ await auth.cart.change(member,{operation:'replace',items:[[sku,1]],expected_revision:2});
+ const second=await auth.purchaseCheckout.reserve(member,{expected_revision:3});await auth.checkoutReview.confirm(member,{kind:'purchase',order_id:second.id,expected_amount_cents:29000});
+ await auth.retailOperations.fulfill(owner,{order_id:second.id});d=await auth.checkoutReview.owner(owner);
+ assert.equal(d.finance.known_cogs_cents,22000);assert.equal(d.finance.unknown_cost_units,0);
+});
