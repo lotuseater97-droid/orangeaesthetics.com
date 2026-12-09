@@ -6,6 +6,7 @@ on:
       - 'app/receptionist/whisper_worker.py'
       - 'app/receptionist/whisper-benchmark.mjs'
       - 'app/receptionist/whisper-diagnostic.py'
+      - 'app/receptionist/guided-v3-*.mjs'
       - '.github/workflows/receptionist-whisper-eval.yml'
   workflow_dispatch:
 permissions:
@@ -25,21 +26,39 @@ jobs:
           node-version: '22'
       - name: Install explicit benchmark-only dependencies
         run: |
-          python -m pip install 'faster-whisper==1.2.1'
+          python -m pip install 'faster-whisper==1.2.1' 'vosk==0.3.45'
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg
           python -m pip freeze
-      - name: Fetch pinned multilingual tiny model from public model repository
+      - name: Fetch pinned multilingual base model from public model repository
         run: |
-          mkdir -p /tmp/oa-whisper-tiny
-          cd /tmp/oa-whisper-tiny
+          mkdir -p /tmp/oa-whisper-base
+          cd /tmp/oa-whisper-base
           for file in model.bin config.json tokenizer.json vocabulary.txt; do
-            curl --fail --location --retry 2 --max-time 120 -o "$file" "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/$file"
+            curl --fail --location --retry 2 --max-time 120 -o "$file" "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/$file"
           done
-          echo 'dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1  model.bin' | sha256sum -c -
+          echo 'd01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9  model.bin' | sha256sum -c -
           sha256sum config.json tokenizer.json vocabulary.txt
       - name: Run CPU-only offline transcription candidate comparison
         env:
           HF_HUB_OFFLINE: '1'
           HF_HUB_DISABLE_TELEMETRY: '1'
-        run: python app/receptionist/whisper-diagnostic.py --synthetic --model /tmp/oa-whisper-tiny
+        run: python app/receptionist/whisper-diagnostic.py --synthetic --model /tmp/oa-whisper-base
+      - name: Fetch existing pinned Vosk comparison models
+        run: |
+          mkdir -p /tmp/oa-v3-vosk
+          cd /tmp/oa-v3-vosk
+          for model in vosk-model-small-en-us-0.15 vosk-model-small-es-0.42; do
+            curl --fail --location --retry 2 --max-time 120 -o "$model.zip" "https://alphacephei.com/vosk/models/$model.zip"
+            case "$model" in
+              vosk-model-small-en-us-0.15) hash=30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498 ;;
+              *) hash=09b239888f633ef2f0b4e09736e3d9936acfd810bc65d53fad45261762c6511f ;;
+            esac
+            echo "$hash  $model.zip" | sha256sum -c -
+            unzip -q "$model.zip"
+          done
+      - name: Evaluate frozen new bilingual v3 tasks on identical synthetic audio
+        env:
+          HF_HUB_OFFLINE: '1'
+          HF_HUB_DISABLE_TELEMETRY: '1'
+        run: node app/receptionist/guided-v3-benchmark.mjs /tmp/oa-whisper-base /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42

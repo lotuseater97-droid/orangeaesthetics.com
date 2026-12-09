@@ -1,4 +1,4 @@
-"""Experimental local Faster-Whisper CPU tiny adapter. Synthetic fixtures ONLY."""
+"""Experimental local Faster-Whisper CPU multilingual candidate adapter. Synthetic fixtures ONLY."""
 import argparse
 import audioop
 import base64
@@ -80,7 +80,7 @@ def main():
     os.environ["HF_HUB_DISABLE_TELEMETRY"]="1"
     from faster_whisper import WhisperModel
     model=WhisperModel(str(path),device="cpu",compute_type="int8",cpu_threads=2,num_workers=1,local_files_only=True)
-    emit({"ready":True,"synthetic":True,"missing":{},"model":"multilingual-tiny-int8-cpu"})
+    emit({"ready":True,"synthetic":True,"missing":{},"model":"multilingual-local-int8-cpu"})
     while True:
         line=sys.stdin.buffer.readline(MAX_LINE+1)
         if not line or len(line)>MAX_LINE or not line.endswith(b"\n"):
@@ -89,6 +89,10 @@ def main():
         try:
             req=json.loads(line)
             result=handle(req,model)
+            if sys.platform.startswith("linux"):
+                import resource
+                result["peakRssKiB"]=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                result["cpuSeconds"]=round(sum((resource.getrusage(resource.RUSAGE_SELF).ru_utime,resource.getrusage(resource.RUSAGE_SELF).ru_stime)),3)
             emit({"id":req["id"],"ok":True,"result":result})
         except Exception:
             emit({"id":req.get("id") if isinstance(req,dict) else None,"ok":False})
