@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {randomBytes,createHash,randomUUID,createHmac} from 'node:crypto';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../db/local-member-auth.mjs';
+import {createLocalStripeMembershipBridge} from '../db/local-stripe-membership-bridge.mjs';
+import {createStripeTestMembershipSessionAdapter} from '../lib/stripe-test-session.mjs';
 import {startLocalBackend} from '../server/local-backend.mjs';
 import {syntheticIds as i} from '../lib/synthetic-business-store.mjs';
 import worker from '../../worker.mjs';
@@ -820,4 +822,75 @@ test('own cancellation cancels pending renewal without deleting an already paid 
  await auth.cart.change(actor,{operation:'replace',items:[],expected_revision:3});await set(4);
  await assert.rejects(()=>reserve(5),{code:'CONFLICT'});
  const dashboard=await auth.dashboard(actor);assert.equal(dashboard.sample_credit_balance,0);assert.equal(dashboard.sample_grants.length,1);assert.equal(dashboard.sample_grants[0].remaining,1);assert.equal(dashboard.expirationApproved,false);
+});
+
+test('disposable Stripe contract binds hosted session and reconciles recurring invoice identity and period without synthetic settlement',async t=>{
+ const db=await startDisposablePostgres();t.after(()=>db.close());
+ let now=Date.parse('2026-01-31T12:00:00Z');
+ const secret='fixture_'+randomBytes(32).toString('hex'),webhookSecret='whsec_'+randomBytes(32).toString('hex');
+ const auth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:secret,enableCheckoutSimulationForTests:true});
+ const username=name(),password=fakePassword();await auth.register({username,password,plan_interest:'elite'});
+ const actor=await auth.verify((await auth.login({username,password})).token);
+ const sku=[['membership_elite',1],['neocutis_bio_serum_firm_30ml',1]];
+ await auth.cart.change(actor,{operation:'replace',items:sku,expected_revision:0});
+ const calls=[],sessionId='cs_test_Contract123',subscription='sub_Contract123';
+ const adapter=createStripeTestMembershipSessionAdapter({secretKey:'sk_test_fixtureExample',approvedOrigin:'https://orangeaesthetics.com',fetchImpl:async(url,req)=>{
+  calls.push({url,req});return {ok:true,json:async()=>({id:sessionId,url:'https://checkout.stripe.com/c/pay/'+sessionId})};
+ }});
+ const bridge=()=>createLocalStripeMembershipBridge({db,membershipPayment:auth.membershipPayment,createMembershipSession:adapter,webhookSecret,now:()=>now});
+ let service=bridge();
+ const started=await service.start(actor,{expected_revision:1});
+ assert.equal(started.session_id,sessionId);assert.equal((await service.start(actor,{expected_revision:1})).order_id,started.order_id);
+ assert.equal(calls[0].req.headers['idempotency-key'],calls[1].req.headers['idempotency-key']);
+ assert.equal(calls[0].req.headers['stripe-version'],'2024-10-28.acacia');
+ assert.equal(new URLSearchParams(calls[0].req.body).get('line_items[0][price_data][unit_amount]'),'39900');
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_stripe_membership_bindings')).rows[0].n,1);
+ await assert.rejects(()=>auth.checkoutReview.confirm(actor,{kind:'membership',order_id:started.order_id,expected_amount_cents:39900}),{code:'NOT_FOUND'});
+ await assert.rejects(()=>auth.membershipPayment.reserve(actor,{expected_revision:1,separate:true}),{code:'CONFLICT'});
+ assert.equal((await auth.checkoutReview.own(actor)).records[0].status,'provider_pending');
+ const event=(type,object,id='evt_'+randomBytes(16).toString('hex'))=>({id,type,livemode:false,api_version:'2024-10-28.acacia',data:{object}});
+ const sign=e=>{const rawBody=JSON.stringify(e),ts=Math.floor(now/1000);return {rawBody,signature:'t='+ts+',v1='+createHmac('sha256',webhookSecret).update(ts+'.'+rawBody).digest('hex')};};
+ const completed=event('checkout.session.completed',{object:'checkout.session',id:sessionId,mode:'subscription',status:'complete',subscription,currency:'usd',amount_total:39900});
+ const bill=(id,start,end,paid=true,initial=false)=>event(paid?'invoice.paid':'invoice.payment_failed',{
+  object:'invoice',id,subscription,currency:'usd',amount_due:39900,total:39900,collection_method:'charge_automatically',billing_reason:initial?'subscription_create':'subscription_cycle',
+  status:paid?'paid':'open',paid,paid_out_of_band:false,amount_paid:paid?39900:0,amount_remaining:paid?0:39900,payment_intent:'pi_Contract123',charge:paid?'ch_Contract123':null,
+  lines:{has_more:false,data:[{type:'subscription',subscription,proration:false,quantity:1,currency:'usd',amount:39900,period:{start:Date.parse(start)/1000,end:Date.parse(end)/1000}}]}
+ });
+ const jan='2026-01-31T12:00:00Z',feb='2026-02-28T12:00:00Z',mar='2026-03-31T12:00:00Z';
+ const first=bill('in_Contract1',jan,feb,true,true);
+ await assert.rejects(()=>service.handle(sign(first)),{code:'NOT_FOUND'});
+ await assert.rejects(()=>service.handle({...sign(completed),signature:'bad'}),{code:'VALIDATION'});
+ await assert.rejects(()=>service.handle(sign({...completed,livemode:true})),{code:'VALIDATION'});
+ assert.equal((await service.handle(sign(completed))).result,'bound');
+ assert.equal((await auth.dashboard(actor)).sample_credit_balance,0);
+ // Recreate orchestration without losing durable correlation.
+ service=bridge();
+ await assert.rejects(()=>service.handle(sign({...first,data:{object:{...first.data.object,paid_out_of_band:true}}})),{code:'VALIDATION'});
+ const racing=await Promise.all([service.handle(sign(first)),service.handle(sign(first)),service.handle(sign({...first,id:'evt_'+randomBytes(16).toString('hex')}))]);
+ assert.ok(racing.every(x=>x.result==='paid'));
+ assert.equal((await auth.dashboard(actor)).sample_credit_balance,2);
+ assert.deepEqual((await auth.cart.read(actor)).selections,sku.slice(1));
+ await assert.rejects(()=>service.handle(sign(bill('in_DuplicatePeriod',jan,feb,true,true))),{code:'CONFLICT'});
+ now=Date.parse(feb);
+ const failed=bill('in_Contract2',feb,mar,false);
+ assert.equal((await service.handle(sign(failed))).result,'failed');
+ assert.equal((await auth.dashboard(actor)).sample_subscriptions[0].state,'past_due');
+ assert.equal((await auth.dashboard(actor)).sample_grants.length,1);
+ const renewal=bill('in_Contract2',feb,mar,true);
+ assert.equal((await service.handle(sign(renewal))).result,'paid');
+ assert.equal((await auth.dashboard(actor)).sample_credit_balance,4);
+ assert.equal((await auth.dashboard(actor)).sample_subscriptions[0].period_end,mar.replace('Z','.000Z'));
+ assert.equal((await service.handle(sign({...failed,id:'evt_'+randomBytes(16).toString('hex')}))).result,'ignored');
+ const own=await auth.checkoutReview.own(actor);
+ assert.equal(own.records.length,2);assert.ok(own.records.every(o=>o.payment_source==='stripe_test'));
+ assert.equal(own.records.reduce((n,o)=>n+o.failure_count,0),1);
+ const sub=own.records[0].subscription_id;
+ await assert.rejects(()=>auth.membershipPayment.cancel(actor,{subscription_id:sub}),{code:'CONFLICT'});
+ now=Date.parse(mar);
+ const cancelled=event('customer.subscription.deleted',{object:'subscription',id:subscription,status:'canceled',ended_at:now/1000});
+ assert.equal((await service.handle(sign(cancelled))).result,'cancelled');
+ const dashboard=await auth.dashboard(actor);assert.equal(dashboard.sample_subscriptions[0].state,'canceled');assert.equal(dashboard.sample_grants.length,2);assert.equal(dashboard.sample_credit_balance,0);
+ await assert.rejects(()=>service.handle(sign(bill('in_Contract3',mar,'2026-04-30T12:00:00Z'))),{code:'CONFLICT'});
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_stripe_membership_invoices')).rows[0].n,2);
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_stripe_membership_bindings')),{code:'42501'});
 });

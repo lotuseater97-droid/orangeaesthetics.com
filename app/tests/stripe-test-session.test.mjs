@@ -67,6 +67,7 @@ test("server-owned recurring test session uses monthly catalog amount and no cli
   assert.equal(body.get("line_items[0][price_data][unit_amount]"),String(amount));assert.equal(body.get("line_items[0][price_data][recurring][interval]"),"month");assert.equal(body.get("line_items[0][price_data][product_data][name]"),"monthly_membership");
   assert.equal(body.get("metadata[order_id]"),id);assert.equal(body.get("subscription_data[metadata][order_id]"),id);
   assert.equal(req.headers["idempotency-key"],"checkout-"+id);
+  assert.equal(req.headers["stripe-version"],"2024-10-28.acacia");
   assert.equal(body.get("customer_email"),null);
  }
  await assert.rejects(()=>fn({orderId:id,planCode:"unapproved"}),/Invalid reserved membership/);

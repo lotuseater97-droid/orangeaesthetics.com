@@ -312,7 +312,7 @@ function renderCheckoutReview(cart,orders){
  const controls=el('div','','cart-review-actions');controls.append(back,disabled);p.append(controls);
  if(checkoutSimulation){
   p.append(el('p','Local checkout simulation only. No card details, real charge, automatic renewal, or treatment authorization.','fine'));
-  const open=orders.records.filter(o=>o.status==='pending');
+  const open=orders.records.filter(o=>['pending','provider_pending'].includes(o.status));
   if(!open.length&&cart.lines.length){const membership=cart.lines.some(i=>i.kind==='membership');p.append(action(membership?'Prepare membership test payment':'Prepare one-time test payment',()=>prepareTestCheckout(cart,membership)));if(membership&&cart.one_time_cents>0)p.append(el('p','Membership is reviewed separately first. Your one-time selections remain in the cart.','fine'));}
   renderTestOrders(orders,true);
  }
@@ -410,6 +410,7 @@ function renderTestOrders(data,confirm,returnView='cart'){
   if(o.refunded_cents>0)card.append(el('p','Recorded synthetic refund: '+money(o.refunded_cents)));
   if(o.failure_count>0)card.append(el('p','Recorded payment failures: '+o.failure_count));
   if(o.cancellation_effective_at)card.append(el('p','Future simulated renewal cancelled effective '+textDate(o.cancellation_effective_at)+'.'));
+  if(o.status==='provider_pending')card.append(el('p','Provider-bound test order awaiting signed invoice evidence. The local payment simulator cannot settle it.','fine'));
   if(o.status==='pending'){
    card.append(el('p','Quote expires '+textDate(o.expires_at)+'. Your confirmation applies only to this saved quote.'));
    if(confirm)card.append(action('Confirm simulated '+(o.kind==='membership'?'membership':'one-time')+' payment',()=>confirmTestCheckout(o,returnView)));
@@ -424,6 +425,7 @@ function renderTestMembershipLifecycle(orders){
  p.append(el('p','This controls local test records only. There is no automatic charge or real subscription cancellation. Stopping future renewal preserves the already paid period and credit history.','fine'));
  const latest=orders.records.find(o=>o.kind==='membership'&&o.subscription_id);
  if(!latest){p.append(el('p','No paid test membership.'));return;}
+ if(latest.payment_source==='stripe_test'){p.append(el('p','Provider-bound test subscription: cancellation must be confirmed by its provider.','fine'));return;}
  if(latest.cancellation_effective_at){p.append(el('p','Future simulated renewal stopped effective '+textDate(latest.cancellation_effective_at)+'.'));return;}
  p.append(action('Stop future simulated renewals',async()=>{
   if(busy)return;const stamp=++epoch;lock(true);let message='';
