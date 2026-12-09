@@ -47,3 +47,29 @@ jobs:
         shell: pwsh
         run: node --test (Get-ChildItem app/receptionist/tests/*.test.mjs | ForEach-Object { $_.FullName })
       - run: python -m unittest discover -s app/receptionist -p 'test_*.py'
+      - name: Build and smoke-test isolated source-only portable package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'oa-portable'
+          $zip = Join-Path $out 'Orange-Aesthetics-Receptionist.zip'
+          $expanded = Join-Path $env:RUNNER_TEMP 'oa-expanded'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          git archive --format=zip --prefix=Orange-Aesthetics-Receptionist/ -o $zip HEAD:app/receptionist
+          if ($LASTEXITCODE -ne 0) { throw 'Archive failed' }
+          Expand-Archive -Path $zip -DestinationPath $expanded
+          $package = Join-Path $expanded 'Orange-Aesthetics-Receptionist'
+          & (Join-Path $package 'start-receptionist.cmd') --check
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted launcher check failed' }
+          node --test (Join-Path $package 'tests/launch.test.mjs')
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted runtime smoke failed' }
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          "$hash  Orange-Aesthetics-Receptionist.zip" | Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
+          Write-Output "PORTABLE_PACKAGE_SHA256 $hash"
+      - name: Store verified synthetic portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: receptionist-portable-${{ github.sha }}
+          path: ${{ runner.temp }}/oa-portable/
+          retention-days: 3
+          if-no-files-found: error
