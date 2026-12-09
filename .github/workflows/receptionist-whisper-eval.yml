@@ -161,8 +161,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'FFmpeg PATH check failed' }
           node (Join-Path $module 'local-doctor.mjs') --synthetic --en-model $en --es-model $es
           if ($LASTEXITCODE -ne 0) { throw 'Native readiness failed' }
+          node (Join-Path $module 'native-voice-diagnostic.mjs') $en $es
+          if ($LASTEXITCODE -ne 0) { throw 'Native speech diagnostic failed to execute' }
           node (Join-Path $module 'runtime-smoke.mjs') $en $es
-          if ($LASTEXITCODE -ne 0) { throw 'Native bilingual Vosk/eSpeak runtime failed' }
+          $baseline = $LASTEXITCODE
           node (Join-Path $module 'piper-runtime-smoke.mjs') $en $es $piper
-          if ($LASTEXITCODE -ne 0) { throw 'Native bilingual Piper runtime failed' }
+          $neural = $LASTEXITCODE
+          if ($baseline -ne 0 -or $neural -ne 0) { throw "Native runtime failure: eSpeak=$baseline Piper=$neural" }
           Write-Output 'NATIVE_WINDOWS_VOICE_VERIFIED'
