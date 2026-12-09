@@ -618,6 +618,13 @@ try{
  const initial=await staffAuth.staffTimekeeping.submit(maActor,{week_start:restWeek,request_id:randomUUID()});
  await staffAuth.staffTimekeeping.decideSheet(ownerActor,{id:initial.id,request_id:randomUUID(),decision:'approved',note:'Invented original premium review',meal_premium_days:0,rest_premium_days:1,reviewed:true});
  const departureTask=await staffAuth.businessRegisters.taskCreate(ownerActor,{request_id:randomUUID(),title:'Demo: Departing clinician handoff',assignee:'clinician',due_on:null});
+ const handoffName='demo-handoff-'+randomBytes(6).toString('hex'),handoffPassword=randomBytes(20).toString('base64url');
+ await staffAuth.register({username:handoffName,password:handoffPassword,plan_interest:'undecided'});
+ const handoffMember={...await staffAuth.verify((await staffAuth.login({username:handoffName,password:handoffPassword})).token),role:'member'};
+ const handoffCallback=await staffAuth.serviceRequests.request(handoffMember,{service_code:'laser',callback_phone:'202-555-0187',request_id:randomUUID()});
+ await staffAuth.serviceRequests.change(ownerActor,{id:handoffCallback.id,from_status:'new',to_status:'contacted'});
+ const handoffDate='2027-01-19',handoffSlot=(await staffAuth.appointments.callbackSlots(ownerActor,{id:handoffCallback.id,date:handoffDate})).slots.find(s=>s.resource==='pair_a');
+ const handoffAppointment=await staffAuth.appointments.bookCallback(ownerActor,{id:handoffCallback.id,starts_at:handoffSlot.start_at,resource:'pair_a',agreed:true});
  await runtime.close();runtime=null;
  runtime=await startLocalBackend({now:()=>staffNow,memberAuth:staffAuth,sessions:[[ownerToken,i.owner],[managerToken,i.manager],[clinicianToken,i.clinician],[maToken,i.ma]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:staffNow+86400000}))});
  const ctx=await browser.newContext({viewport:{width:375,height:900}}),departing=await browser.newContext({viewport:{width:1280,height:900}});
@@ -680,6 +687,16 @@ try{
   await handoff.locator('summary').click();await handoff.getByLabel('New task assignee',{exact:true}).selectOption('ma');await review(handoff,'Invented retained task handoff');
   await handoff.getByRole('button',{name:'Save reviewed task handoff',exact:true}).click();await wait('Test task handoff saved.');
   assert.equal((await db.query('SELECT assigned_to FROM public.oa_tasks WHERE id=$1',[departureTask.id])).rows[0].assigned_to,i.ma);
+  await nav('Scheduling');
+  await page.getByLabel('Schedule date (Pacific time)',{exact:true}).fill(handoffDate);await page.getByRole('button',{name:'View date',exact:true}).click();await wait('Synthetic records loaded.');
+  const visit=page.locator('[data-appointment-handoff="'+handoffAppointment.id+'"]');await visit.locator('summary').click();
+  await visit.getByLabel('Replacement resources',{exact:true}).selectOption('pair_b');
+  await visit.getByRole('checkbox',{name:'I confirmed the invented same-time handoff and customer agreement.'}).check();await review(visit,'Invented reviewed callback handoff');
+  await visit.getByRole('button',{name:'Save reviewed appointment handoff',exact:true}).click();await wait('Reviewed appointment handoff saved.');
+  const visitRow=(await req('/api/staff/schedule?date='+handoffDate,ownerToken)).schedule.records.find(r=>r.id===handoffAppointment.id);
+  assert.equal(visitRow.status,'confirmed');assert.equal(visitRow.starts_at,handoffSlot.start_at);assert.equal(visitRow.resource,'pair_b');assert.equal(visitRow.handoff_history[0].prior_resource,'pair_a');
+  assert.ok(!(await req('/api/staff/schedule?date='+handoffDate,ownerToken)).schedule.active_resources.some(r=>r.code==='pair_a'));
+  await page.screenshot({path:join(output,'owner-reviewed-appointment-handoff.png'),fullPage:true});
   await nav('Staff time & payroll (test)');
   const card=page.getByRole('heading',{name:'Clinician',exact:true}).locator('..');
   await card.getByLabel('Workweek Monday Clinician',{exact:true}).fill(restWeek);await card.getByRole('button',{name:'Preview week',exact:true}).click();
@@ -701,7 +718,7 @@ try{
   await load();assert.match(await close().innerText(),/revision 2 — current evidence matches/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
   await page.screenshot({path:join(output,'owner-close-preparation-revised.png'),fullPage:true});
-  results.push({width:375,paidRestInsertReplaceRemove:true,unchangedPaidHours:true,financialCloseRevisions:true,revokedExistingSession:true,taskHandoff:true,ownerInactiveStaffPreparation:true});
+  results.push({width:375,paidRestInsertReplaceRemove:true,unchangedPaidHours:true,financialCloseRevisions:true,revokedExistingSession:true,taskHandoff:true,ownerInactiveStaffPreparation:true,reviewedAppointmentHandoff:true});
  }finally{await departing.close();await ctx.close();}
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'member-access-results.json'),JSON.stringify({synthetic:true,externalRequests:external.length,results},null,2));

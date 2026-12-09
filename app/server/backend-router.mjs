@@ -56,7 +56,8 @@ const registrationRoutes=Object.freeze([
  {method:'GET',path:'/api/staff/reception',access:'MFA owner/manager; current clinic-day appointments and unlinked scans'},
  {method:'POST',path:'/api/staff/reception/arrive',access:'MFA owner/manager; explicitly reviewed appointment arrival only'},
  {method:'GET',path:'/api/staff/schedule',access:'MFA owner/manager; local scheduling'},
- {method:'POST',path:'/api/staff/schedule/change',access:'MFA owner/manager; local reservation lifecycle'}
+ {method:'POST',path:'/api/staff/schedule/change',access:'MFA owner/manager; local reservation lifecycle'},
+ {method:'POST',path:'/api/staff/schedule/handoff',access:'MFA owner/manager; reviewed same-time inactive provider handoff'}
 ]);
 export const backendRoutes=({memberRegistration=false}={})=>structuredClone(memberRegistration?[...routeDefs,...registrationRoutes]:routeDefs);
 function uniqueHeaders(req){
@@ -365,6 +366,11 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');
     if(url.search===''){return json(200,{options:memberAuth.appointments.options()});}
     queryParams(url,['date','service_code']);return json(200,{options:await memberAuth.appointments.available(actor,{date:url.searchParams.get('date'),service_code:url.searchParams.get('service_code')})});
+   }
+   if(path==='/api/staff/schedule/handoff'){
+    queryParams(url,[]);await workforce(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);if(!exact(payload,['request_id','appointment_id','expected_status','expected_resource','resource','review_note','reviewed','agreed']))fail('VALIDATION','Invalid reviewed appointment handoff');
+    return json(200,{appointment:await memberAuth.appointments.handoff(actor,payload)});
    }
    if(path==='/api/member/appointment-request'||path==='/api/member/appointment-cancel'||path==='/api/staff/schedule/change'){
     queryParams(url,[]);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');

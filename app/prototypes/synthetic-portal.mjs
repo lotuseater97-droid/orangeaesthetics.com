@@ -580,10 +580,21 @@ function renderSchedule(data){
   const change=(to_status,resource=null)=>appointmentWrite('/api/staff/schedule/change',{appointment_id:row.id,from_status:row.status,to_status,resource},'schedule','Demo schedule updated.');
   if(row.status==='requested'){
    const select=el('select');select.setAttribute('aria-label','Resources for '+row.username);
-   for(const r of data.resources){const option=el('option',r.label);option.value=r.code;select.append(option);}
+   for(const r of data.active_resources??data.resources){const option=el('option',r.label);option.value=r.code;select.append(option);}
    controls.append(select,action('Reserve for review',()=>change('under_review',select.value)),action('Decline',()=>change('declined')));
   }
-  if(row.status==='under_review')controls.append(action('Confirm',()=>change('confirmed')),action('Decline',()=>change('declined')));
+  if(row.status==='under_review'){if(!row.provider_inactive)controls.append(action('Confirm',()=>change('confirmed')));controls.append(action('Decline',()=>change('declined')));}
+  if(row.provider_inactive&&['under_review','confirmed'].includes(row.status))controls.append(el('p','Assigned provider access revoked; review handoff or cancellation.','fine'));
+  if(row.handoff_allowed){
+   const d=el('details');d.dataset.appointmentHandoff=row.id;d.append(el('summary','Review same-time handoff'),el('p','Keep the existing appointment time, status and record. Confirm the invented replacement and customer agreement. No treatment clearance or actual communication.','fine'));
+   const target=timeSelect('Replacement resources',(data.active_resources??data.resources).filter(r=>r.code!==row.resource).map(r=>[r.code,r.label]));d.append(target);
+   const agreed=el('input'),label=el('label','I confirmed the invented same-time handoff and customer agreement. ');agreed.type='checkbox';label.append(agreed);d.append(label);const f=financialReviewFields(d);
+   d.append(action('Save reviewed appointment handoff',()=>{
+    if(!target.value||!agreed.checked||!f.check.checked||!f.note.value.trim()){setStatus('Review replacement resources and agreement.');return;}
+    appointmentWrite('/api/staff/schedule/handoff',{request_id:crypto.randomUUID(),appointment_id:row.id,expected_status:row.status,expected_resource:row.resource,resource:target.value,review_note:f.note.value,reviewed:true,agreed:true},'schedule','Reviewed appointment handoff saved.');
+   }));controls.append(d);
+  }
+  if(row.handoff_history?.length)controls.append(el('p','Retained handoff: '+row.handoff_history.map(h=>human(h.prior_resource)+' → '+human(h.resource)).join('; '),'fine'));
   if(['requested','under_review','confirmed'].includes(row.status))controls.append(action('Cancel',()=>change('cancelled')));
   return [clinicDate(row.requested_at),row.username,names.get(row.service_code)??human(row.service_code),chip(row.status),data.resources.find(r=>r.code===row.resource)?.label??'Not allocated',controls];
  }));

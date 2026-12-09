@@ -1,4 +1,5 @@
 // Disposable scheduling composition. No live bookings, real provider roster, clinical notes or payments.
+import {createHash} from 'node:crypto';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {syntheticIds as ids} from '../lib/synthetic-business-store.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
@@ -60,7 +61,7 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   const window=bookingDate(date);if(!window)return [];
   const rows=(await q("SELECT id,provider_id,room_id,starts_at,ends_at,status FROM public.oa_resource_reservations WHERE organization_id=$1 AND status IN ('under_review','confirmed') AND starts_at<$3 AND ends_at>$2",[org,window.window_start,window.window_end])).rows;
   const inactive=(await q('SELECT user_id FROM public.oa_team_members WHERE organization_id=$1 AND active=false',[org])).rows.map(r=>r.user_id);
-  const eligible=resources.filter(r=>!inactive.includes(r.provider_id));
+  const eligible=resources.filter(r=>!inactive.includes(r.provider_id));if(!eligible.length)return [];
   return availableResourceSlots({...window,resources:eligible,duration_minutes:service.duration_minutes,step_minutes:30,appointments:rows.map(r=>({...r,start_at:instant(r.starts_at),end_at:instant(r.ends_at)})),closures:[],now:new Date(now()).toISOString(),min_notice_minutes:60,max_days_ahead:31,max_results:100});
  }
  async function available(actor,{date,service_code}){
@@ -132,9 +133,12 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
     if(!code)invalid();
     const previous=(await q('SELECT a.id,a.service_code,a.requested_at,a.status,r.provider_id,r.room_id,r.starts_at,r.ends_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id LEFT JOIN oa_private.fixture_callback_appointments l ON l.organization_id=f.organization_id AND l.appointment_id=f.appointment_id WHERE f.organization_id=$1 AND (l.service_request_id=$2 OR f.guest_service_request_id=$2)',[org,id])).rows[0];
     if(previous){
-     if(instant(previous.starts_at)!==starts_at||previous.provider_id!==pair.provider_id||previous.room_id!==pair.room_id)conflict();
-     // Replay returns the existing outcome, even if subsequently cancelled; never rebook.
-     return projection({...previous,resource});
+     // Retain original callback replay identity after a reviewed resource handoff.
+     const handoff=(await q("SELECT result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='appointment_handoff' AND result->>'id'=$2 ORDER BY recorded_at,request_id LIMIT 1",[org,previous.id])).rows[0]?.result;
+     const original=handoff?.prior??previous;
+     if(instant(previous.starts_at)!==starts_at||original.provider_id!==pair.provider_id||original.room_id!==pair.room_id)conflict();
+     // Replay returns the current outcome, even if subsequently cancelled; never rebook.
+     return projection({...previous,resource:resources.find(r=>r.provider_id===previous.provider_id&&r.room_id===previous.room_id)?.code??null});
     }
     if(row.status!=='contacted')conflict();
     const slots=await slotsFor(q,businessLocalTime(starts_at).slice(0,10),code);
@@ -177,7 +181,15 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   const start=parseBusinessLocalTime(date+'T00:00'),next=new Date(date+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
   const end=parseBusinessLocalTime(next.toISOString().slice(0,10)+'T00:00');
   const rows=(await db.query("SELECT a.id,a.service_code,a.requested_at,a.status,COALESCE(m.username,g.guest_name) AS username,r.provider_id,r.room_id,r.starts_at,r.ends_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id LEFT JOIN oa_private.fixture_member_accounts m ON m.id=f.member_id LEFT JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id LEFT JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND a.requested_at>=$2 AND a.requested_at<$3 ORDER BY a.requested_at,a.id LIMIT 100",[org,start,end])).rows;
-  return {...options(),date,records:rows.map(r=>({...projection({...r,resource:resources.find(p=>p.provider_id===r.provider_id&&p.room_id===r.room_id)?.code??null}),username:r.username})),limit:100,complete:rows.length<100};
+  const inactive=(await db.query('SELECT user_id FROM public.oa_team_members WHERE organization_id=$1 AND active=false',[org])).rows.map(x=>x.user_id);
+  const arrived=(await db.query('SELECT appointment_id FROM oa_private.fixture_appointment_arrivals WHERE organization_id=$1 AND appointment_id=ANY($2::uuid[])',[org,rows.map(r=>r.id)])).rows.map(x=>x.appointment_id);
+  const histories=(await db.query("SELECT result->>'id' AS appointment_id,result,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='appointment_handoff' AND result->>'id'=ANY($2::text[]) ORDER BY recorded_at DESC,request_id",[org,rows.map(r=>r.id)])).rows;
+  const active_resources=resources.filter(r=>!inactive.includes(r.provider_id)).map(({code,label})=>({code,label}));
+  return {...options(),active_resources,date,records:rows.map(r=>{
+   const resource=resources.find(p=>p.provider_id===r.provider_id&&p.room_id===r.room_id)?.code??null;
+   const provider_inactive=inactive.includes(r.provider_id),handoff_allowed=provider_inactive&&['under_review','confirmed'].includes(r.status)&&!arrived.includes(r.id)&&Date.parse(r.starts_at)>=now()+3600000&&active_resources.length>0;
+   return {...projection({...r,resource}),username:r.username,provider_inactive,handoff_allowed,handoff_history:histories.filter(h=>h.appointment_id===r.id).map(h=>({prior_resource:h.result.prior.resource,resource:h.result.resource,recorded_at:instant(h.recorded_at)}))};
+  }),limit:100,complete:rows.length<100};
  }
  // Daily reception is administrative only. QR credentials are consumed by the existing scan path.
  function receptionDay(at){
@@ -228,6 +240,35 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
    });
   }catch(e){if(e?.code==='23505')conflict();throw e;}
  }
+ async function handoff(actor,p={}){
+  const actor_id=staff(actor);
+  const {request_id,appointment_id,expected_status,expected_resource,resource,review_note,reviewed,agreed}=p;
+  const oldPair=resources.find(r=>r.code===expected_resource),newPair=resources.find(r=>r.code===resource);
+  if(!uuid.test(request_id??'')||!uuid.test(appointment_id??'')||!['under_review','confirmed'].includes(expected_status)||!oldPair||!newPair||oldPair===newPair||typeof review_note!=='string'||!review_note.trim()||review_note.length>240||reviewed!==true||agreed!==true)invalid();
+  const evidence={request_id,appointment_id,expected_status,expected_resource,resource,review_note,reviewed,agreed},fp=createHash('sha256').update(JSON.stringify([actor_id,evidence])).digest('hex');
+  try{return await tx(async({query:q})=>{
+   await lockSchedule(q);
+   // Use the same retained reviewed action register; preserve previous assignment evidence.
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-business-record:'+request_id]);
+   const prior=(await q('SELECT kind,fingerprint,result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND request_id=$2',[org,request_id])).rows[0];
+   if(prior){if(prior.kind!=='appointment_handoff'||prior.fingerprint!==fp)conflict();return prior.result;}
+   const row=(await q('SELECT a.id,a.service_code,a.status,a.assigned_to,a.requested_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id WHERE f.organization_id=$1 AND a.id=$2 FOR UPDATE OF a',[org,appointment_id])).rows[0];
+   if(!row)fail('NOT_FOUND','Appointment unavailable');
+   const current=(await q('SELECT id,provider_id,room_id,starts_at,ends_at,status FROM public.oa_resource_reservations WHERE organization_id=$1 AND appointment_id=$2 FOR UPDATE',[org,appointment_id])).rows[0];
+   if(!current||row.status!==expected_status||current.status!==expected_status||current.provider_id!==oldPair.provider_id||current.room_id!==oldPair.room_id||row.assigned_to!==oldPair.provider_id||instant(row.requested_at)!==instant(current.starts_at))conflict();
+   if(!(await q('SELECT 1 FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2 AND active=false',[org,oldPair.provider_id])).rows.length)conflict();
+   if((await q('SELECT 1 FROM oa_private.fixture_appointment_arrivals WHERE organization_id=$1 AND appointment_id=$2',[org,appointment_id])).rows.length)conflict();
+   const starts_at=instant(current.starts_at),ends_at=instant(current.ends_at);
+   const slot=(await slotsFor(q,businessLocalTime(starts_at).slice(0,10),row.service_code)).find(s=>s.start_at===starts_at&&s.end_at===ends_at&&s.provider_id===newPair.provider_id&&s.room_id===newPair.room_id);
+   if(!slot)conflict();
+   // Same reservation identity, status and time. Database exclusion constraints remain authoritative.
+   await q('UPDATE public.oa_resource_reservations SET provider_id=$3,room_id=$4 WHERE organization_id=$1 AND id=$2',[org,current.id,newPair.provider_id,newPair.room_id]);
+   await q('UPDATE public.oa_appointments SET assigned_to=$3 WHERE organization_id=$1 AND id=$2',[org,appointment_id,newPair.provider_id]);
+   const result={id:appointment_id,reservation_id:current.id,status:expected_status,starts_at,ends_at,prior:{resource:expected_resource,provider_id:current.provider_id,room_id:current.room_id},resource,provider_id:newPair.provider_id,room_id:newPair.room_id,mode:'synthetic_test'};
+   await q('INSERT INTO oa_private.fixture_business_record_actions(request_id,organization_id,actor_id,kind,fingerprint,result,evidence,recorded_at) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8)',[request_id,org,actor_id,'appointment_handoff',fp,JSON.stringify(result),JSON.stringify(evidence),new Date(now()).toISOString()]);
+   return result;
+  });}catch(e){if(e instanceof ReservationConflictError||e?.code==='23P01')conflict();throw e;}
+ }
  async function change(actor,{appointment_id,from_status,to_status,resource=null},asMember=false){
   const actor_id=asMember?member(actor):staff(actor);
   if(!uuid.test(appointment_id??'')||!['requested','under_review','confirmed'].includes(from_status)||!['under_review','confirmed','declined','cancelled'].includes(to_status)||!allowedNext('appointment',from_status).includes(to_status)||(asMember&&to_status!=='cancelled')||(to_status==='under_review'?!resources.some(p=>p.code===resource):resource!==null))invalid();
@@ -258,5 +299,5 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
    });
   }catch(e){if(e instanceof ReservationConflictError||e instanceof ReservationTransitionConflict||e?.code==='23P01')conflict();throw e;}
  }
- return Object.freeze({options,available,request,list,change,callbackSlots,bookCallback,reception,arrive});
+ return Object.freeze({options,available,request,list,change,handoff,callbackSlots,bookCallback,reception,arrive});
 }
