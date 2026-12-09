@@ -4,12 +4,12 @@ import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
-let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,paidIvFulfillment=false,staffTimekeeping=false,persistentExpenses=false;
+let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,paidIvFulfillment=false,staffTimekeeping=false,persistentExpenses=false,persistentRegisters=false;
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
 let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
@@ -22,7 +22,7 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
+const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
 const viewLabel=name=>name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -40,7 +40,7 @@ async function api(path,{method='GET',body,key,credential=token,signal}={}){
 function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;$('reception-open-queue').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
- if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;paidIvFulfillment=false;staffTimekeeping=false;persistentExpenses=false;
+ if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;paidIvFulfillment=false;staffTimekeeping=false;persistentExpenses=false;persistentRegisters=false;
  guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
@@ -144,13 +144,55 @@ function renderExpenseReport(){
 function field(form,label,id,control){const l=el('label',label);l.htmlFor=id;control.id=id;control.required=true;form.append(l,control);return control;}
 function option(value,label){const o=el('option',label);o.value=value;return o;}
 function expenseForm(options){const p=panel('Create synthetic expense draft'),form=el('form');form.id='expense-form';const vendor=field(form,'Synthetic vendor','expense-vendor',el('select'));for(const v of options.vendors)vendor.append(option(v.id,v.label));const category=field(form,'Category','expense-category',el('select'));for(const c of options.categories)category.append(option(c,human(c)));const amount=field(form,'Amount (USD)','expense-amount',el('input'));amount.type='text';amount.inputMode='decimal';amount.pattern='[0-9]{1,6}(\\.[0-9]{1,2})?';amount.placeholder='12.34';amount.maxLength=9;const date=field(form,'Expense date','expense-date',el('input'));date.type='date';date.value=new Date().toISOString().slice(0,10);const submit=el('button','Save draft');submit.type='submit';form.append(submit);p.append(form,el('p','No actual charge or payment is made. Drafts do not count as paid operating expenses.','fine'));form.addEventListener('submit',event=>{event.preventDefault();if(!form.reportValidity())return;const m=/^(\d{1,6})(?:\.(\d{1,2}))?$/.exec(amount.value);if(!m){setStatus('Enter a valid dollar amount.');return;}const cents=Number(m[1])*100+Number((m[2]??'').padEnd(2,'0'));if(cents<=0||cents>10000000){setStatus('Enter an amount from $0.01 to $100,000.00.');return;}beginWrite('/api/business/expenses',{vendor_id:vendor.value,category:category.value,amount_cents:cents,incurred_on:date.value});});}
+function registerWrite(path,body,message){return stockWrite(path,{request_id:crypto.randomUUID(),...body},message);}
+function taskForm(){
+ const p=panel('Create invented operational task'),title=timeInput('text','Demo task title','Demo: '),assignee=timeSelect('Task assignee',[['','Unassigned'],['manager','Manager'],['clinician','Clinician'],['ma','Medical assistant']]),date=timeInput('date','Task due date');
+ p.append(title,assignee,date,action('Create test task',()=>{if(!/^Demo: .+/.test(title.value)){setStatus('Enter an invented task title starting with Demo:');return;}registerWrite('/api/staff/test-task-create',{title:title.value,assignee:assignee.value||null,due_on:date.value||null},'Test task created.');}));
+}
+function taskControls(r){
+ const p=el('div'),next=r.status==='open'?[['in_progress','Start task'],['done','Complete task']]:r.status==='in_progress'?[['open','Reopen task'],['done','Complete task']]:[];
+ if(['owner','manager'].includes(role)&&['open','in_progress'].includes(r.status))next.push(['cancelled','Cancel task']);
+ for(const [to,label] of next)p.append(action(label,()=>registerWrite('/api/staff/test-task-change',{id:r.id,expected_status:r.status,to},'Test task updated.')));
+ return p;
+}
+function invoiceForm(options){
+ const p=panel('Prepare an invented invoice draft'),account=timeSelect('Invoice demo account',[['','Select invented account'],...options.accounts.map(x=>[x.id,x.username])]),quantity=timeInput('number','Invented invoice quantity','1'),due=timeInput('date','Invoice due date');
+ quantity.min='1';quantity.max='10';quantity.step='1';
+ p.append(el('p',options.price.label+' · '+money(options.price.unit_price_cents)+' per unit, server priced. No clinical service or actual bill.','fine'),account,quantity,due);const f=financialReviewFields(p);
+ p.append(action('Create test invoice draft',()=>{if(!account.value||!f.check.checked||!f.note.value.trim()){setStatus('Choose an invented account and review the evidence.');return;}registerWrite('/api/owner/test-invoice-create',{member_id:account.value,quantity:Number(quantity.value),due_on:due.value||null,review_note:f.note.value,reviewed:true},'Test invoice draft created.');}));
+}
+function invoiceControls(r){
+ const d=el('details');d.dataset.invoiceRecord=r.id;d.append(el('summary','Review invoice'),el('p','Source: '+human(r.source)+'; recorded receipts '+money(r.gross_recorded_cents)+'; '+(r.refunded_cents===null?'no verified linked refund ledger':'verified refunds '+money(r.refunded_cents))+'. '+(r.reconciliation_required?'Reconciliation required.':'Current balance reconciled.')));
+ if(r.commerce_linked){d.append(el('p','Checkout-linked invoices must be managed through Orders & payments.','fine'));return d;}
+ if(!r.can_issue&&!r.can_void&&!r.can_record_receipt)return d;
+ const f=financialReviewFields(d);
+ const ready=()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Review the invented accounting evidence first.');return false;}return true;};
+ for(const [allowed,to,label] of [[r.can_issue,'issued','Issue test invoice'],[r.can_void,'void','Void unpaid test invoice']])if(allowed)d.append(action(label,()=>{if(ready())registerWrite('/api/owner/test-invoice-change',{id:r.id,expected_status:r.status,to,review_note:f.note.value,reviewed:true},'Test invoice status recorded.');}));
+ if(r.can_record_receipt){
+  const amount=timeInput('number','Recorded receipt USD',(r.balance_cents/100).toFixed(2)),method=timeSelect('Recorded receipt method',[['cash','Cash'],['check','Check'],['other','Other recorded receipt']]);amount.min='0.01';amount.step='0.01';
+  d.append(el('p','Record an already received invented payment only; no funds are moved.','fine'),amount,method,action('Record reviewed test receipt',()=>{const amount_cents=reviewCents(amount,false);if(!ready()||amount_cents===null||amount_cents>r.balance_cents){setStatus('Review a receipt amount within the outstanding balance.');return;}registerWrite('/api/owner/test-invoice-receipt',{id:r.id,expected_balance_cents:r.balance_cents,amount_cents,method:method.value,review_note:f.note.value,reviewed:true},'Test receipt recorded.');}));
+ }
+ return d;
+}
+function supplierMatchForm(options){
+ const p=panel('Supplier invoice matching (test)');
+ p.append(el('p','Match received stock at its recorded unit cost to an approved or paid skincare inventory expense. This links evidence only, not another payment or cost deduction.','fine'));
+ table(p,['Stock receipt','Quantity','Known receipt cost','Matched expense'],options.receipts.map(r=>[r.sku+' · '+r.request_id.slice(-8),r.quantity,r.unit_cost_cents===null?'Unknown':money(r.quantity*r.unit_cost_cents),r.expense_id?.slice(-8)??'Unmatched']));
+ const expense=timeSelect('Supplier expense',[['','Choose approved or paid inventory expense'],...options.expenses.filter(e=>!e.matched).map(e=>[e.id,(e.vendor??'Vendor')+' · '+money(e.amount_cents)+' · '+e.id.slice(-8)])]);
+ p.append(expense);
+ const choices=options.receipts.filter(r=>!r.expense_id&&r.unit_cost_cents!==null).map(r=>{const check=el('input');check.type='checkbox';const label=el('label',' Match stock receipt '+r.request_id.slice(-8)+' · '+human(r.sku)+' · '+money(r.quantity*r.unit_cost_cents));label.prepend(check);p.append(label);return {r,check};});
+ const f=financialReviewFields(p);
+ p.append(action('Record reviewed supplier match',()=>{const receipt_ids=choices.filter(x=>x.check.checked).map(x=>x.r.request_id);if(!expense.value||!receipt_ids.length||!f.check.checked||!f.note.value.trim()){setStatus('Choose the expense and its received stock, then review evidence.');return;}registerWrite('/api/owner/test-supplier-match',{expense_id:expense.value,receipt_ids,review_note:f.note.value,reviewed:true},'Supplier expense matched.');}));
+ if(!options.complete)p.append(el('p','Showing up to 100 recent records per type.','fine'));
+}
 function collection(name,data){const p=panel(labels[name]),r=data.records;
  if(name==='appointments')table(p,['Requested time','Service','Status'],r.map(x=>[textDate(x.requested_at),human(x.service_code),chip(x.status)]));
- if(name==='tasks')table(p,['Task','Due','Status'],r.map(x=>[x.title,textDate(x.due_at),chip(x.status)]));
- if(name==='inventory')table(p,['SKU','Item','On hand','Reorder at','Stock'],r.map(x=>[x.sku,x.description,x.on_hand,x.reorder_threshold,chip(x.on_hand<=x.reorder_threshold?'Low stock':'Available')]));
- if(name==='invoices')table(p,['Invoice','Status','Total','Balance'],r.map(x=>[x.id.slice(-8),chip(x.status),money(x.total_cents),money(x.balance_cents)]));
+ if(name==='tasks'){if(data.persistent)table(p,['Task','Assigned','Due','Status','Action'],r.map(x=>[x.title,x.assigned_to?staffLabel(x.assigned_to):'Unassigned',textDate(x.due_at),chip(x.status),taskControls(x)]));else table(p,['Task','Due','Status'],r.map(x=>[x.title,textDate(x.due_at),chip(x.status)]));}
+ if(name==='inventory'){if(data.persistent)table(p,['SKU','Item','On hand','Reserved','Available','Reorder at','Stock'],r.map(x=>[x.sku,x.description,x.on_hand,x.reserved,x.available,x.reorder_threshold,chip(x.discrepancy?'Review discrepancy':x.available<=x.reorder_threshold?'Low stock':'Available')]));else table(p,['SKU','Item','On hand','Reorder at','Stock'],r.map(x=>[x.sku,x.description,x.on_hand,x.reorder_threshold,chip(x.on_hand<=x.reorder_threshold?'Low stock':'Available')]));}
+ if(name==='invoices'){if(data.persistent)table(p,['Invoice','Source','Status','Due','Total','Outstanding','Review'],r.map(x=>[x.id.slice(-8),human(x.source),chip(x.overdue?'Overdue · '+human(x.status):x.status),textDate(x.due_at),money(x.total_cents),money(['issued','partially_paid'].includes(x.status)?x.balance_cents:0),invoiceControls(x)]));else table(p,['Invoice','Status','Total','Balance'],r.map(x=>[x.id.slice(-8),chip(x.status),money(x.total_cents),money(x.balance_cents)]));}
+ if(name==='payments')table(p,['Receipt','Invoice','Date','Source','Method','Status','Recorded amount','Verified refunds'],r.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),human(x.source),human(x.method),chip(x.status),money(x.amount_cents),x.refund_cents===null?'Not established':money(x.refund_cents)]));
  if(name==='expenses'){if(persistentExpenses)table(p,['Incurred','Vendor','Category','Treatment','Amount','Status','Paid on','Review'],r.map(x=>[x.incurred_on,x.vendor??'Unspecified',human(x.category),human(x.treatment),money(x.amount_cents),chip(x.status),x.paid_on??'—',expenseControls(x)]));else table(p,['Date','Category','Amount','Status','Review'],r.map(x=>[textDate(x.incurred_on),human(x.category),money(x.amount_cents),chip(x.status),expenseControls(x)]));}
- p.append(el('p','Showing up to 50 records; not a complete register.','fine'));
+ p.append(el('p',data.persistent?(data.complete?'All records within this persistent register limit.':'Showing latest records only; summary may include additional records.'):'Example preview records; not the persistent register.','fine'));
 }
 const clinicDate=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
 async function appointmentWrite(path,body,name,success){
@@ -513,7 +555,7 @@ async function stockWrite(path,body,message){
  try{await api(path,{method:'POST',body});result=message;}
  catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}result=errorText(e);}
  finally{if(stamp===epoch)lock(false);}
- if(stamp===epoch)await show('commerceReview',result);
+ if(stamp===epoch)await show(view,result);
 }
 function renderStockManagement(stock){
  const p=panel('Skincare inventory — test stock');
@@ -823,7 +865,9 @@ async function show(name,message=''){
   const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
   const sheets=name==='staffTime'?(await api('/api/staff/test-time/sheets')).sheets:null;
   const reviews=name==='commerceReview'?(await api('/api/owner/test-finance-reviews')).reviews:null;
-  const stock=retailOperations&&name==='cart'?(await api('/api/member/test-stock')).stock:retailOperations&&name==='commerceReview'?(await api('/api/owner/test-retail')).stock:null;
+  const stock=retailOperations&&name==='cart'?(await api('/api/member/test-stock')).stock:retailOperations&&['commerceReview','inventory'].includes(name)&&role==='owner'?(await api('/api/owner/test-retail')).stock:null;
+  const invoiceOpts=persistentRegisters&&name==='invoices'?(await api('/api/owner/test-invoice-options')).options:null;
+  const supplierOpts=persistentRegisters&&name==='inventory'&&role==='owner'?(await api('/api/owner/test-supplier-options')).options:null;
   const opts=name==='expenses'?await api('/api/owner/expense-options'):name==='memberVisits'?await api(memberTimeSelection?'/api/member/appointment-options':'/api/member/service-requests'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
@@ -840,7 +884,7 @@ async function show(name,message=''){
   else if(name==='callbacks')renderCallbackQueue(data.requests);
   else if(memberViews.includes(name)){renderMemberDashboard(name,data.dashboard,memberTimeSelection?opts?.options:opts?.requests);if(name==='receipts'&&orders)renderTestOrders(orders,true,'receipts');if(name==='membership'&&orders)renderTestMembershipLifecycle(orders);}
   else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
-  else{collection(name,data);if(opts)expenseForm(opts.options);if(name==='expenses'&&persistentExpenses)renderExpenseReport();}
+  else{collection(name,data);if(opts)expenseForm(opts.options);if(name==='expenses'&&persistentExpenses)renderExpenseReport();if(name==='tasks'&&data.persistent&&['owner','manager'].includes(role))taskForm();if(invoiceOpts)invoiceForm(invoiceOpts);if(name==='inventory'&&stock)renderStockManagement(stock);if(supplierOpts)supplierMatchForm(supplierOpts);}
   setStatus(message||'Synthetic records loaded.');
  }catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}content.replaceChildren();setStatus(errorText(e));}
  finally{if(stamp===epoch)lock(false);}
@@ -869,7 +913,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
+ token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;persistentRegisters=session.persistentRegisters===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
  busy=false;startReceptionPolling();

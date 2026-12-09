@@ -243,7 +243,8 @@ try{
    await refundCard().getByLabel('Refund allocation USD '+sku.replaceAll('_',' '),{exact:true}).fill('9.00');
    await refundCard().getByLabel('Refund allocation USD '+iv.replaceAll('_',' '),{exact:true}).fill('1.00');
    await reviewNote(refundCard(),'Invented correction review');
-   await refundCard().getByRole('button',{name:'Record reviewed refund correction',exact:true}).click();await wait('Refund allocation recorded.');
+   const correctionResponse=page.waitForResponse(res=>res.url().endsWith('/api/owner/test-finance-reviews/refund')&&res.request().method()==='POST');
+   await refundCard().getByRole('button',{name:'Record reviewed refund correction',exact:true}).click();assert.equal((await correctionResponse).status(),200);await wait('Refund allocation recorded.');
    const amended=(await call('/api/owner/test-finance-reviews',undefined,ownerToken)).data.reviews.refunds.find(r=>r.refund_ref===refund.refund_ref);
    assert.equal(amended.review_revision,2);assert.equal(amended.review_history.length,2);assert.equal(amended.allocations.reduce((n,x)=>n+x.amount_cents,0),1000);
    const membershipCard=()=>page.locator('[data-membership-review="'+pending.id+'"]');
@@ -397,7 +398,28 @@ try{
    assert.match(await view.innerText(),/2026-12-27 through 2026-12-28/);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'owner-financial-reports-'+width+'.png'),fullPage:true});
-   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true,payrollDownload:true,persistentExpenses:true,persistentFinancialReports:true});
+   await page.locator('#workspace-nav').getByRole('button',{name:'Tasks',exact:true}).click();await wait('Synthetic records loaded.');
+   const taskName='Demo: Browser task '+width;
+   await page.getByLabel('Demo task title',{exact:true}).fill(taskName);await page.getByLabel('Task assignee',{exact:true}).selectOption('clinician');
+   await page.getByRole('button',{name:'Create test task',exact:true}).click();await wait('Test task created.');
+   await page.locator('#content tbody tr').filter({hasText:taskName}).getByRole('button',{name:'Complete task',exact:true}).click();await wait('Test task updated.');
+   await page.locator('#workspace-nav').getByRole('button',{name:'Invoices',exact:true}).click();await wait('Synthetic records loaded.');
+   const form=page.getByRole('heading',{name:'Prepare an invented invoice draft',exact:true}).locator('..');
+   await form.getByLabel('Invoice demo account',{exact:true}).selectOption({index:1});await form.getByLabel('Invented invoice quantity',{exact:true}).fill('1');
+   await form.getByLabel('Invented accounting review note',{exact:true}).fill('Invented browser invoice');await form.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();
+   const create=page.waitForResponse(res=>res.url().endsWith('/api/owner/test-invoice-create')&&res.request().method()==='POST');
+   await form.getByRole('button',{name:'Create test invoice draft',exact:true}).click();const created=await create;assert.equal(created.status(),200);const invoiceId=(await created.json()).record.id;await wait('Test invoice draft created.');
+   const invoiceCard=()=>page.locator('[data-invoice-record="'+invoiceId+'"]');
+   const reviewInvoice=async note=>{await invoiceCard().locator('summary').click();await invoiceCard().getByLabel('Invented accounting review note',{exact:true}).fill(note);await invoiceCard().getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();};
+   await reviewInvoice('Invented invoice issue');await invoiceCard().getByRole('button',{name:'Issue test invoice',exact:true}).click();await wait('Test invoice status recorded.');
+   await reviewInvoice('Invented recorded payment');await invoiceCard().getByLabel('Recorded receipt USD',{exact:true}).fill('25.00');await invoiceCard().getByRole('button',{name:'Record reviewed test receipt',exact:true}).click();await wait('Test receipt recorded.');
+   await page.locator('#workspace-nav').getByRole('button',{name:'Payment receipts',exact:true}).click();await wait('Synthetic records loaded.');
+   assert.match(await page.locator('#content tbody tr').filter({hasText:invoiceId.slice(-8)}).innerText(),/\$25\.00/);
+   await page.locator('#workspace-nav').getByRole('button',{name:'Inventory',exact:true}).click();await wait('Synthetic records loaded.');
+   assert.equal(await page.getByRole('heading',{name:'Supplier invoice matching (test)',exact:true}).count(),1);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'owner-persistent-registers-'+width+'.png'),fullPage:true});
+   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true,payrollDownload:true,persistentExpenses:true,persistentFinancialReports:true,persistentRegisters:true});
   }finally{await context.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
