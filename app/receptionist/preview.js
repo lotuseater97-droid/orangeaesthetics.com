@@ -1,6 +1,6 @@
 
 const $=id=>document.getElementById(id),token=document.querySelector('meta[name="demo-token"]').content;
-let sessions={call:"demo-"+crypto.randomUUID()},busy=false,smsState=null;
+let sessions={call:"demo-"+crypto.randomUUID()},busy=false,smsState=null,voiceState=null,sampleUrl=null;
 const fixtureId=()=>"demo-"+crypto.randomUUID();
 async function api(path,body){
  const response=await fetch(path,{method:body?"POST":"GET",headers:{"x-demo-token":token,...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -9,7 +9,24 @@ async function api(path,body){
 function append(text){const p=document.createElement("p");p.textContent=text;$("transcript").append(p);$("transcript").scrollTop=$("transcript").scrollHeight}
 async function guard(fn){if(busy)return;busy=true;$("error").textContent="";try{await fn()}catch(e){$("error").textContent=e.message}finally{busy=false}}
 function button(label,fn){const b=document.createElement("button");b.textContent=label;b.addEventListener("click",()=>guard(fn));return b}
-async function refreshVoice(){const s=await api("/api/voice-status");$("voice-tools").hidden=!s.enabled;if(s.enabled)$("voice-status").textContent="Local speech: "+s.worker.state+" · "+s.last+" · "+s.worker.remainingStarts+" starts remaining";}
+async function refreshVoice(){const s=await api("/api/voice-status");voiceState=s;$("voice-tools").hidden=!s.enabled;if(s.enabled){
+ $("voice-status").textContent="Local speech: "+s.worker.state+" · "+s.last+" · "+s.worker.remainingStarts+" starts remaining · "+(s.voiceLabel??"Offline voice")+(s.paused?" · PAUSED":"");
+ $("voice-en").disabled=$("voice-es").disabled=!!(s.busy||s.paused);
+ $("voice-prepare").disabled=!!s.busy||s.worker.state==="EXHAUSTED";
+ $("voice-restart").disabled=!!s.busy||!s.worker.remainingStarts;
+ $("voice-pause").disabled=!!s.busy;$("voice-pause").textContent=s.paused?"Resume voice tests":"Pause voice tests";
+ $("voice-listen").disabled=!!s.busy
+ }}
+async function voiceControl(action){try{await api("/api/voice-control",{synthetic:true,action})}finally{await refreshVoice()}}
+async function listenPrompt(){
+ const audio=$("voice-audio");audio.hidden=true;if(sampleUrl){URL.revokeObjectURL(sampleUrl);sampleUrl=null;audio.removeAttribute("src")}
+ $("voice-sample-status").textContent="Preparing local audio…";
+ try{
+ const response=await fetch("/api/voice-sample",{method:"POST",headers:{"x-demo-token":token,"Content-Type":"application/json"},body:JSON.stringify({synthetic:true,lang:$("sample-lang").value,id:$("sample-prompt").value})});
+ if(!response.ok)throw Error("Local audio sample unavailable");
+ sampleUrl=URL.createObjectURL(await response.blob());audio.src=sampleUrl;audio.hidden=false;$("voice-sample-status").textContent="Ready. Press play to listen. This is a synthetic announcement, not a caller recording.";
+ }catch(e){$("voice-sample-status").textContent="Sample unavailable";throw e}
+}
 function selectedContact(){return smsState?.contacts?.find(c=>c.sender===$("sms-sender").value)}
 function showChannel(){const isSms=$("channel").value==="sms";$("sms-sender-wrap").hidden=!isSms;$("kind").disabled=isSms;$("confidence").disabled=isSms;$("start").disabled=isSms;$("reset").textContent=isSms?"Clear transcript":"New session";const contact=selectedContact();$("sms-consent").textContent=contact?(contact.stopped?"Opted out — ordinary messages blocked":contact.seen?"Simulated contact active":"No inbound messages yet"):"Select a fictional sender";}
 async function refreshSms(){
@@ -50,6 +67,10 @@ $("send").onclick=()=>guard(()=>send($("channel").value==="sms"?"text":$("kind")
 $("refresh").onclick=()=>guard(async()=>{await refresh();await refreshVoice();await refreshSms()});
 $("voice-en").onclick=()=>guard(()=>runVoice("en"));
 $("voice-es").onclick=()=>guard(()=>runVoice("es"));
+$("voice-prepare").onclick=()=>guard(()=>voiceControl("prepare"));
+$("voice-restart").onclick=()=>guard(()=>voiceControl("restart"));
+$("voice-pause").onclick=()=>guard(()=>voiceControl(voiceState?.paused?"resume":"pause"));
+$("voice-listen").onclick=()=>guard(listenPrompt);
 $("reset").onclick=()=>{if(busy)return;if($("channel").value==="call")sessions.call=fixtureId();$("transcript").replaceChildren()};
 $("channel").onchange=showChannel;$("sms-sender").onchange=showChannel;
 $("example").onclick=()=>{$("text").value="2025550101";$("kind").value=$("channel").value==="call"?"keypad":"text"};

@@ -16,7 +16,7 @@ export async function startPreview({port=0,voiceRuntime=null,stateDir=null}={}){
  let authority;
  const server=http.createServer(async(req,res)=>{
   const send=(code,body,type="application/json; charset=utf-8")=>{
-   res.writeHead(code,{"Content-Type":type,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});res.end(body);
+   res.writeHead(code,{"Content-Type":type,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});res.end(body);
   };
   const j=(code,body)=>send(code,JSON.stringify(body));
   if(req.headers.host!==authority||(req.headers.origin&&req.headers.origin!=="http://"+authority)||req.headers["sec-fetch-site"]==="cross-site")return j(403,{error:"Local preview only"});
@@ -27,7 +27,7 @@ export async function startPreview({port=0,voiceRuntime=null,stateDir=null}={}){
   if(req.method==="GET"&&req.url==="/api/sms")return j(200,{...sms.dashboard(),persistent});
   if(req.method==="GET"&&req.url==="/api/catalog-status")return j(200,catalog.status());
   if(req.method==="GET"&&req.url==="/api/voice-status")return j(200,voiceRuntime?.status()??{enabled:false,synthetic:true});
-  if(req.method!=="POST"||!["/api/event","/api/staff","/api/notification","/api/voice-test","/api/sms/inbound","/api/sms/staff","/api/sms/delivery"].includes(req.url))return j(404,{error:"Not found"});
+  if(req.method!=="POST"||!["/api/event","/api/staff","/api/notification","/api/voice-test","/api/voice-control","/api/voice-sample","/api/sms/inbound","/api/sms/staff","/api/sms/delivery"].includes(req.url))return j(404,{error:"Not found"});
   if(req.headers.origin!=="http://"+authority||req.headers["content-type"]!=="application/json")return j(403,{error:"Invalid local request"});
   try{
    let size=0;const parts=[];for await(const chunk of req){size+=chunk.length;if(size>4096){return j(413,{error:"Payload too large"})}parts.push(chunk)}
@@ -38,6 +38,8 @@ export async function startPreview({port=0,voiceRuntime=null,stateDir=null}={}){
    if(req.url==="/api/sms/inbound"){only(["synthetic","providerEventId","sender","sequence","text"]);result=sms.receive(body)}
    else if(req.url==="/api/sms/staff"){only(["synthetic","sender","messageId","lang"]);result=sms.staffReply({...body,actor:"demo-staff-manager"})}
    else if(req.url==="/api/sms/delivery"){only(["synthetic","messageId","receiptId","success"]);result=sms.delivery(body)}
+   else if(req.url==="/api/voice-control"){only(["synthetic","action"]);if(typeof voiceRuntime?.control!=="function")throw Error("Voice controls unavailable");result=await voiceRuntime.control(body)}
+   else if(req.url==="/api/voice-sample"){only(["synthetic","lang","id"]);if(typeof voiceRuntime?.sample!=="function")throw Error("Voice sample unavailable");return send(200,await voiceRuntime.sample(body),"audio/wav")}
    else if(req.url==="/api/event"){if(body.channel!=="call")throw Error("Use the synthetic SMS transport");result=store.handle(body)}
    else if(req.url==="/api/staff")result=store.transition({requestId:body.requestId,actor:"demo-staff-manager",next:body.next,assignee:"demo-staff-manager"});
    else if(req.url==="/api/notification")result=store.notification({requestId:body.requestId,success:body.success});

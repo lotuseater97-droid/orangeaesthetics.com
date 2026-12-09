@@ -34,6 +34,11 @@ export class RecoverableAsr {
    throw e
   }finally{this.busy=false}
  }
+ async restart(){
+  if(this.stopped||this.busy||this.pending||this.starts>=this.maxStarts||this.clock()<this.nextStart)throw Error("Speech restart unavailable");
+  this.worker?.close();this.worker=null;
+  await this.prepare();return this.status()
+ }
  async stop(){
   this.stopped=true;this.worker?.close();this.worker=null;
   if(this.pending)await this.pending.catch(()=>{});
