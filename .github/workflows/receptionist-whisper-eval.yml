@@ -1,0 +1,44 @@
+name: Receptionist offline Whisper candidate
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/whisper_worker.py'
+      - 'app/receptionist/whisper-benchmark.mjs'
+      - '.github/workflows/receptionist-whisper-eval.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install explicit benchmark-only dependencies
+        run: |
+          python -m pip install 'faster-whisper==1.2.1'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          python -m pip freeze
+      - name: Fetch pinned multilingual tiny model from public model repository
+        run: |
+          mkdir -p /tmp/oa-whisper-tiny
+          cd /tmp/oa-whisper-tiny
+          for file in model.bin config.json tokenizer.json vocabulary.txt; do
+            curl --fail --location --retry 2 --max-time 120 -o "$file" "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/$file"
+          done
+          echo 'dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1  model.bin' | sha256sum -c -
+          sha256sum config.json tokenizer.json vocabulary.txt
+      - name: Run CPU-only offline transcription candidate comparison
+        env:
+          HF_HUB_OFFLINE: '1'
+          HF_HUB_DISABLE_TELEMETRY: '1'
+        run: node app/receptionist/whisper-benchmark.mjs /tmp/oa-whisper-tiny
