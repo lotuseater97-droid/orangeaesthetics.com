@@ -22,6 +22,7 @@ on:
       - 'app/receptionist/local-runtime.mjs'
       - 'app/receptionist/recoverable-asr.mjs'
       - 'app/receptionist/runtime-smoke.mjs'
+      - 'app/receptionist/runtime-soak.mjs'
       - 'app/receptionist/offline-asr.mjs'
       - 'app/receptionist/asr-worker.py'
       - 'app/receptionist/local-tts.mjs'
@@ -83,3 +84,5 @@ jobs:
         run: node app/receptionist/voice-pack-smoke.mjs
       - name: Exercise one local runtime and shared voice request inbox
         run: node app/receptionist/runtime-smoke.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
+      - name: Exercise bounded repeated synthetic voice, SMS and staff workflows
+        run: node app/receptionist/runtime-soak.mjs --synthetic --iterations 12 --en-model /tmp/oa-models/vosk-model-small-en-us-0.15 --es-model /tmp/oa-models/vosk-model-small-es-0.42

@@ -20,6 +20,8 @@ jobs:
           node-version: '22'
       - run: node --test app/receptionist/tests/*.test.mjs
       - run: node app/receptionist/demo.mjs
+      - name: Check portable Linux launcher
+        run: sh app/receptionist/start-receptionist.sh --check
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -36,6 +38,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Check portable Windows launcher
+        shell: cmd
+        run: app\receptionist\start-receptionist.cmd --check
       - name: Check preview prerequisites
         run: node app/receptionist/local-doctor.mjs --synthetic --preview-only
       - name: Run synthetic Node tests

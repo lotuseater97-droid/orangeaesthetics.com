@@ -63,3 +63,13 @@ node app/receptionist/local-runtime.mjs --synthetic --en-model "<EN_MODEL>" --es
 ```
 
 Open http://127.0.0.1:8765. Use the English or Spanish voice self-test button. The program generates the caller audio itself, confirms a fictional number using simulated keypad events, and puts a verified synthetic request in the same staff inbox. No audio upload or live microphone. Optional `--voice-pack "<DIRECTORY>"` uses verified fixed prompt recordings. No actual phone connection. Ctrl+C shuts down the workspace. If the worker fails, a later independent test may restart it after backoff; at most three starts per runtime. A failed utterance is never replayed. Stop and correct prerequisites if the restart budget is exhausted. This is local synthetic testing, not the final service installer.
+
+## 5. Simple portable launcher and repeated synthetic test
+
+Copy the complete app/receptionist folder to a local test folder or use the branch checkout. No npm install is needed for basic preview. From that folder on Windows run `start-receptionist.cmd`, or on Linux `sh start-receptionist.sh`. Use `--check` to verify dependencies first, and open the printed 127.0.0.1 URL. Ctrl+C shuts down. Optional voice: append `--voice --model-root "<FOLDER>"` (the folder containing both existing named Vosk model directories) and optionally `--python "<EXECUTABLE>"` or `--voice-pack "<DIRECTORY>"`. The launcher never downloads or installs software. If checks fail, correct local dependencies or use default typed preview. No live mode, services, auto-start or background process installed. To remove, delete the copied test folder; shared dependencies are not removed.
+
+Actual generated-audio repeated workflow test (requires voice prerequisites):
+```
+node runtime-soak.mjs --synthetic --iterations 12 --en-model "<EN_MODEL>" --es-model "<ES_MODEL>"
+```
+This alternates English/Spanish voice self-tests, one simulated SMS per cycle, staff assignment and simulated notification; checks exact request uniqueness, worker starts/failures, resource measurements and clean shutdown. For a longer authorized local synthetic test use `--interval-ms` between cycles, max 1000 cycles, max interval 120000 ms, under 24 hours total; above 20 iterations requires at least 4 seconds between cycles. It stops on failure, never replays a request, and uses memory-only fictional data. Short CI exercise is not 24-hour acceptance or proof of actual office hardware. No installer or third-party voice package included.
