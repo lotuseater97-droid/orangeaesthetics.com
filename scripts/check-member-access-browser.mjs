@@ -604,6 +604,105 @@ try{
    results.push({width,persistentTeam:true,persistentVendors:true,persistentAudit:true,managerReadOnly:true});
   }finally{await context.close();}
  }
+ // Targeted paid-rest correction, close preparation and offboarding through real browser controls.
+ const restWeek='2027-01-11',maActor={...ownerActor,role:'ma',user_id:i.ma};
+ await staffAuth.staffTimekeeping.rate(ownerActor,{staff_id:i.ma,request_id:randomUUID(),effective_date:restWeek,hourly_cents:2000,reason:'Invented rest correction week rate'});
+ await staffAuth.staffTimekeeping.rate(ownerActor,{staff_id:i.clinician,request_id:randomUUID(),effective_date:restWeek,hourly_cents:3000,reason:'Invented departure week rate'});
+ for(const [event,instant] of [['in','2027-01-11T16:00:00Z'],['break-start','2027-01-11T20:00:00Z'],['break-end','2027-01-11T20:30:00Z'],['out','2027-01-12T00:30:00Z']]){
+  staffNow=Date.parse(instant);await staffAuth.staffTimekeeping.clock(maActor,{action:event,request_id:randomUUID(),off_duty_reviewed:event==='break-start'});
+ }
+ for(const [event,instant] of [['in','2027-01-12T16:00:00Z'],['out','2027-01-13T00:00:00Z']]){
+  staffNow=Date.parse(instant);await staffAuth.staffTimekeeping.clock(nightStaff,{action:event,request_id:randomUUID(),off_duty_reviewed:false});
+ }
+ staffNow=Date.parse('2027-01-18T16:00:00Z');
+ const initial=await staffAuth.staffTimekeeping.submit(maActor,{week_start:restWeek,request_id:randomUUID()});
+ await staffAuth.staffTimekeeping.decideSheet(ownerActor,{id:initial.id,request_id:randomUUID(),decision:'approved',note:'Invented original premium review',meal_premium_days:0,rest_premium_days:1,reviewed:true});
+ const departureTask=await staffAuth.businessRegisters.taskCreate(ownerActor,{request_id:randomUUID(),title:'Demo: Departing clinician handoff',assignee:'clinician',due_on:null});
+ await runtime.close();runtime=null;
+ runtime=await startLocalBackend({now:()=>staffNow,memberAuth:staffAuth,sessions:[[ownerToken,i.owner],[managerToken,i.manager],[clinicianToken,i.clinician],[maToken,i.ma]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:staffNow+86400000}))});
+ const ctx=await browser.newContext({viewport:{width:375,height:900}}),departing=await browser.newContext({viewport:{width:1280,height:900}});
+ try{
+  for(const c of [ctx,departing])await c.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+  const page=await ctx.newPage(),other=await departing.newPage();for(const pg of [page,other])pg.on('pageerror',e=>errors.push(e.message));
+  const wait=(message,pg=page)=>pg.waitForFunction(m=>document.getElementById('status').textContent===m,message);
+  const nav=async(name,pg=page)=>{await pg.locator('#workspace-nav').getByRole('button',{name,exact:true}).click();await wait('Synthetic records loaded.',pg);};
+  const signIn=async(token,pg=page)=>{await pg.goto(runtime.origin+'/portal');await pg.locator('#fixture-token').fill(token);await pg.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.',pg);};
+  const signOut=async()=>{await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');};
+  const review=async(scope,note)=>{await scope.getByRole('textbox',{name:'Invented accounting review note',exact:true}).fill(note);await scope.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();};
+  const original=(await req('/api/owner/test-time',ownerToken)).time.records.find(s=>s.staff_id===i.ma);
+  const correction=async(operation,values,sequence)=>{
+   const reason='Invented browser paid rest correction '+sequence;
+   await signIn(maToken);await nav('Staff time & payroll (test)');
+   await page.getByLabel('Correction date',{exact:true}).fill(restWeek);
+   await page.getByLabel('Correction kind',{exact:true}).selectOption('rest');
+   await page.getByLabel('Invented correction reason',{exact:true}).fill(reason);
+   await page.getByRole('button',{name:'Submit time correction request',exact:true}).click();await wait('Correction requested.');
+   const own=(await req('/api/staff/test-time',maToken)).time.clock;
+   const id=own.corrections.find(c=>c.reason===reason).id;
+   await signOut();await signIn(ownerToken);await nav('Staff time & payroll (test)');
+   const box=page.locator('[data-correction-id="'+id+'"]');
+   await box.getByLabel('Correction operation',{exact:true}).selectOption(operation);
+   const labels=['First UTC ISO timestamp','Second UTC ISO timestamp (if needed)','Third UTC ISO timestamp (rest replacement end)'];
+   for(let j=0;j<values.length;j++)await box.getByLabel(labels[j],{exact:true}).fill(values[j]);
+   await box.getByLabel('Owner correction audit note',{exact:true}).fill('Invented reviewed paid-rest interval');
+   await box.getByRole('button',{name:'Apply reviewed correction',exact:true}).click();await wait('Correction decision recorded.');
+   const current=(await req('/api/owner/test-time',ownerToken)).time.records.find(s=>s.staff_id===i.ma);
+   assert.deepEqual(current.completed,original.completed);assert.equal(current.corrections.find(c=>c.id===id).status,'applied');
+   if(operation!=='remove-rest'){
+    const sheet=(await req('/api/staff/test-time/sheets',ownerToken)).sheets.records.find(s=>s.id===initial.id);assert.equal(sheet.stale,true);
+   }
+   await signOut();return current;
+  };
+  await correction('insert-rest',['2027-01-11T18:00:00Z','2027-01-11T18:10:00Z'],1);
+  const replaced=await correction('replace-rest',['2027-01-11T18:00:00.000Z','2027-01-11T18:05:00Z','2027-01-11T18:15:00Z'],2);
+  assert.ok(replaced.corrections.some(c=>c.removed_rest?.[0]?.instant==='2027-01-11T18:00:00.000Z'));
+  const removed=await correction('remove-rest',['2027-01-11T18:05:00.000Z'],3);
+  assert.deepEqual(removed.events,original.events);
+  await signIn(ownerToken);await nav('Overview');
+  const close=()=>page.getByRole('heading',{name:'Financial close preparation (test)',exact:true}).locator('..');
+  const load=async()=>{await close().getByLabel('Close preparation start',{exact:true}).fill(restWeek);await close().getByLabel('Close preparation end',{exact:true}).fill('2027-01-17');await close().getByRole('button',{name:'Load close preparation',exact:true}).click();await wait('Close preparation loaded.');};
+  await load();assert.match(await close().innerText(),/Intersecting employee workweeks without current approval/);
+  await review(close(),'Invented financial preparation with unresolved workweek');await close().getByRole('button',{name:'Save reviewed close preparation',exact:true}).click();await wait('Test close preparation retained; not finalized.');
+  await load();assert.match(await close().innerText(),/revision 1 — current evidence matches/);
+  await page.screenshot({path:join(output,'owner-close-preparation-retained.png'),fullPage:true});
+  // Retain the open task, historical punches and payroll obligations when revoking access.
+  await signIn(clinicianToken,other);await nav('Staff time & payroll (test)',other);
+  await nav('Employee administration (test)');
+  const employee=page.locator('[data-team-staff="'+i.clinician+'"]'),revocation=employee.locator('details').filter({has:page.getByText('Revoke fixture access',{exact:true})});
+  await revocation.locator('summary').click();
+  await revocation.getByRole('checkbox',{name:'I acknowledge that all existing time, payroll and operational obligations remain.'}).check();
+  await review(revocation,'Invented fixture departure; preserve all obligations');
+  await revocation.getByRole('button',{name:'Revoke reviewed fixture access',exact:true}).click();await wait('Fixture access revoked; obligations retained.');
+  await other.locator('#refresh').click();await wait('This action is not permitted.',other);
+  assert.equal(await other.locator('#content').innerText(),'');
+  assert.equal((await fetch(runtime.origin+'/api/private/session',{headers:{authorization:'Bearer '+clinicianToken}})).status,403);
+  await nav('Tasks');const task=page.locator('#content tbody tr').filter({hasText:'Demo: Departing clinician handoff'}),handoff=task.locator('details');
+  await handoff.locator('summary').click();await handoff.getByLabel('New task assignee',{exact:true}).selectOption('ma');await review(handoff,'Invented retained task handoff');
+  await handoff.getByRole('button',{name:'Save reviewed task handoff',exact:true}).click();await wait('Test task handoff saved.');
+  assert.equal((await db.query('SELECT assigned_to FROM public.oa_tasks WHERE id=$1',[departureTask.id])).rows[0].assigned_to,i.ma);
+  await nav('Staff time & payroll (test)');
+  const card=page.getByRole('heading',{name:'Clinician',exact:true}).locator('..');
+  await card.getByLabel('Workweek Monday Clinician',{exact:true}).fill(restWeek);await card.getByRole('button',{name:'Preview week',exact:true}).click();
+  const prep=card.locator('details').filter({has:page.getByText('Prepare closed week for inactive staff',{exact:true})});
+  await prep.locator('summary').click();await review(prep,'Invented retained owner preparation; no employee attestation');
+  await prep.getByRole('button',{name:'Retain reviewed inactive staff workweek',exact:true}).click();await wait('Owner workweek preparation retained.');
+  const sheet=(await req('/api/staff/test-time/sheets',ownerToken)).sheets.records.find(s=>s.staff_id===i.clinician&&s.week_start===restWeek&&s.status==='pending');
+  assert.equal(sheet.submission_source,'owner_offboarded_staff');
+  const box=page.locator('[data-week-sheet="'+sheet.id+'"]');assert.match(await box.innerText(),/no employee attestation/);
+  await box.getByLabel('Reviewed meal premium days',{exact:true}).fill('1');await box.getByLabel('Reviewed rest premium days',{exact:true}).fill('1');
+  await box.getByLabel('Timesheet review note',{exact:true}).fill('Invented reviewed inactive staff wages and premiums');
+  await box.getByRole('checkbox',{name:'I reviewed actual hours, rates and meal/rest premium obligations for this invented workweek.'}).check();
+  await box.getByRole('button',{name:'Approve test timesheet',exact:true}).click();await wait('Test timesheet decision recorded.');
+  await page.getByLabel('Export workweek Monday',{exact:true}).fill(restWeek);
+  await page.getByRole('button',{name:'Prepare payroll CSV',exact:true}).click();await wait('Synthetic payroll preparation ready. No disbursement.');
+  assert.equal((await req('/api/owner/test-time/export?week_start='+restWeek,ownerToken)).export.gross_preparation_cents,48000);
+  await nav('Overview');await load();assert.match(await close().innerText(),/revision 1 — evidence changed; review again/);
+  await review(close(),'Invented revised preparation after payroll evidence');await close().getByRole('button',{name:'Save reviewed close preparation',exact:true}).click();await wait('Test close preparation retained; not finalized.');
+  await load();assert.match(await close().innerText(),/revision 2 — current evidence matches/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+  await page.screenshot({path:join(output,'owner-close-preparation-revised.png'),fullPage:true});
+  results.push({width:375,paidRestInsertReplaceRemove:true,unchangedPaidHours:true,financialCloseRevisions:true,revokedExistingSession:true,taskHandoff:true,ownerInactiveStaffPreparation:true});
+ }finally{await departing.close();await ctx.close();}
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'member-access-results.json'),JSON.stringify({synthetic:true,externalRequests:external.length,results},null,2));
  console.log('Demo member browser passed: two-field signup, automatic signin, actual public cart handoff, authenticated IV and monthly plan selections, existing account merge, wrong-password denial, account isolation and mobile layout.');
