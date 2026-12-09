@@ -29,3 +29,15 @@ test("recovered selection still enters original speech readback gate, not keypad
  assert.equal(step(r.state,event("1"),{xeomin:{approved:true,es:"DEMO PRICE"}}).request,null);
  assert.equal(step(r.state,event("1","keypad"),{xeomin:{approved:true,es:"DEMO PRICE"}}).message,"DEMO PRICE");
 });
+
+test("guarded candidate requires agreement on exact treatment identity, including equivalent option and name",async()=>{
+ const r=(a,b,context="price")=>recoverSpeech(s(a),s(b),"en",context,"guarded");
+ assert.equal(r("option three","Xeomin").command,"3");
+ assert.equal(r("Botox","Dysport").source,"disagreement");
+ assert.equal(r("Botox","I do not want Botox or Xeomin").command,"");
+ assert.equal(r("","Botox").command,"");
+ assert.equal(r("price botox","price of botox","menu").command,"price botox");
+ assert.equal(r("hours","", "menu").command,"hours");
+ let calls=0;const guarded=createGuidedRecovery({synthetic:true,strategy:"guarded",primary:async()=>s("Botox"),secondary:async()=>{calls++;return s("1")}});
+ assert.equal((await guarded({synthetic:true,lang:"en",context:"price"})).command,"botox");assert.equal(calls,1);
+});

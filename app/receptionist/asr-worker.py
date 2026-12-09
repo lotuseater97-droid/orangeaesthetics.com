@@ -38,12 +38,17 @@ def handle_request(req, factories):
     context = req.get("context", "legacy")
     if context not in ("legacy", "menu", "price", "service", "restricted"):
         raise ValueError("Invalid speech context")
-    key = req["lang"] if context == "legacy" else (req["lang"], context)
+    decoding = req.get("decoding", "guided")
+    if decoding not in ("guided", "unconstrained") or decoding == "unconstrained" and context not in ("menu", "price", "service"):
+        raise ValueError("Invalid experimental decoding mode")
+    key = (req["lang"], "unconstrained") if decoding == "unconstrained" else req["lang"] if context == "legacy" else (req["lang"], context)
     if key not in factories:
         raise ValueError("Speech context unavailable")
     profile=req.get("conditioning", "raw")
     if profile not in ("raw","quiet-gate") or profile!="raw" and context not in ("menu","price","service"):
         raise ValueError("Invalid guided conditioning profile")
+    if decoding=="unconstrained" and profile!="raw":
+        raise ValueError("Unconstrained candidate requires raw PCM")
     if profile=="quiet-gate":
         pcm=condition_pcm(pcm,req["rate"])
     return recognize_wav(pcm_wav(pcm, req["rate"]), factories[key], synthetic=True)
@@ -68,6 +73,7 @@ def main():
         grammar, missing = grammar_for(model, lang)
         missing_words[lang] = missing
         factories[lang] = lambda rate, m=model, g=grammar: KaldiRecognizer(m, rate, g)
+        factories[(lang, "unconstrained")] = lambda rate, m=model: KaldiRecognizer(m, rate)
         for context in ("menu", "price", "service", "restricted"):
             guided, _ = grammar_for(model, lang, context)
             factories[(lang, context)] = lambda rate, m=model, g=guided: KaldiRecognizer(m, rate, g)
