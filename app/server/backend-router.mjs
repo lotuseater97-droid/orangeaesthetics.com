@@ -106,6 +106,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  if(memberAuth?.membershipPayment)routes.push({method:'POST',path:'/api/member/test-membership-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.purchaseCheckout)routes.push({method:'POST',path:'/api/member/test-purchase-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.checkoutReview)routes.push({method:'GET',path:'/api/member/test-orders',access:'own disposable test orders'},{method:'POST',path:'/api/member/test-checkout-confirm',access:'explicit local simulator only'},{method:'GET',path:'/api/owner/test-commerce',access:'MFA owner disposable accounting'},{method:'POST',path:'/api/owner/test-refund',access:'MFA owner explicit synthetic refund'},{method:'POST',path:'/api/member/test-membership-cancel',access:'own disposable renewal cancellation'});
+ if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/member/test-stock',access:'own demo member stock availability'},{method:'GET',path:'/api/owner/test-retail',access:'MFA owner retail stock'},{method:'POST',path:'/api/owner/test-retail-receive',access:'MFA owner test stock receipt'},{method:'POST',path:'/api/staff/test-retail-fulfill',access:'MFA owner or manager test skincare handoff'});
  const trusted=sessions.map(s=>{
   if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
   return {digest:hash(s.token),user_id:s.user_id,organization_id:s.organization_id,expiresAt:s.expiresAt,mfaVerified:s.mfaVerified,active:s.active};
@@ -197,7 +198,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     return json(200,{arrival:await memberAuth.checkin.scanStation(match[1],payload)});
    }
    const token=getToken(req),actor=await identity(token);
-   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role),memberTimeSelection:actor.localMember===true&&memberAuth?.memberTimeSelection===true,...(memberAuth?.checkoutReview?{checkoutSimulation:actor.localMember===true,commerceReview:actor.role==='owner'&&actor.organization_id===syntheticIds.org}:{})});}
+   if(path==='/api/private/session'){queryParams(url,[]);return json(200,{role:actor.role,workspaces:actor.role==='member'?[]:visibleWorkspaces(actor.role),member:actor.role==='member',registeredMember:actor.localMember===true,guestRetailEnabled:!!memberAuth&&actor.role==='owner'&&actor.organization_id===syntheticIds.org,staffCheckinEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager','clinician','ma'].includes(actor.role),scheduleEnabled:!!memberAuth&&actor.organization_id===syntheticIds.org&&['owner','manager'].includes(actor.role),memberTimeSelection:actor.localMember===true&&memberAuth?.memberTimeSelection===true,...(memberAuth?.checkoutReview?{checkoutSimulation:actor.localMember===true,commerceReview:actor.role==='owner'&&actor.organization_id===syntheticIds.org}:{}) ,...(memberAuth?.retailOperations?{retailOperations:actor.organization_id===syntheticIds.org&&(actor.localMember===true||actor.role==='owner')}:{})});}
    if(path==='/api/owner/membership-review'){
     queryParams(url,[]);await owner(token);return json(200,{review:await memberAuth.membershipReview(actor)});
    }
@@ -222,6 +223,14 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const payload=await readJson(req);if(!exact(payload,['token']))fail('VALIDATION','Invalid scan fields');
     return json(200,{checkin:await memberAuth.checkin.scan(actor,payload)});
+   }
+   if(path==='/api/member/test-stock'){queryParams(url,[]);return json(200,{stock:await memberAuth.retailOperations.availability(actor)});}
+   if(path==='/api/owner/test-retail'){queryParams(url,[]);await owner(token);return json(200,{stock:await memberAuth.retailOperations.owner(actor)});}
+   if(path==='/api/owner/test-retail-receive'||path==='/api/staff/test-retail-fulfill'){
+    queryParams(url,[]);await workforce(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
+    const payload=await readJson(req);
+    if(path.endsWith('receive')){await owner(token);if(!exact(payload,['sku','quantity','request_id']))fail('VALIDATION','Invalid stock receipt');return json(200,{receipt:await memberAuth.retailOperations.receive(actor,payload)});}
+    if(!exact(payload,['order_id']))fail('VALIDATION','Invalid retail fulfillment');return json(200,{fulfillment:await memberAuth.retailOperations.fulfill(actor,payload)});
    }
    if(path==='/api/owner/test-refund'){
     queryParams(url,[]);await owner(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');

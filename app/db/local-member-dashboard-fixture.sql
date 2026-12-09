@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_member_test_purchases (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
  cart_revision integer NOT NULL CHECK(cart_revision>=0),
+ stock_managed boolean NOT NULL DEFAULT false,
  checkout_ref text NOT NULL UNIQUE CHECK(checkout_ref ~ '^cs_test_fixture_[a-f0-9]{32}$'),
  lines jsonb NOT NULL CHECK(jsonb_typeof(lines)='array' AND jsonb_array_length(lines) BETWEEN 1 AND 15),
  subtotal_cents integer NOT NULL CHECK(subtotal_cents>0),
@@ -220,3 +221,32 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_owner_refund_actions (
 );
 ALTER TABLE oa_private.fixture_owner_refund_actions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_owner_refund_actions FROM PUBLIC,anon,authenticated;
+
+-- Disposable retail operations use the existing organization inventory and movement ledger.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_retail_reservations (
+ purchase_id uuid NOT NULL REFERENCES oa_private.fixture_member_test_purchases(id),
+ organization_id uuid NOT NULL,
+ item_id uuid NOT NULL,
+ quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10),
+ movement_id uuid UNIQUE,
+ fulfilled_at timestamptz,
+ fulfilled_by uuid,
+ PRIMARY KEY(purchase_id,item_id),
+ FOREIGN KEY(organization_id,item_id) REFERENCES public.oa_inventory_items(organization_id,id),
+ FOREIGN KEY(organization_id,movement_id) REFERENCES public.oa_inventory_movements(organization_id,id),
+ CHECK((movement_id IS NULL AND fulfilled_at IS NULL AND fulfilled_by IS NULL) OR (movement_id IS NOT NULL AND fulfilled_at IS NOT NULL AND fulfilled_by IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_retail_receipts (
+ request_id uuid PRIMARY KEY,
+ organization_id uuid NOT NULL,
+ item_id uuid NOT NULL,
+ movement_id uuid NOT NULL UNIQUE,
+ quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10000),
+ actor_id uuid NOT NULL,
+ received_at timestamptz NOT NULL,
+ FOREIGN KEY(organization_id,item_id) REFERENCES public.oa_inventory_items(organization_id,id),
+ FOREIGN KEY(organization_id,movement_id) REFERENCES public.oa_inventory_movements(organization_id,id)
+);
+ALTER TABLE oa_private.fixture_retail_reservations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_retail_receipts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_retail_reservations,oa_private.fixture_retail_receipts FROM PUBLIC,anon,authenticated;

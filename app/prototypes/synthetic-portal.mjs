@@ -9,7 +9,7 @@ let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=fa
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
-let cartMode='edit',checkoutSimulation=false,commerceReview=false;
+let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false;
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
 let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
@@ -40,7 +40,7 @@ async function api(path,{method='GET',body,key,credential=token,signal}={}){
 function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;$('reception-open-queue').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
- if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;
+ if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;
  guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
@@ -317,7 +317,7 @@ function renderCheckoutReview(cart,orders){
   renderTestOrders(orders,true);
  }
 }
-function renderCart(cart,orders){
+function renderCart(cart,orders,stock){
  if(cartMode==='review'){renderCheckoutReview(cart,orders);return;}
  const p=panel('Your account cart');
  p.append(el('p','Free account. No monthly plan required. Reference estimates only; no payment, booking or treatment authorization.','fine'));
@@ -356,10 +356,11 @@ function renderCart(cart,orders){
   if(kind==='iv')list.append(el('p','Select one intended IV visit at a time in this demo. No treatment or combination is authorized. Variable-price and add-on treatments require separate clinician review.','fine'));
   if(kind==='membership')list.append(el('p','Choose at most one monthly plan. Registration remains free; choosing a plan does not activate a subscription.','fine'));
   const options=cart.catalog.filter(i=>i.kind===kind);
-  table(list,['Item','Reference price','Select'],options.map(i=>{
+  const inventory=kind==='retail'&&stock?new Map(stock.records.map(r=>[r.sku,r.available])):null;
+  table(list,inventory?['Item','Reference price','Test stock','Select']:['Item','Reference price','Select'],options.map(i=>{
    const b=action((kind==='membership'?'Choose ':kind==='iv'?'Select ':'Add ')+i.name+(i.size?' '+i.size:''),()=>change(i.sku,1));
-   if((selected.get(i.sku)??0)>=i.max)b.disabled=true;
-   return [i.name+(i.size?' · '+i.size:''),money(i.cents)+(kind==='membership'?' / month':''),b];
+   if((selected.get(i.sku)??0)>=i.max||inventory&&(selected.get(i.sku)??0)>=(inventory.get(i.sku)??0))b.disabled=true;
+   const columns=[i.name+(i.size?' · '+i.size:''),money(i.cents)+(kind==='membership'?' / month':'')];if(inventory)columns.push((inventory.get(i.sku)??0)+' available');return [...columns,b];
   }));
  }
  const b=el('button','Secure payment not available');b.disabled=true;p.append(b);
@@ -407,6 +408,7 @@ function renderTestOrders(data,confirm,returnView='cart'){
   const card=el('div','','metric');card.append(el('h3',(o.kind==='membership'?human(o.label)+' membership':'One-time purchase')+' · '+human(o.status)),el('p','Order '+o.id.slice(-8)+' · '+textDate(o.created_at)),el('p','Subtotal '+money(o.subtotal_cents)+' · Discount '+money(o.discount_cents)),el('strong',money(o.amount_cents)+(o.kind==='membership'?' / simulated month':'')+' USD'));
   if(o.kind==='membership')card.append(el('p',o.credit_quantity+' IV entitlements on verified test payment. No automatic renewal or live enrollment.'));
   if(o.lines.length)table(card,['Item','Quantity','Discount','Test total'],o.lines.map(l=>[human(l.sku),l.quantity,money(l.discount_cents),money(l.total_cents)]));
+  if(o.stock_managed)card.append(el('p','Skincare: '+human(o.retail_status)+(o.iv_pending?' · IV clinical review pending':'')+' (test only).'));
   if(o.refunded_cents>0)card.append(el('p','Recorded synthetic refund: '+money(o.refunded_cents)));
   if(o.failure_count>0)card.append(el('p','Recorded payment failures: '+o.failure_count));
   if(o.cancellation_effective_at)card.append(el('p','Future simulated renewal cancelled effective '+textDate(o.cancellation_effective_at)+'.'));
@@ -459,7 +461,24 @@ function renderOwnerRefund(order,details){
  });
  section.append(el('h3','Test refund'),el('p','Remaining refundable '+money(remaining)),amount,reason,review,summary,confirm);details.append(section);
 }
-function renderCommerceReview(data){
+async function stockWrite(path,body,message){
+ if(busy)return;const stamp=++epoch;lock(true);let result='';
+ try{await api(path,{method:'POST',body});result=message;}
+ catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}result=errorText(e);}
+ finally{if(stamp===epoch)lock(false);}
+ if(stamp===epoch)await show('commerceReview',result);
+}
+function renderStockManagement(stock){
+ const p=panel('Skincare inventory — test stock');
+ p.append(el('p','Invented inventory only. Pending quotes reserve stock for 30 minutes. Paid reservations are retained until handoff or full refund. Refunds never automatically restock handed-off items.','fine'));
+ table(p,['Product','On hand','Reserved','Available','Receive test stock'],stock.records.map(r=>{
+  const controls=el('div'),qty=el('input');qty.type='number';qty.min='1';qty.max='10000';qty.step='1';qty.value='1';qty.setAttribute('aria-label','Receive quantity '+r.name);
+  const button=action('Receive '+r.name,()=>{const n=Number(qty.value);if(!Number.isSafeInteger(n)||n<1||n>10000){setStatus('Enter a valid stock quantity.');return;}stockWrite('/api/owner/test-retail-receive',{sku:r.sku,quantity:n,request_id:crypto.randomUUID()},'Test stock received.');});
+  controls.append(qty,button);
+  return [r.name,r.on_hand,r.reserved,r.available,controls];
+ }));
+}
+function renderCommerceReview(data,stock){
  const p=panel('Orders & payments — test accounting'),grid=el('div','','metrics');
  for(const [name,amount] of [['Simulated gross payments',data.totals.gross_cents],['Recorded refunds',data.totals.refund_cents],['Net simulated payments',data.totals.net_cents],['Open test quotes (not receivables)',data.totals.pending_cents]])metric(grid,name,money(amount));
  p.append(grid,el('p','Disposable records only. Not revenue, accounts receivable, tax records or real payments. '+data.totals.order_count+' orders; '+data.totals.expired_count+' expired quotes.','fine'));
@@ -467,6 +486,7 @@ function renderCommerceReview(data){
  const detail=o=>{const d=el('details');d.append(el('summary','Review order'));d.append(el('p','Order '+o.id.slice(-8)+' · '+textDate(o.created_at)),el('p','Payment event deliveries: '+o.event_count+'; duplicate deliveries are not additional payments.'),el('p','Subtotal '+money(o.subtotal_cents)+'; discount '+money(o.discount_cents)));
   if(o.kind==='membership')d.append(el('p','Issued quantity per paid period: '+o.credit_quantity),el('p','Period '+textDate(o.period_start)+' to '+textDate(o.period_end)),el('p','Credits consumed at refund (recorded maximum): '+o.refunded_consumed_credits),el('p','Recorded payment failures: '+o.failure_count),el('p',o.cancellation_effective_at?'Future renewal stopped effective '+textDate(o.cancellation_effective_at):'No cancellation recorded'));
   if(o.lines.length)table(d,['Item','Qty','Discount','Total'],o.lines.map(l=>[human(l.sku),l.quantity,money(l.discount_cents),money(l.total_cents)]));
+  if(o.stock_managed){d.append(el('p','Skincare: '+human(o.retail_status)+(o.iv_pending?' · IV clinical review pending':'')+'.'));if(stock&&o.retail_status==='reserved'&&o.state==='paid'&&o.refunded_cents===0)d.append(action('Record simulated skincare handoff',()=>stockWrite('/api/staff/test-retail-fulfill',{order_id:o.id},'Simulated skincare handoff recorded.')));}
   renderOwnerRefund(o,d);return d;};
  table(p,['Demo member','Order','Status','Amount','Refund','Net received','Details'],data.records.map(o=>[o.username,human(o.kind)+' · '+human(o.label),chip(o.status),money(o.amount_cents),money(o.refunded_cents),money(['paid','refunded'].includes(o.state)?o.amount_cents-o.refunded_cents:0),detail(o)]));
  const audit=panel('IV credit transaction audit');
@@ -475,6 +495,7 @@ function renderCommerceReview(data){
  if(!data.credit_actions_complete)audit.append(el('p','Most recent 100 credit actions shown.','fine'));
  const refunds=panel('Owner refund actions');table(refunds,['Order','Kind','Reason','Amount','When'],data.refund_actions.map(x=>[x.order_id.slice(-8),human(x.kind),human(x.reason),money(x.amount_cents),textDate(x.recorded_at)]));
  if(!data.refund_actions_complete)refunds.append(el('p','Most recent 100 owner actions shown.','fine'));
+ if(stock)renderStockManagement(stock);
 }
 function renderMembershipReview(data){
  const p=panel('Membership administration');
@@ -586,11 +607,12 @@ async function show(name,message=''){
  try{
   const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
+  const stock=retailOperations&&name==='cart'?(await api('/api/member/test-stock')).stock:retailOperations&&name==='commerceReview'?(await api('/api/owner/test-retail')).stock:null;
   const opts=name==='expenses'?await api('/api/owner/expense-options'):name==='memberVisits'?await api(memberTimeSelection?'/api/member/appointment-options':'/api/member/service-requests'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
   else if(name==='account'){const p=panel('Your synthetic account');if(data.account.username)p.append(el('p','Demo username: '+data.account.username));p.append(el('p','Account status: '+human(data.account.status)),el('p','Benefits: '+human(data.account.benefits)),el('p','Billing: '+human(data.account.billing)));if(data.account.membership)p.append(el('p','Membership: '+human(data.account.membership)),el('p','Plan interest: '+human(data.account.plan_interest)),el('p','Account creation is not paid enrollment. View the separate membership, IV benefits, appointments and receipts sections. No real membership or clinical treatment is activated.','fine'));}
-  else if(name==='cart')renderCart(data.cart,orders);
-  else if(name==='commerceReview')renderCommerceReview(data.commerce);
+  else if(name==='cart')renderCart(data.cart,orders,stock);
+  else if(name==='commerceReview')renderCommerceReview(data.commerce,stock);
   else if(name==='membershipReview')renderMembershipReview(data.review);
   else if(name==='customers')renderCustomers(data);
   else if(name==='memberCheckin')renderMemberCheckin();
@@ -629,7 +651,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
+ token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
  busy=false;startReceptionPolling();

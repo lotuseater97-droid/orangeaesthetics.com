@@ -11,14 +11,20 @@ const orders=`
   '[]'::jsonb AS lines,COALESCE(r.consumed_credits,(SELECT max(x.consumed_credits) FROM oa_private.fixture_membership_incremental_refunds x WHERE x.checkout_id=c.id),0) AS refunded_consumed_credits,
   ((SELECT count(*) FROM oa_private.fixture_membership_payment_events e WHERE e.checkout_id=c.id)+(SELECT count(*) FROM oa_private.fixture_stripe_membership_events e JOIN oa_private.fixture_stripe_membership_invoices i ON i.invoice_id=e.invoice_id WHERE i.checkout_id=c.id))::int AS event_count,c.subscription_id,
   (SELECT effective_at FROM oa_private.fixture_membership_cancellations x WHERE x.subscription_id=c.subscription_id) AS cancellation_effective_at,
-  ((SELECT count(*) FROM oa_private.fixture_membership_payment_failures f WHERE f.checkout_id=c.id)+(SELECT count(*) FROM oa_private.fixture_stripe_membership_events e JOIN oa_private.fixture_stripe_membership_invoices i ON i.invoice_id=e.invoice_id WHERE i.checkout_id=c.id AND e.result='failed'))::int AS failure_count,c.payment_source
+  ((SELECT count(*) FROM oa_private.fixture_membership_payment_failures f WHERE f.checkout_id=c.id)+(SELECT count(*) FROM oa_private.fixture_stripe_membership_events e JOIN oa_private.fixture_stripe_membership_invoices i ON i.invoice_id=e.invoice_id WHERE i.checkout_id=c.id AND e.result='failed'))::int AS failure_count,c.payment_source,false AS stock_managed,'not_applicable'::text AS retail_status,false AS iv_pending
  FROM oa_private.fixture_membership_checkouts c LEFT JOIN oa_private.fixture_membership_refunds r ON r.checkout_id=c.id
  UNION ALL
  SELECT p.id,p.member_id,'purchase',COALESCE(p.discount_plan,'one-time'),p.state,p.amount_cents,p.subtotal_cents,p.discount_cents,
   COALESCE((SELECT sum(x.amount_cents)::int FROM oa_private.fixture_test_purchase_refunds x WHERE x.purchase_id=p.id),0),p.created_at,p.expires_at,NULL::timestamptz,NULL::timestamptz,0,p.lines,0,
-  (SELECT count(*)::int FROM oa_private.fixture_test_purchase_events e WHERE e.purchase_id=p.id),NULL::uuid,NULL::timestamptz,0,'fixture'::text
+  (SELECT count(*)::int FROM oa_private.fixture_test_purchase_events e WHERE e.purchase_id=p.id),NULL::uuid,NULL::timestamptz,0,'fixture'::text,p.stock_managed,
+ CASE WHEN NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p.lines) l WHERE l->>'kind'='retail') THEN 'not_applicable'
+ WHEN NOT p.stock_managed THEN 'not_managed'
+ WHEN EXISTS(SELECT 1 FROM oa_private.fixture_retail_reservations r WHERE r.purchase_id=p.id) AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_retail_reservations r WHERE r.purchase_id=p.id AND r.movement_id IS NULL) THEN 'fulfilled'
+ WHEN p.state='refunded' THEN 'released'
+ ELSE 'reserved' END,
+ EXISTS(SELECT 1 FROM jsonb_array_elements(p.lines) l WHERE l->>'kind'='iv')
  FROM oa_private.fixture_member_test_purchases p`;
-const decorate=(o,at)=>({...o,status:o.state==='pending'&&o.payment_source==='stripe_test'?'provider_pending':o.state==='pending'&&new Date(o.expires_at).getTime()<=at?'expired':o.state==='paid'&&o.refunded_cents>0?'partially_refunded':o.state,clinical_clearance:'not_granted',fulfillment:'disabled'});
+const decorate=(o,at)=>({...o,status:o.state==='pending'&&o.payment_source==='stripe_test'?'provider_pending':o.state==='pending'&&new Date(o.expires_at).getTime()<=at?'expired':o.state==='paid'&&o.refunded_cents>0?'partially_refunded':o.state,clinical_clearance:'not_granted',fulfillment:o.stock_managed?(o.retail_status==='fulfilled'&&!o.iv_pending?'retail_completed':o.iv_pending?'iv_review_pending':'retail_pending'):'disabled'});
 export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseCheckout,checkoutRefunds,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||!/^fixture_[a-f0-9]{64}$/.test(secret??'')||!membershipPayment||!purchaseCheckout||!checkoutRefunds||typeof now!=='function')throw TypeError('Explicit disposable checkout configuration required');
  const member=actor=>{
@@ -27,7 +33,7 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
  };
  async function own(actor){
   const id=member(actor),at=now();
-  const rows=(await db.query('WITH orders AS ('+orders+') SELECT id,kind,label,state,amount_cents,subtotal_cents,discount_cents,refunded_cents,created_at,expires_at,period_start,period_end,credit_quantity,lines,subscription_id,cancellation_effective_at,failure_count,payment_source FROM orders WHERE member_id=$1 ORDER BY created_at DESC,id LIMIT 51',[id])).rows;
+  const rows=(await db.query('WITH orders AS ('+orders+') SELECT id,kind,label,state,amount_cents,subtotal_cents,discount_cents,refunded_cents,created_at,expires_at,period_start,period_end,credit_quantity,lines,subscription_id,cancellation_effective_at,failure_count,payment_source,stock_managed,retail_status,iv_pending FROM orders WHERE member_id=$1 ORDER BY created_at DESC,id LIMIT 51',[id])).rows;
   return {records:rows.slice(0,50).map(o=>decorate(o,at)),complete:rows.length<=50,mode:'synthetic_test'};
  }
  // A fixture-only simulator. Clients can confirm only a stored own-account quote, never supply a payment event.

@@ -15,7 +15,7 @@ const plans=new Map(JSON.parse(readFileSync(new URL('../catalog.json',import.met
 // Explicit synthetic eligibility, not a final commercial exclusion schedule.
 const discountedIV=new Set(['iv_basic_hydration','iv_mini_plenish','iv_full_plenish','iv_vitamin_c_zinc','iv_energy_recovery','iv_athlete_blend','iv_recovery_hydration','iv_glow','iv_luxe']);
 const view=o=>({id:o.id,checkout_ref:o.checkout_ref,lines:o.lines,subtotal_cents:o.subtotal_cents,discount_cents:o.discount_cents,amount_cents:o.amount_cents,discount_plan:o.discount_plan,state:o.state,mode:'synthetic_test',clinical_clearance:'not_granted',tax_shipping:'not_calculated',fulfillment:'disabled'});
-export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now()}={}){
+export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now(),retailOperations=null}={}){
  if(!isDisposablePostgres(db)||typeof secret!=='string'||!/^fixture_[a-f0-9]{64}$/.test(secret)||typeof now!=='function')throw TypeError('Explicit disposable checkout required');
  const tx=createPostgresTransactionRunner({pool:db.pool});
  const time=()=>{const t=now();if(!Number.isSafeInteger(t)||!Number.isFinite(new Date(t).getTime()))throw Error('Invalid fixture clock');return t;};
@@ -54,7 +54,8 @@ export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now()}={}){
    });
    const subtotal=lines.reduce((n,l)=>n+l.subtotal_cents,0),discount=lines.reduce((n,l)=>n+l.discount_cents,0),total=subtotal-discount;
    if(!Number.isSafeInteger(total)||total<1||total>99999999)fail('VALIDATION','Test total exceeds limit');
-   const row=(await q('INSERT INTO oa_private.fixture_member_test_purchases(member_id,cart_revision,checkout_ref,lines,subtotal_cents,discount_cents,amount_cents,discount_plan,created_at,expires_at) VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10) RETURNING *',[member,expected_revision,'cs_test_fixture_'+randomBytes(16).toString('hex'),JSON.stringify(lines),subtotal,discount,total,plan?.code??null,at,new Date(t+30*60000).toISOString()])).rows[0];
+   const row=(await q('INSERT INTO oa_private.fixture_member_test_purchases(member_id,cart_revision,checkout_ref,lines,subtotal_cents,discount_cents,amount_cents,discount_plan,created_at,expires_at,stock_managed) VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11) RETURNING *',[member,expected_revision,'cs_test_fixture_'+randomBytes(16).toString('hex'),JSON.stringify(lines),subtotal,discount,total,plan?.code??null,at,new Date(t+30*60000).toISOString(),!!retailOperations])).rows[0];
+   if(retailOperations)await retailOperations.reserve(q,row.id,lines,at);
    return view(row);
   });
  }
