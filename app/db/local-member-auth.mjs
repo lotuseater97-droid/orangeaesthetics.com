@@ -48,7 +48,7 @@ export function createLocalMemberAuth({db,now=()=>Date.now(),enableMemberTimeSel
  const checkoutRefunds=membershipTestSecret===null?null:createLocalCheckoutRefunds({db,secret:membershipTestSecret,now});
  const financialReviews=enableCheckoutSimulationForTests?createLocalFinancialReviews({db,now}):null;
  const checkoutReview=enableCheckoutSimulationForTests?createLocalCheckoutReview({db,secret:membershipTestSecret,membershipPayment,purchaseCheckout,checkoutRefunds,staffTimekeeping,now}):null;
- const businessRegisters=createLocalBusinessRegisters({db,now});
+ const businessRegisters=createLocalBusinessRegisters({db,now,retailOperations});
  const financialReport=createLocalFinancialReport({db,checkoutReview,staffTimekeeping,now});
  const dummySalt=randomBytes(16),dummyHash=randomBytes(32);
  const started=[];

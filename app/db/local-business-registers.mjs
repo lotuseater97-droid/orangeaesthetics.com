@@ -1,6 +1,9 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
+import {referenceCartCatalog} from '../lib/reference-member-cart-catalog.mjs';
+import {evaluatePurchase} from '../lib/purchasing-controls.mjs';
+import {proposeReorder} from '../lib/inventory-control.mjs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {createPostgresInvoiceCreateAdapter} from '../lib/postgres-invoice-creates.mjs';
@@ -17,9 +20,10 @@ const note=v=>typeof v==='string'&&v.trim().length>0&&v.length<=240;
 const number=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid recorded quantity or money');return n;};
 const dueDate=v=>{if(v===null)return null;try{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))throw Error();return parseBusinessLocalTime(v+'T23:59');}catch{fail('VALIDATION','Valid Pacific due date required');}};
 const paymentMethods=['cash','check','other'];
+const skincare=new Map(referenceCartCatalog.filter(x=>x.kind==='retail').map(x=>[x.sku,x]));
 const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
 const bounded=(rows,limit)=>({records:rows.slice(0,limit),complete:rows.length<=limit,persistent:true,mode:'synthetic_test'});
-export function createLocalBusinessRegisters({db,now=()=>Date.now()}={}){
+export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperations=null}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Disposable business registers required');
  const tx=createPostgresTransactionRunner({pool:db.pool}),stamp=()=>new Date(now()).toISOString();
  async function action(actor,kind,payload,roles,work){
@@ -163,15 +167,113 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now()}={}){
   guard(actor,['owner']);
   if(!uuid.test(p.expense_id??'')||!Array.isArray(p.receipt_ids)||p.receipt_ids.length<1||p.receipt_ids.length>30||p.receipt_ids.some(x=>!uuid.test(x??''))||new Set(p.receipt_ids).size!==p.receipt_ids.length||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed receipt-to-expense matching required');
   return action(actor,'supplier_match',{...p,receipt_ids:[...p.receipt_ids].sort()},['owner'],async q=>{
-   const e=(await q('SELECT id,category,status,amount_cents FROM public.oa_expenses WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.expense_id])).rows[0];
+   const e=(await q('SELECT id,category,status,amount_cents,vendor_id FROM public.oa_expenses WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.expense_id])).rows[0];
    if(!e||e.category!=='skincare_inventory'||!['approved','paid'].includes(e.status))fail('CONFLICT','Approved skincare supplier expense required');
    const rows=(await q('SELECT request_id,quantity,unit_cost_cents FROM oa_private.fixture_retail_receipts WHERE organization_id=$1 AND request_id=ANY($2::uuid[]) ORDER BY request_id FOR UPDATE',[org,p.receipt_ids])).rows;
    if(rows.length!==p.receipt_ids.length||rows.some(r=>r.unit_cost_cents===null))fail('CONFLICT','All receipts require known unit cost');
    if((await q('SELECT 1 FROM oa_private.fixture_supplier_receipt_matches WHERE expense_id=$1 OR receipt_id=ANY($2::uuid[])',[e.id,p.receipt_ids])).rows.length)fail('CONFLICT','Expense or stock receipt already matched');
+   const linkedVendors=(await q('SELECT DISTINCT o.vendor_id FROM oa_private.fixture_supplier_purchase_receipts r JOIN oa_private.fixture_supplier_purchase_orders o ON o.id=r.purchase_id WHERE r.receipt_id=ANY($1::uuid[]) AND o.organization_id=$2',[p.receipt_ids,org])).rows;
+   if(linkedVendors.some(v=>v.vendor_id!==e.vendor_id))fail('CONFLICT','Purchase-order receipt vendor must match expense vendor');
    const sum=rows.reduce((n,r)=>n+r.quantity*r.unit_cost_cents,0);if(!Number.isSafeInteger(sum)||sum!==number(e.amount_cents))fail('CONFLICT','Receipt costs must match the exact supplier expense');
    for(const r of rows)await q('INSERT INTO oa_private.fixture_supplier_receipt_matches(receipt_id,organization_id,expense_id,action_id) VALUES($1,$2,$3,$4)',[r.request_id,org,e.id,p.request_id]);
    return {id:e.id,matched_cents:sum,receipt_count:rows.length,mode:'synthetic_test'};
   });
  }
- return Object.freeze({list,taskCreate,taskChange,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch});
+ function procurement(actor,roles=['owner','manager']){guard(actor,roles);if(!retailOperations)fail('FORBIDDEN','Explicit disposable procurement required');}
+ async function purchaseOptions(actor){
+  procurement(actor);
+  await tx(async({query:q})=>{
+   await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Member demo organization') ON CONFLICT(id) DO NOTHING",[org]);
+   await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Synthetic vendor A') ON CONFLICT(id) DO NOTHING",[ids.vendor,org]);
+  });
+  const vendors=(await db.query('SELECT id,name AS label FROM public.oa_vendors WHERE organization_id=$1 ORDER BY name,id',[org])).rows;
+  const rows=(await db.query(`SELECT o.*,v.name AS vendor,
+   COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.sku) FROM (
+    SELECT l.sku,l.quantity,l.unit_cost_cents,COALESCE(sum(r.quantity),0)::int AS received_quantity,
+    COALESCE(sum(r.quantity) FILTER(WHERE m.receipt_id IS NOT NULL),0)::int AS matched_quantity
+    FROM oa_private.fixture_supplier_purchase_lines l LEFT JOIN oa_private.fixture_supplier_purchase_receipts pr ON pr.purchase_id=l.purchase_id AND pr.sku=l.sku
+    LEFT JOIN oa_private.fixture_retail_receipts r ON r.request_id=pr.receipt_id LEFT JOIN oa_private.fixture_supplier_receipt_matches m ON m.receipt_id=r.request_id
+    WHERE l.purchase_id=o.id GROUP BY l.sku,l.quantity,l.unit_cost_cents
+   ) x),'[]'::jsonb) AS lines
+   FROM oa_private.fixture_supplier_purchase_orders o JOIN public.oa_vendors v ON v.id=o.vendor_id AND v.organization_id=o.organization_id WHERE o.organization_id=$1 ORDER BY o.created_at DESC,o.id LIMIT 101`,[org])).rows;
+  const records=rows.slice(0,100).map(o=>{
+   const received_cents=o.lines.reduce((n,l)=>n+l.received_quantity*l.unit_cost_cents,0),matched_cents=o.lines.reduce((n,l)=>n+l.matched_quantity*l.unit_cost_cents,0);
+   return {...o,received_cents,matched_cents,delivery_status:o.status==='cancelled'?'cancelled':received_cents===o.total_cents?'received':received_cents?'partially_received':'not_received',supplier_match_complete:o.status==='received'&&matched_cents===o.total_cents,can_approve:o.status==='submitted'&&o.requested_by!==actor.user_id&&(actor.role==='owner'||o.total_cents<=50000),can_order:o.status==='approved',can_cancel:['submitted','approved','ordered'].includes(o.status)&&received_cents===0&&(actor.role==='owner'||o.requested_by===actor.user_id)};
+  });
+  const policies=(await db.query(`SELECT i.sku,i.reorder_threshold,p.target_stock,p.pack_size,p.revision_id FROM public.oa_inventory_items i JOIN oa_private.fixture_reorder_policies p ON p.item_id=i.id AND p.organization_id=i.organization_id WHERE i.organization_id=$1`,[org])).rows;
+  const inbound=(await db.query(`SELECT l.sku,COALESCE(sum(l.quantity-COALESCE((SELECT sum(r.quantity) FROM oa_private.fixture_supplier_purchase_receipts pr JOIN oa_private.fixture_retail_receipts r ON r.request_id=pr.receipt_id WHERE pr.purchase_id=l.purchase_id AND pr.sku=l.sku),0)) FILTER(WHERE o.status='submitted'),0)::text AS pending,
+   COALESCE(sum(l.quantity-COALESCE((SELECT sum(r.quantity) FROM oa_private.fixture_supplier_purchase_receipts pr JOIN oa_private.fixture_retail_receipts r ON r.request_id=pr.receipt_id WHERE pr.purchase_id=l.purchase_id AND pr.sku=l.sku),0)) FILTER(WHERE o.status IN ('approved','ordered')),0)::text AS committed
+   FROM oa_private.fixture_supplier_purchase_lines l JOIN oa_private.fixture_supplier_purchase_orders o ON o.id=l.purchase_id WHERE o.organization_id=$1 AND o.status IN ('submitted','approved','ordered') GROUP BY l.sku`,[org])).rows;
+  const pm=new Map(policies.map(r=>[r.sku,r])),im=new Map(inbound.map(r=>[r.sku,r]));
+  const stock=(await retailOperations.purchasingStock(actor)).map(r=>{
+   const policy=pm.get(r.sku),pending=number(im.get(r.sku)?.pending??0),committed=number(im.get(r.sku)?.committed??0);
+   return {...r,target_stock:policy?.target_stock??null,pack_size:policy?.pack_size??1,revision_id:policy?.revision_id??null,pending,committed,suggested_quantity:policy?proposeReorder({on_hand:r.available+pending+committed,reorder_threshold:r.reorder_threshold,target_stock:policy.target_stock,pack_size:policy.pack_size}):null};
+  });
+  return {vendors,records,stock,complete:rows.length<=100,manager_limit_cents:50000,mode:'synthetic_test'};
+ }
+ async function purchaseCreate(actor,p){
+  procurement(actor);
+  if(!uuid.test(p.vendor_id??'')||!Array.isArray(p.lines)||p.lines.length<1||p.lines.length>13||p.lines.some(l=>!l||Object.keys(l).sort().join('|')!=='quantity|sku|unit_cost_cents'||!skincare.has(l.sku)||!Number.isSafeInteger(l.quantity)||l.quantity<1||l.quantity>10000||!Number.isSafeInteger(l.unit_cost_cents)||l.unit_cost_cents<1||l.unit_cost_cents>10000000)||new Set(p.lines.map(l=>l.sku)).size!==p.lines.length||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed invented purchase request required');
+  const lines=p.lines.slice().sort((a,b)=>a.sku.localeCompare(b.sku)),total=lines.reduce((n,l)=>n+l.quantity*l.unit_cost_cents,0);
+  if(!Number.isSafeInteger(total)||total<1||total>10000000)fail('VALIDATION','Purchase amount exceeds fixture limit');
+  return action(actor,'purchase_create',{...p,lines},['owner','manager'],async(q,at)=>{
+   if(!(await q('SELECT 1 FROM public.oa_vendors WHERE organization_id=$1 AND id=$2',[org,p.vendor_id])).rows.length)fail('NOT_FOUND','Invented supplier unavailable');
+   await q("INSERT INTO oa_private.fixture_supplier_purchase_orders(id,organization_id,vendor_id,requested_by,status,total_cents,created_at) VALUES($1,$2,$3,$4,'submitted',$5,$6)",[p.request_id,org,p.vendor_id,actor.user_id,total,at]);
+   for(const l of lines)await q('INSERT INTO oa_private.fixture_supplier_purchase_lines(purchase_id,organization_id,sku,quantity,unit_cost_cents) VALUES($1,$2,$3,$4,$5)',[p.request_id,org,l.sku,l.quantity,l.unit_cost_cents]);
+   return {id:p.request_id,status:'submitted',total_cents:total,mode:'synthetic_test'};
+  });
+ }
+ async function purchaseChange(actor,p){
+  procurement(actor);
+  if(!uuid.test(p.id??'')||!['submitted','approved','ordered'].includes(p.expected_status)||!['approved','ordered','cancelled'].includes(p.to)||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed purchase transition required');
+  return action(actor,'purchase_change',p,['owner','manager'],async(q,at)=>{
+   const o=(await q('SELECT * FROM oa_private.fixture_supplier_purchase_orders WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.id])).rows[0];
+   if(!o)fail('NOT_FOUND','Purchase request unavailable');
+   if(o.status!==p.expected_status)fail('CONFLICT','Purchase state changed; refresh');
+   if(p.to==='approved'){
+    if(o.status!=='submitted'||!evaluatePurchase({request:o,approvals:[{purchase_id:o.id,organization_id:org,decision:'approved',role:actor.role,actor_id:actor.user_id,active_staff:true}]}).approval_satisfied)fail('CONFLICT','Independent authorized approval required');
+    await q("UPDATE oa_private.fixture_supplier_purchase_orders SET status='approved',approved_by=$2,approved_role=$3,approved_at=$4 WHERE id=$1",[o.id,actor.user_id,actor.role,at]);
+   }else if(p.to==='ordered'){
+    if(o.status!=='approved')fail('CONFLICT','Approved request required');
+    await q("UPDATE oa_private.fixture_supplier_purchase_orders SET status='ordered' WHERE id=$1",[o.id]);
+   }else{
+    if(actor.role!=='owner'&&o.requested_by!==actor.user_id)fail('FORBIDDEN','Owner or requester cancellation required');
+    if((await q('SELECT 1 FROM oa_private.fixture_supplier_purchase_receipts WHERE purchase_id=$1',[o.id])).rows.length)fail('CONFLICT','Received goods require separate remainder review');
+    await q("UPDATE oa_private.fixture_supplier_purchase_orders SET status='cancelled' WHERE id=$1",[o.id]);
+   }
+   return {id:o.id,status:p.to,mode:'synthetic_test'};
+  });
+ }
+ async function purchaseReceive(actor,p){
+  procurement(actor,['owner']);
+  if(!uuid.test(p.id??'')||!skincare.has(p.sku)||!Number.isSafeInteger(p.quantity)||p.quantity<1||p.quantity>10000||!Number.isSafeInteger(p.expected_received)||p.expected_received<0||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed partial supplier delivery required');
+  return action(actor,'purchase_receive',p,['owner'],async q=>{
+   const o=(await q('SELECT * FROM oa_private.fixture_supplier_purchase_orders WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.id])).rows[0];
+   if(!o||o.status!=='ordered')fail('CONFLICT','Ordered purchase required');
+   const l=(await q('SELECT * FROM oa_private.fixture_supplier_purchase_lines WHERE purchase_id=$1 AND sku=$2',[o.id,p.sku])).rows[0];
+   if(!l)fail('NOT_FOUND','Purchase line unavailable');
+   const received=number((await q('SELECT COALESCE(sum(r.quantity),0) AS n FROM oa_private.fixture_supplier_purchase_receipts pr JOIN oa_private.fixture_retail_receipts r ON r.request_id=pr.receipt_id WHERE pr.purchase_id=$1 AND pr.sku=$2',[o.id,p.sku])).rows[0].n);
+   if(received!==p.expected_received||p.quantity>l.quantity-received)fail('CONFLICT','Delivery changed or exceeds ordered quantity');
+   const receipt=await retailOperations.receiveInTransaction(q,actor,{sku:p.sku,quantity:p.quantity,unit_cost_cents:l.unit_cost_cents,request_id:p.request_id},false);
+   await q('INSERT INTO oa_private.fixture_supplier_purchase_receipts(receipt_id,purchase_id,sku) VALUES($1,$2,$3)',[p.request_id,o.id,p.sku]);
+   const remaining=number((await q('SELECT COALESCE(sum(l.quantity-COALESCE((SELECT sum(r.quantity) FROM oa_private.fixture_supplier_purchase_receipts pr JOIN oa_private.fixture_retail_receipts r ON r.request_id=pr.receipt_id WHERE pr.purchase_id=l.purchase_id AND pr.sku=l.sku),0)),0) AS n FROM oa_private.fixture_supplier_purchase_lines l WHERE l.purchase_id=$1',[o.id])).rows[0].n);
+   if(!remaining)await q("UPDATE oa_private.fixture_supplier_purchase_orders SET status='received' WHERE id=$1",[o.id]);
+   return {id:o.id,receipt_id:p.request_id,movement_id:receipt.movement_id,status:remaining?'ordered':'received',received_quantity:received+p.quantity,remaining_units:remaining,mode:'synthetic_test'};
+  });
+ }
+ async function reorderPolicy(actor,p){
+  procurement(actor,['owner']);
+  if(!skincare.has(p.sku)||!Number.isSafeInteger(p.reorder_threshold)||p.reorder_threshold<0||p.reorder_threshold>100000||!Number.isSafeInteger(p.target_stock)||p.target_stock<p.reorder_threshold||p.target_stock>100000||!Number.isSafeInteger(p.pack_size)||p.pack_size<1||p.pack_size>10000||p.expected_revision!==null&&!uuid.test(p.expected_revision??'')||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed inventory reorder policy required');
+  return action(actor,'reorder_policy',p,['owner'],async q=>{
+   const item=skincare.get(p.sku);
+   await q('INSERT INTO public.oa_inventory_items(organization_id,sku,description,reorder_threshold) VALUES($1,$2,$3,0) ON CONFLICT(organization_id,sku) DO NOTHING',[org,p.sku,item.name+' '+item.size]);
+   const r=(await q('SELECT id FROM public.oa_inventory_items WHERE organization_id=$1 AND sku=$2 FOR UPDATE',[org,p.sku])).rows[0];
+   const prior=(await q('SELECT revision_id FROM oa_private.fixture_reorder_policies WHERE organization_id=$1 AND item_id=$2',[org,r.id])).rows[0];
+   if((prior?.revision_id??null)!==p.expected_revision)fail('CONFLICT','Reorder policy changed; refresh');
+   await q('UPDATE public.oa_inventory_items SET reorder_threshold=$3 WHERE organization_id=$1 AND id=$2',[org,r.id,p.reorder_threshold]);
+   await q('INSERT INTO oa_private.fixture_reorder_policies(organization_id,item_id,target_stock,pack_size,revision_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(organization_id,item_id) DO UPDATE SET target_stock=excluded.target_stock,pack_size=excluded.pack_size,revision_id=excluded.revision_id',[org,r.id,p.target_stock,p.pack_size,p.request_id]);
+   return {sku:p.sku,revision_id:p.request_id,reorder_threshold:p.reorder_threshold,target_stock:p.target_stock,pack_size:p.pack_size,mode:'synthetic_test'};
+  });
+ }
+ return Object.freeze({list,taskCreate,taskChange,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,reorderPolicy});
 }

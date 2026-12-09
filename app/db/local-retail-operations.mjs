@@ -35,6 +35,7 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
   return {records:(await list()).map(r=>({sku:r.sku,available:r.available})),mode:'synthetic_test'};
  }
  async function owner(actor){worker(actor,['owner']);return {records:await list(),mode:'synthetic_test'};}
+ async function purchasingStock(actor){worker(actor,['owner','manager']);return list();}
  // Called INSIDE purchase reservation transaction, after member/cart lock. SKU locks are always ordered.
  async function reserve(query,order,lines){
   const items=lines.filter(x=>x.kind==='retail').sort((a,b)=>a.sku.localeCompare(b.sku));
@@ -55,13 +56,12 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
   for(const row of rows){const b=await stock(query,row.item_id,when);if(b.reserved<row.quantity||b.on_hand<row.quantity)fail('CONFLICT','Test stock reservation unavailable');}
   return when;
  }
- async function receive(actor,{sku,quantity,request_id,unit_cost_cents=null}={}){
+ async function receiveInTransaction(q,actor,{sku,quantity,request_id,unit_cost_cents=null}={},allowReplay=true){
   worker(actor,['owner']);
   if(!retail.has(sku)||!Number.isSafeInteger(quantity)||quantity<1||quantity>10000||!uuid.test(request_id??'')||unit_cost_cents!==null&&(!Number.isSafeInteger(unit_cost_cents)||unit_cost_cents<0||unit_cost_cents>99999999))fail('VALIDATION','Invalid test stock receipt');
-  return tx(async({query:q})=>{
    await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-stock-receipt:'+request_id]);
    const existing=(await q('SELECT r.quantity,r.movement_id,r.unit_cost_cents,i.sku FROM oa_private.fixture_retail_receipts r JOIN public.oa_inventory_items i ON i.id=r.item_id AND i.organization_id=r.organization_id WHERE r.request_id=$1',[request_id])).rows[0];
-   if(existing){if(existing.sku!==sku||existing.quantity!==quantity||existing.unit_cost_cents!==unit_cost_cents)fail('CONFLICT','Stock receipt identity mismatch');return {...existing,mode:'synthetic_test'};}
+   if(existing){if(!allowReplay||(await q('SELECT 1 FROM oa_private.fixture_supplier_purchase_receipts WHERE receipt_id=$1',[request_id])).rows.length||existing.sku!==sku||existing.quantity!==quantity||existing.unit_cost_cents!==unit_cost_cents)fail('CONFLICT','Stock receipt identity mismatch');return {...existing,mode:'synthetic_test'};}
    await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Member demo organization') ON CONFLICT(id) DO NOTHING",[org]);
    const item=retail.get(sku);
    await q('INSERT INTO public.oa_inventory_items(organization_id,sku,description,reorder_threshold) VALUES($1,$2,$3,0) ON CONFLICT(organization_id,sku) DO NOTHING',[org,sku,item.name+' '+item.size]);
@@ -70,8 +70,8 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
    const movement=(await q("INSERT INTO public.oa_inventory_movements(organization_id,item_id,quantity_delta,reason,created_at) VALUES($1,$2,$3,'fixture_retail_receipt',$4) RETURNING id",[org,id,quantity,when])).rows[0].id;
    await q('INSERT INTO oa_private.fixture_retail_receipts(request_id,organization_id,item_id,movement_id,quantity,actor_id,received_at,unit_cost_cents) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[request_id,org,id,movement,quantity,actor.user_id,when,unit_cost_cents]);
    return {sku,quantity,unit_cost_cents,movement_id:movement,mode:'synthetic_test'};
-  });
  }
+ async function receive(actor,payload){return tx(({query:q})=>receiveInTransaction(q,actor,payload));}
  async function fulfill(actor,{order_id}={}){
   worker(actor,['owner','manager']);
   if(!uuid.test(order_id??''))fail('VALIDATION','Invalid test purchase');
@@ -124,5 +124,5 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
    return {request_id,order_id,sku,quantity,disposition,movement_id:movement,mode:'synthetic_test'};
   });
  }
- return Object.freeze({availability,owner,reserve,verifyPayment,receive,fulfill,recordReturn});
+ return Object.freeze({availability,owner,purchasingStock,reserve,verifyPayment,receive,receiveInTransaction,fulfill,recordReturn});
 }

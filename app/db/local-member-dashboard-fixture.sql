@@ -342,3 +342,52 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_receipt_matches (
 );
 ALTER TABLE oa_private.fixture_supplier_receipt_matches ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_supplier_receipt_matches FROM PUBLIC,anon,authenticated;
+
+-- Synthetic supplier procurement. Existing retail receipt/movement and expense registers remain authoritative.
+ALTER TABLE oa_private.fixture_business_record_actions DROP CONSTRAINT IF EXISTS fixture_business_record_actions_kind_check;
+ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy'));
+CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_orders (
+ id uuid PRIMARY KEY,
+ organization_id uuid NOT NULL REFERENCES public.oa_organizations(id),
+ vendor_id uuid NOT NULL,
+ requested_by uuid NOT NULL,
+ status text NOT NULL CHECK(status IN ('submitted','approved','ordered','received','cancelled')),
+ total_cents integer NOT NULL CHECK(total_cents BETWEEN 1 AND 10000000),
+ created_at timestamptz NOT NULL,
+ approved_by uuid,
+ approved_role text CHECK(approved_role IN ('owner','manager')),
+ approved_at timestamptz,
+ FOREIGN KEY(organization_id,vendor_id) REFERENCES public.oa_vendors(organization_id,id),
+ UNIQUE(organization_id,id),
+ CHECK((approved_by IS NULL AND approved_role IS NULL AND approved_at IS NULL) OR (approved_by IS NOT NULL AND approved_role IS NOT NULL AND approved_at IS NOT NULL AND approved_by<>requested_by)),
+ CHECK(status NOT IN ('approved','ordered','received') OR approved_by IS NOT NULL)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_lines (
+ purchase_id uuid NOT NULL,
+ organization_id uuid NOT NULL,
+ sku text NOT NULL,
+ quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10000),
+ unit_cost_cents integer NOT NULL CHECK(unit_cost_cents BETWEEN 1 AND 10000000),
+ PRIMARY KEY(purchase_id,sku),
+ FOREIGN KEY(organization_id,purchase_id) REFERENCES oa_private.fixture_supplier_purchase_orders(organization_id,id)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_receipts (
+ receipt_id uuid PRIMARY KEY REFERENCES oa_private.fixture_retail_receipts(request_id),
+ purchase_id uuid NOT NULL,
+ sku text NOT NULL,
+ FOREIGN KEY(purchase_id,sku) REFERENCES oa_private.fixture_supplier_purchase_lines(purchase_id,sku)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_reorder_policies (
+ organization_id uuid NOT NULL,
+ item_id uuid NOT NULL,
+ target_stock integer NOT NULL CHECK(target_stock BETWEEN 0 AND 100000),
+ pack_size integer NOT NULL CHECK(pack_size BETWEEN 1 AND 10000),
+ revision_id uuid NOT NULL REFERENCES oa_private.fixture_business_record_actions(request_id) DEFERRABLE INITIALLY DEFERRED,
+ PRIMARY KEY(organization_id,item_id),
+ FOREIGN KEY(organization_id,item_id) REFERENCES public.oa_inventory_items(organization_id,id)
+);
+ALTER TABLE oa_private.fixture_supplier_purchase_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_supplier_purchase_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_supplier_purchase_receipts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_reorder_policies ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_supplier_purchase_orders,oa_private.fixture_supplier_purchase_lines,oa_private.fixture_supplier_purchase_receipts,oa_private.fixture_reorder_policies FROM PUBLIC,anon,authenticated;
