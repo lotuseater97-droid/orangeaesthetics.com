@@ -106,7 +106,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  if(memberAuth?.membershipPayment)routes.push({method:'POST',path:'/api/member/test-membership-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.purchaseCheckout)routes.push({method:'POST',path:'/api/member/test-purchase-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.checkoutReview)routes.push({method:'GET',path:'/api/member/test-orders',access:'own disposable test orders'},{method:'POST',path:'/api/member/test-checkout-confirm',access:'explicit local simulator only'},{method:'GET',path:'/api/owner/test-commerce',access:'MFA owner disposable accounting'},{method:'POST',path:'/api/owner/test-refund',access:'MFA owner explicit synthetic refund'},{method:'POST',path:'/api/member/test-membership-cancel',access:'own disposable renewal cancellation'});
- if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/member/test-stock',access:'own demo member stock availability'},{method:'GET',path:'/api/owner/test-retail',access:'MFA owner retail stock'},{method:'POST',path:'/api/owner/test-retail-receive',access:'MFA owner test stock receipt'},{method:'POST',path:'/api/staff/test-retail-fulfill',access:'MFA owner or manager test skincare handoff'});
+ if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/member/test-stock',access:'own demo member stock availability'},{method:'GET',path:'/api/owner/test-retail',access:'MFA owner retail stock'},{method:'POST',path:'/api/owner/test-retail-receive',access:'MFA owner test stock receipt'},{method:'POST',path:'/api/owner/test-retail-return',access:'MFA owner reviewed physical return'},{method:'POST',path:'/api/staff/test-retail-fulfill',access:'MFA owner or manager test skincare handoff'});
  if(memberAuth?.paidIvFulfillment)routes.push({method:'GET',path:'/api/staff/test-paid-iv',access:'verified test staff IV workflow'},{method:'POST',path:'/api/staff/test-paid-iv/authorize',access:'fixture clinician separate review'},{method:'POST',path:'/api/staff/test-paid-iv/complete',access:'fixture clinician separate completion'});
  const trusted=sessions.map(s=>{
   if(!tokenPattern.test(s.token??'')||!uuid.test(s.user_id??'')||!uuid.test(s.organization_id??'')||!Number.isSafeInteger(s.expiresAt)||typeof s.mfaVerified!=='boolean'||typeof s.active!=='boolean')throw TypeError('Invalid synthetic session');
@@ -234,10 +234,14 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    }
    if(path==='/api/member/test-stock'){queryParams(url,[]);return json(200,{stock:await memberAuth.retailOperations.availability(actor)});}
    if(path==='/api/owner/test-retail'){queryParams(url,[]);await owner(token);return json(200,{stock:await memberAuth.retailOperations.owner(actor)});}
+   if(path==='/api/owner/test-retail-return'){
+    queryParams(url,[]);await owner(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');const payload=await readJson(req);
+    if(!exact(payload,['order_id','sku','quantity','disposition','reason','request_id','reviewed']))fail('VALIDATION','Invalid test return');return json(200,{return:await memberAuth.retailOperations.recordReturn(actor,payload)});
+   }
    if(path==='/api/owner/test-retail-receive'||path==='/api/staff/test-retail-fulfill'){
     queryParams(url,[]);await workforce(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const payload=await readJson(req);
-    if(path.endsWith('receive')){await owner(token);if(!exact(payload,['sku','quantity','request_id']))fail('VALIDATION','Invalid stock receipt');return json(200,{receipt:await memberAuth.retailOperations.receive(actor,payload)});}
+    if(path.endsWith('receive')){await owner(token);if(!exact(payload,['sku','quantity','request_id'])&&!exact(payload,['sku','quantity','request_id','unit_cost_cents']))fail('VALIDATION','Invalid stock receipt');return json(200,{receipt:await memberAuth.retailOperations.receive(actor,payload)});}
     if(!exact(payload,['order_id']))fail('VALIDATION','Invalid retail fulfillment');return json(200,{fulfillment:await memberAuth.retailOperations.fulfill(actor,payload)});
    }
    if(path==='/api/owner/test-refund'){

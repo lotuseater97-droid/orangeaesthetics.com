@@ -4,6 +4,7 @@ import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runne
 import {referenceCartCatalog} from '../lib/reference-member-cart-catalog.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
+import {allocateRetailCost,allocateRetailReturn} from './local-retail-costs.mjs';
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const org=syntheticIds.org,retail=new Map(referenceCartCatalog.filter(x=>x.kind==='retail').map(x=>[x.sku,x]));
@@ -54,21 +55,21 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
   for(const row of rows){const b=await stock(query,row.item_id,when);if(b.reserved<row.quantity||b.on_hand<row.quantity)fail('CONFLICT','Test stock reservation unavailable');}
   return when;
  }
- async function receive(actor,{sku,quantity,request_id}={}){
+ async function receive(actor,{sku,quantity,request_id,unit_cost_cents=null}={}){
   worker(actor,['owner']);
-  if(!retail.has(sku)||!Number.isSafeInteger(quantity)||quantity<1||quantity>10000||!uuid.test(request_id??''))fail('VALIDATION','Invalid test stock receipt');
+  if(!retail.has(sku)||!Number.isSafeInteger(quantity)||quantity<1||quantity>10000||!uuid.test(request_id??'')||unit_cost_cents!==null&&(!Number.isSafeInteger(unit_cost_cents)||unit_cost_cents<0||unit_cost_cents>99999999))fail('VALIDATION','Invalid test stock receipt');
   return tx(async({query:q})=>{
    await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-stock-receipt:'+request_id]);
-   const existing=(await q('SELECT r.quantity,r.movement_id,i.sku FROM oa_private.fixture_retail_receipts r JOIN public.oa_inventory_items i ON i.id=r.item_id AND i.organization_id=r.organization_id WHERE r.request_id=$1',[request_id])).rows[0];
-   if(existing){if(existing.sku!==sku||existing.quantity!==quantity)fail('CONFLICT','Stock receipt identity mismatch');return {...existing,mode:'synthetic_test'};}
+   const existing=(await q('SELECT r.quantity,r.movement_id,r.unit_cost_cents,i.sku FROM oa_private.fixture_retail_receipts r JOIN public.oa_inventory_items i ON i.id=r.item_id AND i.organization_id=r.organization_id WHERE r.request_id=$1',[request_id])).rows[0];
+   if(existing){if(existing.sku!==sku||existing.quantity!==quantity||existing.unit_cost_cents!==unit_cost_cents)fail('CONFLICT','Stock receipt identity mismatch');return {...existing,mode:'synthetic_test'};}
    await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Member demo organization') ON CONFLICT(id) DO NOTHING",[org]);
    const item=retail.get(sku);
    await q('INSERT INTO public.oa_inventory_items(organization_id,sku,description,reorder_threshold) VALUES($1,$2,$3,0) ON CONFLICT(organization_id,sku) DO NOTHING',[org,sku,item.name+' '+item.size]);
    const id=(await q('SELECT id FROM public.oa_inventory_items WHERE organization_id=$1 AND sku=$2 FOR UPDATE',[org,sku])).rows[0].id;
    const when=at(),b=await stock(q,id,when);if(b.on_hand+quantity>1000000)fail('CONFLICT','Test stock exceeds fixture limit');
    const movement=(await q("INSERT INTO public.oa_inventory_movements(organization_id,item_id,quantity_delta,reason,created_at) VALUES($1,$2,$3,'fixture_retail_receipt',$4) RETURNING id",[org,id,quantity,when])).rows[0].id;
-   await q('INSERT INTO oa_private.fixture_retail_receipts(request_id,organization_id,item_id,movement_id,quantity,actor_id,received_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[request_id,org,id,movement,quantity,actor.user_id,when]);
-   return {sku,quantity,movement_id:movement,mode:'synthetic_test'};
+   await q('INSERT INTO oa_private.fixture_retail_receipts(request_id,organization_id,item_id,movement_id,quantity,actor_id,received_at,unit_cost_cents) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[request_id,org,id,movement,quantity,actor.user_id,when,unit_cost_cents]);
+   return {sku,quantity,unit_cost_cents,movement_id:movement,mode:'synthetic_test'};
   });
  }
  async function fulfill(actor,{order_id}={}){
@@ -91,10 +92,37 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
     await q('SELECT id FROM public.oa_inventory_items WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,row.item_id]);
     const b=await stock(q,row.item_id,when);if(b.on_hand<row.quantity||b.reserved<row.quantity)fail('CONFLICT','Reserved skincare stock unavailable');
     const movement=(await q("INSERT INTO public.oa_inventory_movements(organization_id,item_id,quantity_delta,reason,created_at) VALUES($1,$2,$3,'fixture_retail_fulfillment',$4) RETURNING id",[org,row.item_id,-row.quantity,when])).rows[0].id;
+    await allocateRetailCost(q,{purchase_id:order_id,item_id:row.item_id,organization_id:org,quantity:row.quantity});
     await q('UPDATE oa_private.fixture_retail_reservations SET movement_id=$3,fulfilled_at=$4,fulfilled_by=$5 WHERE purchase_id=$1 AND item_id=$2 AND movement_id IS NULL',[order_id,row.item_id,movement,when,actor.user_id]);
    }
    return {order_id,retail_status:'fulfilled',iv_pending:order.lines.some(l=>l.kind==='iv'),mode:'synthetic_test'};
   });
  }
- return Object.freeze({availability,owner,reserve,verifyPayment,receive,fulfill});
+ // A physical return is not a refund; damaged/opened stock never re-enters sellable inventory.
+ async function recordReturn(actor,{order_id,sku,quantity,disposition,reason,request_id,reviewed}={}){
+  worker(actor,['owner']);
+  if(!uuid.test(order_id??'')||!uuid.test(request_id??'')||!retail.has(sku)||!Number.isSafeInteger(quantity)||quantity<1||quantity>10||!['resellable','not_resellable'].includes(disposition)||!['customer_return','wrong_item','damaged','test_correction'].includes(reason)||reviewed!==true||reason==='damaged'&&disposition==='resellable')fail('VALIDATION','Reviewed synthetic return required');
+  return tx(async({query:q})=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-retail-return:'+request_id]);
+   const initial=(await q('SELECT member_id FROM oa_private.fixture_member_test_purchases WHERE id=$1',[order_id])).rows[0];if(!initial)fail('NOT_FOUND','Test purchase unavailable');
+   await q('SELECT id FROM oa_private.fixture_member_accounts WHERE id=$1 FOR UPDATE',[initial.member_id]);
+   const order=(await q('SELECT * FROM oa_private.fixture_member_test_purchases WHERE id=$1 FOR UPDATE',[order_id])).rows[0];
+   const row=(await q('SELECT r.* FROM oa_private.fixture_retail_reservations r JOIN public.oa_inventory_items i ON i.id=r.item_id AND i.organization_id=r.organization_id WHERE r.purchase_id=$1 AND r.organization_id=$2 AND i.sku=$3',[order_id,org,sku])).rows[0];
+   if(!order?.stock_managed||!['paid','refunded'].includes(order.state)||!row?.movement_id)fail('CONFLICT','Previously fulfilled test skincare required');
+   await q('SELECT id FROM public.oa_inventory_items WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,row.item_id]);
+   const prior=(await q('SELECT * FROM oa_private.fixture_retail_returns WHERE request_id=$1',[request_id])).rows[0];
+   if(prior){if(prior.purchase_id!==order_id||prior.item_id!==row.item_id||prior.quantity!==quantity||prior.disposition!==disposition||prior.reason!==reason)fail('CONFLICT','Return request identity mismatch');return {request_id,order_id,sku,quantity,disposition,movement_id:prior.movement_id,mode:'synthetic_test'};}
+   const used=(await q('SELECT COALESCE(sum(quantity),0)::int AS n FROM oa_private.fixture_retail_returns WHERE purchase_id=$1 AND item_id=$2',[order_id,row.item_id])).rows[0].n;
+   if(used+quantity>row.quantity)fail('CONFLICT','Return exceeds fulfilled quantity');
+   const when=at();let movement=null;
+   if(disposition==='resellable'){
+    const b=await stock(q,row.item_id,when);if(b.on_hand+quantity>1000000)fail('CONFLICT','Test stock exceeds fixture limit');
+    movement=(await q("INSERT INTO public.oa_inventory_movements(organization_id,item_id,quantity_delta,reason,created_at) VALUES($1,$2,$3,'fixture_retail_return',$4) RETURNING id",[org,row.item_id,quantity,when])).rows[0].id;
+   }
+   await q('INSERT INTO oa_private.fixture_retail_returns(request_id,purchase_id,organization_id,item_id,quantity,disposition,reason,movement_id,actor_id,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[request_id,order_id,org,row.item_id,quantity,disposition,reason,movement,actor.user_id,when]);
+   await allocateRetailReturn(q,{request_id,purchase_id:order_id,item_id:row.item_id,quantity});
+   return {request_id,order_id,sku,quantity,disposition,movement_id:movement,mode:'synthetic_test'};
+  });
+ }
+ return Object.freeze({availability,owner,reserve,verifyPayment,receive,fulfill,recordReturn});
 }

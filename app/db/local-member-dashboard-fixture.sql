@@ -242,6 +242,7 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_retail_receipts (
  item_id uuid NOT NULL,
  movement_id uuid NOT NULL UNIQUE,
  quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10000),
+ unit_cost_cents integer CHECK(unit_cost_cents BETWEEN 0 AND 99999999),
  actor_id uuid NOT NULL,
  received_at timestamptz NOT NULL,
  FOREIGN KEY(organization_id,item_id) REFERENCES public.oa_inventory_items(organization_id,id),
@@ -266,3 +267,40 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_commerce_invoice_links (
 );
 ALTER TABLE oa_private.fixture_commerce_invoice_links ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_commerce_invoice_links FROM PUBLIC,anon,authenticated;
+
+-- Retained FIFO cost allocations and separately reviewed physical returns. Disposable only.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_retail_cost_allocations (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ purchase_id uuid NOT NULL,
+ item_id uuid NOT NULL,
+ receipt_id uuid REFERENCES oa_private.fixture_retail_receipts(request_id),
+ quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10),
+ unit_cost_cents integer CHECK(unit_cost_cents BETWEEN 0 AND 99999999),
+ FOREIGN KEY(purchase_id,item_id) REFERENCES oa_private.fixture_retail_reservations(purchase_id,item_id),
+ CHECK(receipt_id IS NOT NULL OR unit_cost_cents IS NULL)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_retail_returns (
+ request_id uuid PRIMARY KEY,
+ purchase_id uuid NOT NULL,
+ organization_id uuid NOT NULL,
+ item_id uuid NOT NULL,
+ quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10),
+ disposition text NOT NULL CHECK(disposition IN ('resellable','not_resellable')),
+ reason text NOT NULL CHECK(reason IN ('customer_return','wrong_item','damaged','test_correction')),
+ movement_id uuid UNIQUE,
+ actor_id uuid NOT NULL,
+ recorded_at timestamptz NOT NULL,
+ FOREIGN KEY(purchase_id,item_id) REFERENCES oa_private.fixture_retail_reservations(purchase_id,item_id),
+ FOREIGN KEY(organization_id,movement_id) REFERENCES public.oa_inventory_movements(organization_id,id),
+ CHECK((disposition='resellable')=(movement_id IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_retail_return_allocations (
+ request_id uuid NOT NULL REFERENCES oa_private.fixture_retail_returns(request_id),
+ allocation_id uuid NOT NULL REFERENCES oa_private.fixture_retail_cost_allocations(id),
+ quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10),
+ PRIMARY KEY(request_id,allocation_id)
+);
+ALTER TABLE oa_private.fixture_retail_cost_allocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_retail_returns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_retail_return_allocations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_retail_cost_allocations,oa_private.fixture_retail_returns,oa_private.fixture_retail_return_allocations FROM PUBLIC,anon,authenticated;
