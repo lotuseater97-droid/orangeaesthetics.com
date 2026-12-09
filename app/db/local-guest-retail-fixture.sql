@@ -33,3 +33,27 @@ ALTER TABLE oa_private.fixture_guest_retail_drafts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_guest_email_preferences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_guest_email_suppressions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_guest_retail_drafts,oa_private.fixture_guest_email_preferences,oa_private.fixture_guest_email_suppressions FROM PUBLIC,anon,authenticated;
+
+-- Guest ownership extends the existing purchase and settlement tables; never create a member account.
+ALTER TABLE oa_private.fixture_member_test_purchases
+ ALTER COLUMN member_id DROP NOT NULL,
+ ADD COLUMN IF NOT EXISTS guest_draft_id uuid REFERENCES oa_private.fixture_guest_retail_drafts(id),
+ ADD COLUMN IF NOT EXISTS guest_token_hash text;
+CREATE UNIQUE INDEX IF NOT EXISTS fixture_purchase_guest_draft_uq ON oa_private.fixture_member_test_purchases(guest_draft_id) WHERE guest_draft_id IS NOT NULL;
+ALTER TABLE oa_private.fixture_commerce_invoice_links
+ ALTER COLUMN member_id DROP NOT NULL,
+ ADD COLUMN IF NOT EXISTS guest_draft_id uuid REFERENCES oa_private.fixture_guest_retail_drafts(id);
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fixture_purchase_party_ck' AND conrelid='oa_private.fixture_member_test_purchases'::regclass) THEN
+  ALTER TABLE oa_private.fixture_member_test_purchases ADD CONSTRAINT fixture_purchase_party_ck CHECK (
+   (member_id IS NOT NULL AND guest_draft_id IS NULL AND guest_token_hash IS NULL)
+   OR (member_id IS NULL AND guest_draft_id IS NOT NULL AND guest_token_hash IS NOT NULL AND guest_token_hash ~ '^[a-f0-9]{64}$' AND stock_managed AND discount_cents=0 AND discount_plan IS NULL AND cart_revision=0)
+  );
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fixture_commerce_party_ck' AND conrelid='oa_private.fixture_commerce_invoice_links'::regclass) THEN
+  ALTER TABLE oa_private.fixture_commerce_invoice_links ADD CONSTRAINT fixture_commerce_party_ck CHECK (
+   (member_id IS NOT NULL AND guest_draft_id IS NULL)
+   OR (member_id IS NULL AND guest_draft_id IS NOT NULL AND purchase_id IS NOT NULL AND membership_id IS NULL)
+  );
+ END IF;
+END $$;

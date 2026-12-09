@@ -792,9 +792,9 @@ function renderMembershipReview(data){
 }
 function renderCustomers(data){
  const p=panel('Guest retail contacts');
- const grid=el('div','','metrics');metric(grid,'Displayed draft contacts',data.records.length);metric(grid,'Marketing-ready recipients',data.eligible_recipients);p.append(grid);
- p.append(el('p','Demo contact records, not purchases or verified identities. No campaigns, SMS, email delivery, account linking or clinical information. A requested email preference is not permission to send until verification and review.','fine'));
- table(p,['Name','Email','Reference subtotal','Email preference','Recorded','Action'],data.records.map(r=>{
+ const grid=el('div','','metrics');metric(grid,'Displayed guest contacts',data.records.length);metric(grid,'Marketing-ready recipients',data.eligible_recipients);p.append(grid);
+ p.append(el('p','Demo contact records and linked simulated purchases, not verified identities. No campaigns, SMS, email delivery, account linking or clinical information. A requested email preference is not permission to send until verification and review.','fine'));
+ table(p,['Name','Email','Reference subtotal','Purchase status','Order / invoice','Email preference','Recorded','Action'],data.records.map(r=>{
   const b=action('Suppress email',async()=>{
    if(busy)return;const stamp=++epoch;lock(true);
    let message='';
@@ -803,9 +803,9 @@ function renderCustomers(data){
    finally{if(stamp===epoch)lock(false);}
    if(stamp===epoch)await show('customers',message);
   });b.disabled=r.email_preference==='suppressed';
-  return [r.first_name+' '+r.last_name,r.email,money(r.reference_subtotal_cents),chip(r.email_preference),textDate(r.preference_recorded_at),b];
+  return [r.first_name+' '+r.last_name,r.email,money(r.reference_subtotal_cents),chip(r.status),r.order_id?r.order_id.slice(-8)+' / '+(r.invoice_id?.slice(-8)??'—'):'—',chip(r.email_preference),textDate(r.preference_recorded_at),b];
  }));
- p.append(el('p','Up to '+data.limit+' recent draft submissions. Unverified repeated addresses are not merged into accounts. Suppression persists across subsequent requests.','fine'));
+ p.append(el('p','Up to '+data.limit+' recent guest submissions. Unverified repeated addresses are not merged into accounts. Suppression persists across subsequent requests.','fine'));
 }
 function renderMemberCheckin(){
  const p=panel('My check-in code');

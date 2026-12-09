@@ -51,6 +51,16 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   const sql=membership?"SELECT id,invoice_ref AS reference,state,amount_cents FROM oa_private.fixture_membership_checkouts WHERE id=$1 AND member_id=$2 AND payment_source='fixture'":'SELECT id,checkout_ref AS reference,state,amount_cents FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND member_id=$2';
   const order=(await db.query(sql,[order_id,id])).rows[0];
   if(!order)fail('NOT_FOUND','Own test checkout unavailable');
+  return settle(order,membership,expected_amount_cents);
+ }
+ async function confirmGuest({order_id,checkout_token,expected_amount_cents}={}){
+  if(!uuid.test(order_id??'')||typeof checkout_token!=='string'||!/^[a-f0-9]{64}$/.test(checkout_token)||!Number.isSafeInteger(expected_amount_cents)||expected_amount_cents<1)fail('VALIDATION','Invalid guest test confirmation');
+  const hash=createHash('sha256').update(checkout_token).digest('hex');
+  const order=(await db.query('SELECT id,checkout_ref AS reference,state,amount_cents FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND guest_draft_id IS NOT NULL AND member_id IS NULL AND guest_token_hash=$2',[order_id,hash])).rows[0];
+  if(!order)fail('NOT_FOUND','Guest test checkout unavailable');
+  return settle(order,false,expected_amount_cents);
+ }
+ async function settle(order,membership,expected_amount_cents){
   if(order.amount_cents!==expected_amount_cents||!['pending','paid'].includes(order.state))fail('CONFLICT','Test checkout changed');
   const suffix=order.id.replaceAll('-','');
   const event=membership?{id:'evt_fixture_'+suffix,type:'invoice.paid',livemode:false,data:{object:{object:'invoice',id:order.reference,status:'paid',paid:true,currency:'usd',amount_paid:order.amount_cents,amount_due:order.amount_cents}}}:{id:'evt_fixture'+suffix,type:'checkout.session.completed',livemode:false,data:{object:{object:'checkout.session',id:order.reference,mode:'payment',payment_status:'paid',status:'complete',currency:'usd',amount_total:order.amount_cents}}};
@@ -76,7 +86,7 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   requireOwner(actor);
   const at=now(),date=new Date(at).toISOString();
   const sql=`WITH orders AS (${orders}), listing AS (
-   SELECT o.*,a.username,l.invoice_id FROM orders o JOIN oa_private.fixture_member_accounts a ON a.id=o.member_id LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.organization_id=$2 AND ((o.kind='membership' AND l.membership_id=o.id) OR (o.kind='purchase' AND l.purchase_id=o.id)) ORDER BY o.created_at DESC,o.id LIMIT 101
+   SELECT o.*,COALESCE(a.username,'Guest '||left(o.id::text,8)) AS username,l.invoice_id FROM orders o LEFT JOIN oa_private.fixture_member_accounts a ON a.id=o.member_id LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.organization_id=$2 AND ((o.kind='membership' AND l.membership_id=o.id) OR (o.kind='purchase' AND l.purchase_id=o.id)) ORDER BY o.created_at DESC,o.id LIMIT 101
   ), delivered AS (
    SELECT o.id,o.kind,o.amount_cents,o.refunded_cents,
     CASE WHEN o.kind='membership' THEN COALESCE((SELECT CASE WHEN m.expected_refunded_cents=o.refunded_cents THEN m.earned_cents ELSE 0 END FROM oa_private.fixture_membership_earned_reviews m WHERE m.checkout_id=o.id ORDER BY revision DESC LIMIT 1),0)
@@ -153,5 +163,5 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   if(Object.values(incurred_expense_breakdown).some(n=>!Number.isSafeInteger(n))||!Number.isSafeInteger(known_cost_result))fail('INTERNAL','Known cost subtotal exceeds safe range');
   return {finance:{...r.finance,...recognition,labor,supplier_coverage,payroll_coverage,expense_breakdown,incurred_expense_breakdown,known_result_after_recorded_costs_cents:known_cost_result,paid_expense_categories:r.paid_expense_categories.map(c=>({...c,treatment:expenseTreatment(c.category)})),net_recorded_cash_before_other_costs_cents:cash.net_cash_before_other_costs_cents,known_delivered_margin_before_other_costs_cents:recognition.earned_net_known_cents-recognition.known_cogs_cents,profitability_available:false,reason:'Partial cumulative test result; reviewed membership recognition and refund attribution are not accounting-policy approval. Unsubmitted time, unmatched payroll, returns, unknown costs, actual fees, capital items, taxes and other income may remain unreconciled.'},totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,returns:r.returns.slice(0,100),returns_complete:r.returns.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
  }
- return Object.freeze({own,confirm,owner,refund});
+ return Object.freeze({own,confirm,confirmGuest,owner,refund});
 }

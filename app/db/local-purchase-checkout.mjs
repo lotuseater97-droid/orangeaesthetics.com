@@ -60,6 +60,30 @@ export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now(),retail
    return view(row);
   });
  }
+ // The draft, quote and reservations commit together. The caller has already validated invented guest fields.
+ async function reserveGuest(q,{draft_id,checkout_token}={}){
+  if(!retailOperations||!uuid.test(draft_id??'')||typeof checkout_token!=='string'||!/^[a-f0-9]{64}$/.test(checkout_token))fail('VALIDATION','Explicit guest retail simulation required');
+  const hash=createHash('sha256').update(checkout_token).digest('hex'),t=time(),at=new Date(t).toISOString();
+  const draft=(await q('SELECT items,subtotal_cents FROM oa_private.fixture_guest_retail_drafts WHERE organization_id=$1 AND id=$2 FOR UPDATE',[syntheticIds.org,draft_id])).rows[0];
+  if(!draft)fail('NOT_FOUND','Demo guest draft unavailable');
+  const prior=(await q('SELECT * FROM oa_private.fixture_member_test_purchases WHERE guest_draft_id=$1',[draft_id])).rows[0];
+  if(prior){
+   if(prior.guest_token_hash!==hash||prior.state==='pending'&&+prior.expires_at<=t)fail('CONFLICT','Guest test checkout changed or expired');
+   return {id:prior.id,state:prior.state,amount_cents:prior.amount_cents,expires_at:prior.expires_at,mode:'synthetic_test'};
+  }
+  const seen=new Set(),lines=draft.items.map(([sku,quantity])=>{
+   const item=catalog.get(sku);
+   if(!item||item.kind!=='retail'||seen.has(sku)||!Number.isSafeInteger(quantity)||quantity<1||quantity>item.max||!Number.isSafeInteger(item.cents)||item.cents<1)fail('VALIDATION','Invalid guest skincare item');
+   seen.add(sku);
+   const subtotal_cents=item.cents*quantity;
+   return {sku,kind:'retail',quantity,unit_cents:item.cents,subtotal_cents,discount_percent:0,discount_cents:0,total_cents:subtotal_cents,clinical_review_required:false};
+  });
+  const total=lines.reduce((sum,l)=>sum+l.total_cents,0);
+  if(!lines.length||!Number.isSafeInteger(total)||total<1||total>99999999||total!==draft.subtotal_cents)fail('CONFLICT','Guest quote requires review');
+  const order=(await q('INSERT INTO oa_private.fixture_member_test_purchases(guest_draft_id,guest_token_hash,cart_revision,checkout_ref,lines,subtotal_cents,discount_cents,amount_cents,created_at,expires_at,stock_managed) VALUES($1,$2,0,$3,$4::jsonb,$5,0,$5,$6,$7,true) RETURNING *',[draft_id,hash,'cs_test_fixture_'+randomBytes(16).toString('hex'),JSON.stringify(lines),total,at,new Date(t+30*60000).toISOString()])).rows[0];
+  await retailOperations.reserve(q,order.id,lines);
+  return {id:order.id,state:order.state,amount_cents:order.amount_cents,expires_at:order.expires_at,mode:'synthetic_test'};
+ }
  async function reconcile({rawBody,signature}={}){
   if(typeof rawBody!=='string'||Buffer.byteLength(rawBody,'utf8')>16384)fail('VALIDATION','Invalid test checkout event');
   let event;
@@ -70,7 +94,7 @@ export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now(),retail
   return tx(async({query:q})=>{
    const initial=(await q('SELECT member_id FROM oa_private.fixture_member_test_purchases WHERE checkout_ref=$1',[candidate.checkoutId])).rows[0];
    if(!initial)fail('NOT_FOUND','Test purchase unavailable');
-   await lock(q,initial.member_id);
+   if(initial.member_id!==null)await lock(q,initial.member_id);
    const order=(await q('SELECT * FROM oa_private.fixture_member_test_purchases WHERE checkout_ref=$1 FOR UPDATE',[candidate.checkoutId])).rows[0];
    if(order.amount_cents!==candidate.amountCents||candidate.currency!=='USD')fail('CONFLICT','Test purchase amount mismatch');
    const eventRow=(await q('SELECT * FROM oa_private.fixture_test_purchase_events WHERE event_id=$1',[candidate.eventId])).rows[0];
@@ -83,11 +107,11 @@ export function createLocalPurchaseCheckout({db,secret,now=()=>Date.now(),retail
     const settledAt=order.stock_managed?await retailOperations.verifyPayment(q,order):at;
     result=(await q("UPDATE oa_private.fixture_member_test_purchases SET state='paid',paid_at=$2 WHERE id=$1 RETURNING *",[order.id,settledAt])).rows[0];
     await postCommerceSettlement(q,{kind:'purchase',order:result,at:settledAt});
-    await q("UPDATE oa_private.fixture_member_carts SET items='[]'::jsonb,revision=revision+1 WHERE member_id=$1 AND revision=$2",[order.member_id,order.cart_revision]);
+    if(order.member_id!==null)await q("UPDATE oa_private.fixture_member_carts SET items='[]'::jsonb,revision=revision+1 WHERE member_id=$1 AND revision=$2",[order.member_id,order.cart_revision]);
    }
    await q('INSERT INTO oa_private.fixture_test_purchase_events(event_id,purchase_id,fingerprint,recorded_at) VALUES($1,$2,$3,$4)',[candidate.eventId,order.id,fingerprint,at]);
    return view(result);
   });
  }
- return Object.freeze({reserve,reconcile});
+ return Object.freeze({reserve,reserveGuest,reconcile});
 }

@@ -104,6 +104,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  if(store?.mode!=='synthetic'||!Array.isArray(sessions)||(!sessions.length&&!memberAuth)||typeof now!=='function'||(memberAuth!==null&&!isLocalMemberAuth(memberAuth)))throw TypeError('Explicit synthetic adapters required');
  const routes=backendRoutes({memberRegistration:!!memberAuth});
  if(memberAuth?.membershipPayment)routes.push({method:'POST',path:'/api/member/test-membership-checkout',access:'explicit disposable test only; own cart'});
+ if(memberAuth?.checkoutReview&&memberAuth?.retailOperations)routes.push({method:'POST',path:'/api/demo-guest-retail/test-reserve',access:'same-origin synthetic retail reservation only'},{method:'POST',path:'/api/demo-guest-retail/test-confirm',access:'same-origin synthetic guest capability confirmation'});
  if(memberAuth?.purchaseCheckout)routes.push({method:'POST',path:'/api/member/test-purchase-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.checkoutReview)routes.push({method:'GET',path:'/api/member/test-orders',access:'own disposable test orders'},{method:'POST',path:'/api/member/test-checkout-confirm',access:'explicit local simulator only'},{method:'GET',path:'/api/owner/test-commerce',access:'MFA owner disposable accounting'},{method:'POST',path:'/api/owner/test-refund',access:'MFA owner explicit synthetic refund'},{method:'POST',path:'/api/member/test-membership-cancel',access:'own disposable renewal cancellation'});
  if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/member/test-stock',access:'own demo member stock availability'},{method:'GET',path:'/api/owner/test-retail',access:'MFA owner retail stock'},{method:'POST',path:'/api/owner/test-retail-receive',access:'MFA owner test stock receipt'},{method:'POST',path:'/api/owner/test-retail-return',access:'MFA owner reviewed physical return'},{method:'POST',path:'/api/staff/test-retail-fulfill',access:'MFA owner or manager test skincare handoff'});
@@ -163,7 +164,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    if(!route)fail('NOT_FOUND','Route unavailable');
    if(method!==route.method)return json(405,{error:'METHOD'},{allow:route.method});
    if(method==='GET'&&((req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')||req.headers['transfer-encoding']!==undefined))fail('VALIDATION','GET body prohibited');
-   if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false,memberRegistration:!!memberAuth,fixtureTokenAccess:trusted.length>0});}
+   if(path==='/api/health'){queryParams(url,[]);return json(200,{status:'ready',mode:'synthetic',production:false,memberRegistration:!!memberAuth,fixtureTokenAccess:trusted.length>0,...(memberAuth?.checkoutReview&&memberAuth?.retailOperations?{guestPurchaseSimulation:true}:{})});}
    if(path==='/api/appointment-request'){
     queryParams(url,[]);
     if(req.headers.origin!==origin||req.headers.authorization!==undefined)fail('FORBIDDEN','Anonymous same-origin fixture required');
@@ -171,6 +172,17 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(!exact(payload,['name','email','phone','service','website']))fail('VALIDATION','Invalid public callback fields');
     await memberAuth.serviceRequests.guestRequest(payload);
     return json(200,{message:'Received'});
+   }
+   if(path==='/api/demo-guest-retail/test-reserve'||path==='/api/demo-guest-retail/test-confirm'){
+    queryParams(url,[]);
+    if(req.headers.origin!==origin||req.headers.authorization!==undefined)fail('FORBIDDEN','Anonymous same-origin fixture required');
+    const payload=await readJson(req);
+    if(path.endsWith('test-reserve')){
+     if(!exact(payload,['request_id','first_name','last_name','email','items','email_marketing','checkout_token']))fail('VALIDATION','Invalid guest quote fields');
+     return json(200,{draft:await memberAuth.guestRetail.capture(payload,{purchaseCheckout:memberAuth.purchaseCheckout,checkout_token:payload.checkout_token})});
+    }
+    if(!exact(payload,['order_id','checkout_token','expected_amount_cents']))fail('VALIDATION','Invalid guest payment confirmation');
+    return json(200,{checkout:await memberAuth.checkoutReview.confirmGuest(payload)});
    }
    if(path==='/api/demo-guest-retail/checkout'){
     queryParams(url,[]);

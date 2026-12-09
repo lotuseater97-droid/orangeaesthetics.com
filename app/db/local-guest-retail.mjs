@@ -1,4 +1,4 @@
-// Synthetic retail capture only. No paid order, verified email, account linking, PHI, or delivery.
+// Disposable retail capture and optional simulated purchase. No verified email, account linking, PHI or real delivery.
 import {createHash} from 'node:crypto';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
@@ -30,8 +30,12 @@ function validate({request_id,first_name,last_name,email,items,email_marketing})
 export function createLocalGuestRetail({db,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
  const run=createPostgresTransactionRunner({pool:db.pool}),attempts=[];
- async function capture(payload){
+ async function capture(payload,{purchaseCheckout=null,checkout_token=null}={}){
   const d=validate(payload),at=now();
+  if(purchaseCheckout!==null){
+   if(typeof checkout_token!=='string'||!/^[a-f0-9]{64}$/.test(checkout_token))invalid();
+   d.hash=createHash('sha256').update(d.hash+':'+checkout_token).digest('hex');
+  }else if(checkout_token!==null)invalid();
   while(attempts.length&&attempts[0]<=at-60000)attempts.shift();
   if(attempts.length>=60)fail('RATE_LIMIT','Wait before another demo submission');
   attempts.push(at);
@@ -44,13 +48,16 @@ export function createLocalGuestRetail({db,now=()=>Date.now()}={}){
     row=(await q('SELECT id,request_hash,subtotal_cents FROM oa_private.fixture_guest_retail_drafts WHERE organization_id=$1 AND request_id=$2',[org,d.request_id])).rows[0];
     if(!row||row.request_hash!==d.hash)fail('CONFLICT','Request already used; review checkout');
    }
-   return {id:row.id,subtotal_cents:row.subtotal_cents,status:'draft_only',account_created:false,payment:'disabled',email_verified:false,marketing_eligible:false};
+   const draft={id:row.id,subtotal_cents:row.subtotal_cents,status:'draft_only',account_created:false,payment:'disabled',email_verified:false,marketing_eligible:false};
+   if(!purchaseCheckout)return draft;
+   const checkout=await purchaseCheckout.reserveGuest(q,{draft_id:row.id,checkout_token});
+   return {...draft,status:'test_purchase',payment:'simulation_only',checkout};
   });
  }
  async function list(actor){
   const org=ownerScope(actor);
-  const rows=(await db.query("SELECT d.id,d.first_name,d.last_name,d.email,d.subtotal_cents,d.created_at,p.requested,p.disclosure_version,p.recorded_at,(s.email IS NOT NULL) AS suppressed FROM oa_private.fixture_guest_retail_drafts d JOIN oa_private.fixture_guest_email_preferences p ON p.organization_id=d.organization_id AND p.draft_id=d.id LEFT JOIN oa_private.fixture_guest_email_suppressions s ON s.organization_id=d.organization_id AND s.email=d.email WHERE d.organization_id=$1 ORDER BY d.created_at DESC,d.id LIMIT 100",[org])).rows;
-  return {records:rows.map(r=>({id:r.id,first_name:r.first_name,last_name:r.last_name,email:r.email,reference_subtotal_cents:r.subtotal_cents,created_at:r.created_at.toISOString(),source:'guest_retail_checkout',status:'draft_only',email_preference:r.suppressed?'suppressed':r.requested?'requested_pending_verification':'not_requested',requested:r.requested,disclosure_version:r.disclosure_version,preference_recorded_at:r.recorded_at.toISOString(),marketing_eligible:false})),eligible_recipients:0,delivery:'disabled',limit:100,complete:false};
+  const rows=(await db.query("SELECT d.id,d.first_name,d.last_name,d.email,d.subtotal_cents,d.created_at,p.requested,p.disclosure_version,p.recorded_at,(s.email IS NOT NULL) AS suppressed,o.id AS order_id,o.state AS order_state,l.invoice_id,COALESCE((SELECT sum(r.amount_cents)::int FROM oa_private.fixture_test_purchase_refunds r WHERE r.purchase_id=o.id),0) AS refunded_cents FROM oa_private.fixture_guest_retail_drafts d JOIN oa_private.fixture_guest_email_preferences p ON p.organization_id=d.organization_id AND p.draft_id=d.id LEFT JOIN oa_private.fixture_guest_email_suppressions s ON s.organization_id=d.organization_id AND s.email=d.email LEFT JOIN oa_private.fixture_member_test_purchases o ON o.guest_draft_id=d.id LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.purchase_id=o.id AND l.organization_id=d.organization_id WHERE d.organization_id=$1 ORDER BY d.created_at DESC,d.id LIMIT 100",[org])).rows;
+  return {records:rows.map(r=>({id:r.id,first_name:r.first_name,last_name:r.last_name,email:r.email,reference_subtotal_cents:r.subtotal_cents,created_at:r.created_at.toISOString(),source:'guest_retail_checkout',status:r.order_state==='paid'&&r.refunded_cents>0?'partially_refunded':r.order_state??'draft_only',order_id:r.order_id,invoice_id:r.invoice_id,refunded_cents:r.refunded_cents,email_verified:false,email_preference:r.suppressed?'suppressed':r.requested?'requested_pending_verification':'not_requested',requested:r.requested,disclosure_version:r.disclosure_version,preference_recorded_at:r.recorded_at.toISOString(),marketing_eligible:false})),eligible_recipients:0,delivery:'disabled',limit:100,complete:false};
  }
  async function suppress(actor,{draft_id}){
   const org=ownerScope(actor);if(typeof draft_id!=='string'||!uuid.test(draft_id))invalid();
