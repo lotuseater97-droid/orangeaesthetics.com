@@ -54,3 +54,12 @@ python -m unittest discover -s app/receptionist -p "test_*.py"
 ```
 
 Use the selected Python executable for the Python command. If Python, Vosk, model, eSpeak or FFmpeg is missing, use basic preview mode until the dependency is resolved; never silently switch to a cloud API. If the voice worker times out, stop the fixture, correct the dependency and rerun from a clean session. No automatic service restart or real carrier routing configured yet. Remove the local test venv/model directories when finished if desired; do not remove shared software. A final packaging step must validate a clean actual office OS, licensing and a nonpatient acceptance dataset before use.
+
+## 4. Unified synthetic voice and staff preview
+After the offline prerequisites are installed, run:
+
+```
+node app/receptionist/local-runtime.mjs --synthetic --en-model "<EN_MODEL>" --es-model "<ES_MODEL>"
+```
+
+Open http://127.0.0.1:8765. Use the English or Spanish voice self-test button. The program generates the caller audio itself, confirms a fictional number using simulated keypad events, and puts a verified synthetic request in the same staff inbox. No audio upload or live microphone. Optional `--voice-pack "<DIRECTORY>"` uses verified fixed prompt recordings. No actual phone connection. Ctrl+C shuts down the workspace. If the worker fails, a later independent test may restart it after backoff; at most three starts per runtime. A failed utterance is never replayed. Stop and correct prerequisites if the restart budget is exhausted. This is local synthetic testing, not the final service installer.

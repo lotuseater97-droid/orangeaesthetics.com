@@ -9,6 +9,8 @@ async function api(path,body){
 function append(text){const p=document.createElement("p");p.textContent=text;$("transcript").append(p);$("transcript").scrollTop=$("transcript").scrollHeight}
 async function guard(fn){if(busy)return;busy=true;$("error").textContent="";try{await fn()}catch(e){$("error").textContent=e.message}finally{busy=false}}
 function button(label,fn){const b=document.createElement("button");b.textContent=label;b.addEventListener("click",()=>guard(fn));return b}
+async function refreshVoice(){const s=await api("/api/voice-status");$("voice-tools").hidden=!s.enabled;if(s.enabled)$("voice-status").textContent="Local speech: "+s.worker.state+" · "+s.last+" · "+s.worker.remainingStarts+" starts remaining";}
+async function runVoice(lang){const r=await api("/api/voice-test",{synthetic:true,lang});append("Offline "+lang.toUpperCase()+" voice test: "+(r.ok?"passed, synthetic request saved":r.message)+" ("+r.elapsedMs+" ms)");await refresh();await refreshVoice();}
 async function refresh(){
  const {requests}=await api("/api/inbox");$("summary").textContent=requests.length+" request(s) · "+requests.filter(x=>x.status==="NEW").length+" new";
  const inbox=$("inbox");inbox.replaceChildren();
@@ -19,4 +21,4 @@ async function refresh(){
  inbox.append(row)}
 }
 async function send(type){const channel=$("channel").value,text=type==="start"?"":$("text").value;const event={synthetic:true,channel,sessionId:sessions[channel],eventId:"demo-"+crypto.randomUUID(),type,text,...(channel==="sms"?{contactId}:{}),...(type==="speech"?{confidence:Number($("confidence").value)}:{})};if(type!=="start")append("You: "+text);const result=await api("/api/event",event);append("Receptionist: "+(result.message??"(no reply)")+" ["+result.action+"]");await refresh();$("text").value=""}
-$("start").onclick=()=>guard(()=>send("start"));$("send").onclick=()=>guard(()=>send($("channel").value==="sms"?"text":$("kind").value));$("refresh").onclick=()=>guard(refresh);$("reset").onclick=()=>{if(busy)return;sessions[$("channel").value]="demo-"+crypto.randomUUID();$("transcript").replaceChildren()};$("example").onclick=()=>{$("text").value="2025550101";$("kind").value=$("channel").value==="call"?"keypad":"text"};$("text").addEventListener("keydown",e=>{if(e.key==="Enter")$("send").click()});guard(refresh);
+$("start").onclick=()=>guard(()=>send("start"));$("send").onclick=()=>guard(()=>send($("channel").value==="sms"?"text":$("kind").value));$("refresh").onclick=()=>$("voice-en").onclick=()=>guard(()=>runVoice("en"));$("voice-es").onclick=()=>guard(()=>runVoice("es"));guard(async()=>{await refresh();await refreshVoice()});$("reset").onclick=()=>{if(busy)return;sessions[$("channel").value]="demo-"+crypto.randomUUID();$("transcript").replaceChildren()};$("example").onclick=()=>{$("text").value="2025550101";$("kind").value=$("channel").value==="call"?"keypad":"text"};$("text").addEventListener("keydown",e=>{if(e.key==="Enter")$("send").click()});guard(refresh);

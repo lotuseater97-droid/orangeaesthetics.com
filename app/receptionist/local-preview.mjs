@@ -7,7 +7,8 @@ import { DemoStore } from "./store.mjs";
 const sampleCatalog={botox:{approved:true,en:"DEMO: sample price 12 per unit. Not a real quote.",es:"DEMO: precio de ejemplo 12 por unidad. No es una cotización real."}};
 const page=readFileSync(new URL("./preview.html",import.meta.url),"utf8");
 const script=readFileSync(new URL("./preview.js",import.meta.url),"utf8");
-export async function startPreview({port=0}={}){
+export async function startPreview({port=0,voiceRuntime=null}={}){
+ if(!Number.isInteger(port)||port<0||port>65535||voiceRuntime!==null&&(!["status","run","stop"].every(k=>typeof voiceRuntime[k]==="function")))throw Error("Invalid local runtime configuration");
  const store=new DemoStore(":memory:",sampleCatalog);
  const token=randomBytes(32).toString("hex");
  let authority;
@@ -21,7 +22,8 @@ export async function startPreview({port=0}={}){
   if(req.method==="GET"&&req.url==="/preview.js")return send(200,script,"text/javascript; charset=utf-8");
   if(req.headers["x-demo-token"]!==token)return j(403,{error:"Invalid demo token"});
   if(req.method==="GET"&&req.url==="/api/inbox")return j(200,{requests:store.inbox()});
-  if(req.method!=="POST"||!["/api/event","/api/staff","/api/notification"].includes(req.url))return j(404,{error:"Not found"});
+  if(req.method==="GET"&&req.url==="/api/voice-status")return j(200,voiceRuntime?.status()??{enabled:false,synthetic:true});
+  if(req.method!=="POST"||!["/api/event","/api/staff","/api/notification","/api/voice-test"].includes(req.url))return j(404,{error:"Not found"});
   if(req.headers.origin!=="http://"+authority||req.headers["content-type"]!=="application/json")return j(403,{error:"Invalid local request"});
   try{
    let size=0;const parts=[];for await(const chunk of req){size+=chunk.length;if(size>4096){return j(413,{error:"Payload too large"})}parts.push(chunk)}
@@ -30,14 +32,16 @@ export async function startPreview({port=0}={}){
    let result;
    if(req.url==="/api/event")result=store.handle(body);
    else if(req.url==="/api/staff")result=store.transition({requestId:body.requestId,actor:"demo-staff-manager",next:body.next,assignee:"demo-staff-manager"});
-   else result=store.notification({requestId:body.requestId,success:body.success});
+   else if(req.url==="/api/notification")result=store.notification({requestId:body.requestId,success:body.success});
+   else {if(!voiceRuntime||body.synthetic!==true||!["en","es"].includes(body.lang)||Object.keys(body).some(k=>!["synthetic","lang"].includes(k)))throw Error("Invalid synthetic voice test");result=await voiceRuntime.run({synthetic:true,lang:body.lang,store})}
    return j(200,result);
   }catch{return j(400,{error:"Invalid or unavailable demo action. No request confirmed."})}
  });
  server.requestTimeout=5000;server.headersTimeout=5000;
- await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(port,"127.0.0.1",resolve)});
+ try{await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(port,"127.0.0.1",resolve)})}catch(e){store.close();throw e}
  authority="127.0.0.1:"+server.address().port;
- return {url:"http://"+authority,token,close:()=>new Promise((resolve,reject)=>server.close(err=>{store.close();err?reject(err):resolve()}))};
+ let closed=null;
+ return {url:"http://"+authority,token,close(){if(!closed)closed=(async()=>{try{await voiceRuntime?.stop();await new Promise((resolve,reject)=>server.close(err=>err?reject(err):resolve()))}finally{store.close()}})();return closed}};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const demo=await startPreview({port:8765});

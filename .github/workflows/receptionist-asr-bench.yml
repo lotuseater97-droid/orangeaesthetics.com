@@ -19,6 +19,9 @@ on:
       - 'app/receptionist/paced-writer.mjs'
       - 'app/receptionist/real-bridge-demo.mjs'
       - 'app/receptionist/local-doctor.mjs'
+      - 'app/receptionist/local-runtime.mjs'
+      - 'app/receptionist/recoverable-asr.mjs'
+      - 'app/receptionist/runtime-smoke.mjs'
       - 'app/receptionist/offline-asr.mjs'
       - 'app/receptionist/asr-worker.py'
       - 'app/receptionist/local-tts.mjs'
@@ -78,3 +81,5 @@ jobs:
         run: node app/receptionist/guided-v2-benchmark.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
       - name: Exercise fixed bilingual prompt recordings and offline fallback
         run: node app/receptionist/voice-pack-smoke.mjs
+      - name: Exercise one local runtime and shared voice request inbox
+        run: node app/receptionist/runtime-smoke.mjs /tmp/oa-models/vosk-model-small-en-us-0.15 /tmp/oa-models/vosk-model-small-es-0.42
