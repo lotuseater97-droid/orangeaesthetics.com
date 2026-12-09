@@ -4,12 +4,12 @@ import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
-let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,paidIvFulfillment=false;
+let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,paidIvFulfillment=false,staffTimekeeping=false;
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
 let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
@@ -22,7 +22,7 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
+const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
 const viewLabel=name=>name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -40,7 +40,7 @@ async function api(path,{method='GET',body,key,credential=token,signal}={}){
 function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.disabled=value||!!pending;$('refresh').disabled=value||!!pending;$('reception-open-queue').disabled=value||!!pending;for(const control of content.querySelectorAll('button,input,select')){if(value&&!control.disabled){control.dataset.locked='true';control.disabled=true;}else if(!value&&!pending&&control.dataset.locked==='true'){delete control.dataset.locked;control.disabled=false;}}retry.disabled=value;}
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
- if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;paidIvFulfillment=false;
+ if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;paidIvFulfillment=false;staffTimekeeping=false;
  guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
@@ -486,6 +486,63 @@ async function ivWrite(path,body,message){
  finally{if(stamp===epoch)lock(false);}
  if(stamp===epoch)await show('paidIv',outcome);
 }
+async function timeWrite(path,body,message){
+ if(busy)return;const stamp=++epoch;lock(true);let outcome='';
+ try{await api(path,{method:'POST',body});outcome=message;}
+ catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}outcome=errorText(e);}
+ finally{if(stamp===epoch)lock(false);}
+ if(stamp===epoch)await show('staffTime',outcome);
+}
+function timeInput(type,label,value=''){const input=el('input');input.type=type;input.setAttribute('aria-label',label);input.value=value;return input;}
+function timeSelect(label,options){const select=el('select');select.setAttribute('aria-label',label);for(const [value,text] of options){const o=el('option',text);o.value=value;select.append(o);}return select;}
+function staffLabel(id){return ({'00000000-0000-4000-8000-000000000004':'Manager','00000000-0000-4000-8000-000000000005':'Clinician','00000000-0000-4000-8000-000000000006':'Medical assistant'})[id]??'Fixture staff';}
+function renderStaffTime(data,sheets){
+ const root=panel('Disposable staff clock and payroll preparation');
+ root.append(el('p','Invented staff only. Unpaid meals require explicit off-duty confirmation; paid rest remains paid. Standard nonexempt hourly preview assumes a Monday–Sunday Pacific calendar workweek. Cross-midnight and DST exceptions require review. No payroll disbursement.','fine'));
+ const own=role!=='owner',records=own?[data.clock]:data.records;
+ for(const s of records){
+  const card=el('div','','metric');card.append(el('h3',staffLabel(s.staff_id)),el('p','Clock status: '+human(s.status)));
+  if(own){
+   const actions={out:[['in','Clock in']],working:[['break-start','Start unpaid meal'],['rest-start','Start paid rest'],['out','Clock out']],break:[['break-end','End unpaid meal']],paid_rest:[['rest-end','End paid rest']]}[s.status]??[];
+   const off=el('input'),label=el('label','I am relieved of all duties for this unpaid meal. ');off.type='checkbox';label.append(off);if(s.status==='working')card.append(label);
+   for(const [value,name] of actions)card.append(action(name,()=>{if(value==='break-start'&&!off.checked){setStatus('Confirm off-duty meal before starting it.');return;}timeWrite('/api/staff/test-time/clock',{action:value,request_id:crypto.randomUUID(),off_duty_reviewed:value==='break-start'},'Test clock recorded.');}));
+   const date=timeInput('date','Correction date'),kind=timeSelect('Correction kind',[['missed-in','Missed clock in'],['missed-out','Missed clock out'],['break','Meal correction'],['other','Timestamp correction']]),reason=timeInput('text','Invented correction reason');
+   card.append(el('h4','Request correction'),date,kind,reason,action('Submit time correction request',()=>timeWrite('/api/staff/test-time/correction',{request_id:crypto.randomUUID(),date:date.value,kind:kind.value,reason:reason.value},'Correction requested.')));
+  }else{
+   const date=timeInput('date','Effective pay rate date'),rate=timeInput('number','Hourly rate USD'),note=timeInput('text','Invented pay rate reason');rate.min='0.01';rate.step='0.01';
+   card.append(el('h4','Synthetic hourly rate'),date,rate,note,action('Record test hourly rate',()=>timeWrite('/api/owner/test-time/rate',{staff_id:s.staff_id,request_id:crypto.randomUUID(),effective_date:date.value,hourly_cents:Math.round(Number(rate.value)*100),reason:note.value},'Test pay rate recorded.')));
+  }
+  table(card,['Clock action','Recorded instant'],s.events.slice(-30).map(e=>[human(e.action),textDate(e.instant)]));
+  for(const c of s.corrections.slice(-20)){
+   const box=el('div','','metric');box.append(el('p',c.date+' · '+human(c.kind)+' · '+human(c.status)),el('p',c.reason));
+   if(!own&&c.status==='pending'){
+    const operation=timeSelect('Correction operation',[['insert-punch','Insert missed punch'],['insert-meal','Insert off-duty meal'],['replace-punch','Replace timestamp'],['remove-meal','Remove recorded meal']]),first=timeInput('text','First UTC ISO timestamp'),second=timeInput('text','Second UTC ISO timestamp (if needed)'),review=timeInput('text','Owner correction audit note');
+    box.append(operation,first,second,review,el('p','Use UTC ISO timestamps from the clock record. Inserting an unpaid meal requires reviewed off-duty evidence in the audit note.','fine'));
+    const decide=decision=>{const op=decision==='rejected'?null:operation.value;const body={staff_id:s.staff_id,request_id:crypto.randomUUID(),correction_id:c.id,decision,note:review.value,operation:op,instant:op==='insert-punch'?first.value:null,start:['insert-meal','remove-meal'].includes(op)?first.value:null,end:op==='insert-meal'?second.value:null,original:op==='replace-punch'?first.value:null,replacement:op==='replace-punch'?second.value:null};timeWrite('/api/owner/test-time/correction',body,'Correction decision recorded.');};
+    box.append(action('Apply reviewed correction',()=>decide('accepted-for-correction')),action('Reject correction request',()=>decide('rejected')));
+   }card.append(box);
+  }
+  const week=timeInput('date','Workweek Monday '+staffLabel(s.staff_id)),preview=el('div');
+  card.append(el('h4','Weekly time and wages'),week,action('Preview week',async()=>{if(busy)return;const stamp=epoch;lock(true);try{
+   const r=(await api('/api/staff/test-time/week?'+new URLSearchParams({staff_id:s.staff_id,week_start:week.value}))).week;if(stamp!==epoch)return;
+   preview.replaceChildren(el('p','Regular '+r.regular_minutes+' min · overtime '+r.overtime_minutes+' min · double time '+r.doubletime_minutes+' min'),el('p','Gross hourly wage preview: '+money(r.base_and_overtime_cents)),el('p',r.flags.length?r.flags.map(human).join(' · '):'No preview flags'));
+   table(preview,['Day','Worked hours','Overtime hours','Double time hours','Break review'],r.daily.map(d=>[d.date,(d.worked_ms/3600000).toFixed(2),(d.overtime_ms/3600000).toFixed(2),(d.doubletime_ms/3600000).toFixed(2),d.issues.map(human).join(', ')]));
+  }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}}),preview);
+  if(own)card.append(action('Submit closed workweek',()=>timeWrite('/api/staff/test-time/submit',{week_start:week.value,request_id:crypto.randomUUID()},'Test timesheet submitted.')));
+  root.append(card);
+ }
+ const list=panel('Retained weekly timesheets');
+ for(const row of sheets.records){
+  const c=el('div','','metric');c.append(el('h3',staffLabel(row.staff_id)+' · '+row.week_start),el('p',human(row.status)+(row.stale?' — changed; resubmit required':'')),el('p',row.time_snapshot.worked_minutes+' worked minutes'));
+  if(row.payroll_snapshot)c.append(el('p','Approved gross preparation '+money(row.payroll_snapshot.gross_preparation_cents)));
+  if(!own&&row.status==='pending'&&!row.stale){
+   const meal=timeInput('number','Reviewed meal premium days','0'),rest=timeInput('number','Reviewed rest premium days','0'),note=timeInput('text','Timesheet review note'),confirm=el('input'),label=el('label','I reviewed actual hours, rates and meal/rest premium obligations for this invented workweek. ');meal.min=rest.min='0';meal.max=rest.max='7';confirm.type='checkbox';label.append(confirm);c.append(meal,rest,note,label);
+   const decide=decision=>{if(!confirm.checked){setStatus('Explicit weekly and premium review required.');return;}timeWrite('/api/owner/test-time/decide',{id:row.id,request_id:crypto.randomUUID(),decision,note:note.value,meal_premium_days:decision==='approved'?Number(meal.value):0,rest_premium_days:decision==='approved'?Number(rest.value):0,reviewed:true},'Test timesheet decision recorded.');};
+   c.append(action('Approve test timesheet',()=>decide('approved')),action('Reject test timesheet',()=>decide('rejected')));
+  }list.append(c);
+ }
+ if(!own){const week=timeInput('date','Export workweek Monday');const csv=el('textarea');csv.readOnly=true;csv.setAttribute('aria-label','Synthetic payroll preparation CSV');csv.hidden=true;list.append(week,action('Prepare payroll CSV',async()=>{if(busy)return;const stamp=epoch;lock(true);try{const result=(await api('/api/owner/test-time/export?'+new URLSearchParams({week_start:week.value}))).export;if(stamp===epoch){csv.value=result.csv;csv.hidden=false;setStatus('Synthetic payroll preparation ready. No disbursement.');}}catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}}),csv);}
+}
 function renderPaidIv(data){
  const p=panel('Paid IV fulfillment rehearsal');
  p.append(el('p','Disposable simulation only: no treatment order, actual clinical clearance or real formulation approval. Only invented Basic Hydration single-base cases are enabled. Payment and arrival are not clinical authorization.','fine'));
@@ -657,8 +714,9 @@ async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
+  const sheets=name==='staffTime'?(await api('/api/staff/test-time/sheets')).sheets:null;
   const stock=retailOperations&&name==='cart'?(await api('/api/member/test-stock')).stock:retailOperations&&name==='commerceReview'?(await api('/api/owner/test-retail')).stock:null;
   const opts=name==='expenses'?await api('/api/owner/expense-options'):name==='memberVisits'?await api(memberTimeSelection?'/api/member/appointment-options':'/api/member/service-requests'):null;if(stamp!==epoch)return;
   if(name==='overview')overview(data);
@@ -666,6 +724,7 @@ async function show(name,message=''){
   else if(name==='cart')renderCart(data.cart,orders,stock);
   else if(name==='commerceReview')renderCommerceReview(data.commerce,stock);
   else if(name==='paidIv')renderPaidIv(data.iv);
+  else if(name==='staffTime')renderStaffTime(data.time,sheets);
   else if(name==='membershipReview')renderMembershipReview(data.review);
   else if(name==='customers')renderCustomers(data);
   else if(name==='memberCheckin')renderMemberCheckin();
@@ -704,7 +763,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;paidIvFulfillment=session.paidIvFulfillment===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
+ token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+' · synthetic session';nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
  busy=false;startReceptionPolling();
