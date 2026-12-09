@@ -16,6 +16,8 @@ on:
       - 'app/receptionist/whisper_context_worker.py'
       - 'app/receptionist/whisper_worker.py'
       - 'app/receptionist/telephone-codec.mjs'
+      - 'app/receptionist/whisper-small.mjs'
+      - 'app/receptionist/small-runtime-smoke.mjs'
       - 'app/receptionist/guided-task-benchmark.mjs'
       - '.github/workflows/receptionist-whisper-eval.yml'
   workflow_dispatch:
@@ -23,7 +25,7 @@ on:
       evaluation:
         description: 'Explicit synthetic evaluation'
         type: choice
-        options: [native-voice, small-recovery, free-vosk, contextual-small]
+        options: [native-voice, small-recovery, free-vosk, contextual-small, small-runtime]
         default: native-voice
 permissions:
   contents: read
@@ -75,7 +77,7 @@ jobs:
           fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
           fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
       - name: Fetch pinned multilingual Whisper Small candidate (disposable CI only)
-        if: github.event_name == 'push' || inputs.evaluation == 'small-recovery' || inputs.evaluation == 'contextual-small'
+        if: github.event_name == 'push' || inputs.evaluation == 'small-recovery' || inputs.evaluation == 'contextual-small' || inputs.evaluation == 'small-runtime'
         run: |
           python -m pip install 'faster-whisper==1.2.1'
           python - <<'PY'
@@ -121,7 +123,7 @@ jobs:
             done
           done
       - name: Compare contextual recovery against greedy and Vosk on fresh v8 telephone tasks
-        if: github.event_name == 'push' || inputs.evaluation == 'contextual-small'
+        if: github.event_name == 'workflow_dispatch' && inputs.evaluation == 'contextual-small'
         env:
           HF_HUB_OFFLINE: '1'
           HF_HUB_DISABLE_TELEMETRY: '1'
@@ -132,6 +134,17 @@ jobs:
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --small-model /tmp/oa-whisper-small
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --small-model /tmp/oa-whisper-small --small-contextual
+          done
+      - name: Exercise the opt-in pinned Small runtime and actual synthetic recovery
+        if: github.event_name == 'push' || inputs.evaluation == 'small-runtime'
+        env:
+          HF_HUB_OFFLINE: '1'
+          HF_HUB_DISABLE_TELEMETRY: '1'
+        run: |
+          printf '%s' '[{"lang":"en","phrase":"dermal fillers"},{"lang":"es","phrase":"información de las membresías"},{"lang":"es","phrase":"solicitud de cita"},{"lang":"es","phrase":"uno"}]' > /tmp/oa-small-smoke.json
+          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-small-smoke.json --out /tmp/oa-small-smoke-pcm --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
+          for profile in greedy contextual; do
+            node app/receptionist/small-runtime-smoke.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-whisper-small /tmp/oa-small-smoke-pcm "$profile"
           done
       - name: Verify actual dynamic neural responses through local staff controls
         if: github.event_name == 'workflow_dispatch' && inputs.evaluation == 'native-voice'
