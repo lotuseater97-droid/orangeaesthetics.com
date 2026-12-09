@@ -39,13 +39,13 @@ export class OfflineAsr {
    else p.reject(Error("Speech recognition failed"))
   }
  }
- recognize({pcm,rate,lang,synthetic,context="legacy"}={}){
-  if(this.closed||!this.isReady||this.pending||synthetic!==true||!Buffer.isBuffer(pcm)||!["en","es"].includes(lang)||!["legacy","menu","price","service","restricted"].includes(context)||![8000,16000].includes(rate)||!pcm.length||pcm.length%2||pcm.length>rate*2*8)return Promise.reject(Error("Invalid or busy synthetic speech turn"));
+ recognize({pcm,rate,lang,synthetic,context="legacy",conditioning="raw"}={}){
+  if(this.closed||!this.isReady||this.pending||synthetic!==true||!Buffer.isBuffer(pcm)||!["en","es"].includes(lang)||!["legacy","menu","price","service","restricted"].includes(context)||!["raw","quiet-gate"].includes(conditioning)||conditioning!=="raw"&&!["menu","price","service"].includes(context)||![8000,16000].includes(rate)||!pcm.length||pcm.length%2||pcm.length>rate*2*8)return Promise.reject(Error("Invalid or busy synthetic speech turn"));
   const id=++this.seq;
   return new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>this.fail("Speech turn timeout"),this.timeoutMs);
    this.pending={id,timer,resolve,reject};
-   this.child.stdin.write(JSON.stringify({id,synthetic:true,lang,rate,context,pcm:pcm.toString("base64")})+"\n",error=>{if(error)this.fail("Speech worker write failed")});
+   this.child.stdin.write(JSON.stringify({id,synthetic:true,lang,rate,context,conditioning,pcm:pcm.toString("base64")})+"\n",error=>{if(error)this.fail("Speech worker write failed")});
   })
  }
  fail(message){

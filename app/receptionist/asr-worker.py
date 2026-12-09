@@ -9,6 +9,7 @@ import sys
 import wave
 from vosk_adapter import recognize_wav
 from speech_grammar import grammar_for
+from pcm_conditioning import condition_pcm
 
 MAX_LINE = 350000
 
@@ -40,6 +41,11 @@ def handle_request(req, factories):
     key = req["lang"] if context == "legacy" else (req["lang"], context)
     if key not in factories:
         raise ValueError("Speech context unavailable")
+    profile=req.get("conditioning", "raw")
+    if profile not in ("raw","quiet-gate") or profile!="raw" and context not in ("menu","price","service"):
+        raise ValueError("Invalid guided conditioning profile")
+    if profile=="quiet-gate":
+        pcm=condition_pcm(pcm,req["rate"])
     return recognize_wav(pcm_wav(pcm, req["rate"]), factories[key], synthetic=True)
 
 def emit(value):

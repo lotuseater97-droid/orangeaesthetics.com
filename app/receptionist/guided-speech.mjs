@@ -27,7 +27,7 @@ export function guidedText({text,confidence,synthetic},lang,context){
  return maps.get(key).get(normalize(text))??""
 }
 export function guidedPrompt(lang,phase){
- if(phase==="menu")return lang==="es"?"Diga una opción corta o su número: 1 servicios, 2 precios, 3 horario, 4 solicitud de cita, 5 llamada, 6 membresías, o 0 personal. También puede usar el teclado.":"Say one short choice or its option number: 1 services, 2 pricing, 3 hours, 4 appointment request, 5 callback, 6 memberships, or 0 staff. You can also use your keypad.";
- if(phase==="price"||phase==="service")return lang==="es"?"Diga solo el nombre del tratamiento o su número anunciado, o marque ese número. Si no lo reconoce, marque 0 para hablar con el personal.":"Say only the treatment name or its announced option number, or press that number. If it is not recognized, press 0 for staff.";
+ if(phase==="menu")return lang==="es"?"Diga solo un número: uno, dos, tres, cuatro, cinco, seis o cero. Si hay ruido, use el teclado. Marque numeral para oír las opciones otra vez.":"Say just the option number, or use your keypad. Press pound to hear the options again.";
+ if(phase==="price"||phase==="service")return lang==="es"?"Diga solo el número anunciado o márquelo. Marque numeral para repetir las opciones, o cero para hablar con el personal.":"Say just the announced option number or press it. Press pound to repeat the choices, or zero for staff.";
  return lang==="es"?"Use el teclado para continuar, o diga personal.":"Use the keypad to continue, or say staff."
 }

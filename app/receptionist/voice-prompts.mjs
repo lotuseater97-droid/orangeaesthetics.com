@@ -13,8 +13,8 @@ export const VOICE_PROMPTS=Object.freeze({
     "timeout": "This demonstration session has ended. Please contact the office if you still need assistance."
   },
   "es": {
-    "welcome": "Gracias por llamar a Orange Aesthetics. Esta es una demostración de nuestra recepción automática. En caso de emergencia, llame al 911. Diga una opción corta o su número, o use el teclado. Diga o marque 1 para servicios, 2 para precios, 3 para horario, 4 para una solicitud, 5 para una llamada, 6 para membresías, o 0 para hablar con el personal. For English, press 9.",
-    "menu": "Diga o marque 1 para servicios, 2 para precios, 3 para horario, 4 para solicitar cita, 5 para una llamada, 6 para membresías, o 0 para personal.",
+    "welcome": "Gracias por llamar a Orange Aesthetics. Esta es una demostración de nuestra recepción automática. En caso de emergencia, llame al 911. Diga solo el número de su opción, o use el teclado. Uno, servicios. Dos, precios. Tres, horario. Cuatro, solicitar una cita. Cinco, recibir una llamada. Seis, membresías. Cero, hablar con el personal. For English, press 9.",
+    "menu": "Diga o marque solo el número. Uno, servicios. Dos, precios. Tres, horario. Cuatro, solicitar cita. Cinco, recibir una llamada. Seis, membresías. Cero, personal.",
     "digits": "Marque el número ficticio de diez dígitos y luego numeral. Marque asterisco para el menú principal.",
     "confirm": "Marque 1 para confirmar, o 2 para corregir el número.",
     "failure": "No se pudo completar la acción. Contacte al personal.",
