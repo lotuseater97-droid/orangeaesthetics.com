@@ -1,10 +1,12 @@
-name: Receptionist neural guided task evaluation
+name: Receptionist local neural voice runtime
 on:
   push:
     branches: ['feature/receptionist']
     paths:
-      - 'app/receptionist/guided-task-*.mjs'
-      - 'app/receptionist/piper_fixtures.py'
+      - 'app/receptionist/piper-render.mjs'
+      - 'app/receptionist/piper_render.py'
+      - 'app/receptionist/piper-runtime-smoke.mjs'
+      - 'app/receptionist/local-runtime.mjs'
       - '.github/workflows/receptionist-whisper-eval.yml'
   workflow_dispatch:
 permissions:
@@ -56,18 +58,5 @@ jobs:
           }
           fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
           fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
-      - name: Generate separate development and frozen v5 short-number task audio
-        run: |
-          for dataset in dev v5; do
-            node app/receptionist/guided-task-benchmark.mjs --cases --$dataset > /tmp/oa-guided-$dataset.json
-            python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-guided-$dataset.json --out /tmp/oa-guided-$dataset --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
-          done
-      - name: Paired development and fresh evaluation of optional quiet-frame conditioning
-        run: |
-          for dataset in dev v5; do
-            for profile in raw quiet-gate; do
-              options=()
-              if [ "$profile" = quiet-gate ]; then options+=(--quiet-gate); fi
-              node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-guided-$dataset --$dataset "${options[@]}"
-            done
-          done
+      - name: Verify actual dynamic neural responses through local staff controls
+        run: node app/receptionist/piper-runtime-smoke.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-piper
