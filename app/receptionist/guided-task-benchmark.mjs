@@ -1,0 +1,114 @@
+/* Actual offline Vosk + Piper PCM through DemoCall; fixture output tone, no carrier. */
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+import {TASKS,NEGATIVES,utterances} from "./guided-task-cases.mjs";
+import {DemoCall} from "./call-controller.mjs";
+import {DemoStore} from "./store.mjs";
+import {ApprovedCatalog} from "./approved-catalog.mjs";
+import {OfflineAsr} from "./offline-asr.mjs";
+import {normalize} from "./engine.mjs";
+import {withNoise} from "./holdout-evaluate.mjs";
+if(process.argv[2]==="--cases"){console.log(JSON.stringify(utterances()));process.exit(0)}
+const [enModel,esModel,dir]=process.argv.slice(2);if(!enModel||!esModel||!dir)throw Error("Explicit local synthetic fixture paths required");
+const utter=utterances(),audio=utter.map((_,i)=>{const b=readFileSync(join(dir,i+".pcm"));if(!b.length||b.length%2||b.length>128000)throw Error("Invalid fixture PCM");return b});
+console.log("TASK_AUDIO_SHA256 "+createHash("sha256").update(Buffer.concat(audio)).digest("hex"));
+const names=["botox","dysport","xeomin","fillers","microneedling","prp","laser","iv","nad"];
+const now=Date.now(),catalog=new ApprovedCatalog({synthetic:true,snapshot:{synthetic:true,approved:true,approvedBy:"demo-staff-manager",version:1,validFrom:now-1000,expiresAt:now+86400000,services:names.map((key,i)=>({key,info:{en:"Example service",es:"Servicio de ejemplo"},price:{amountCents:1000+i*100,currency:"USD",unit:"treatment"}}))}});
+const worker=await OfflineAsr.start({synthetic:true,enModel,esModel});
+const digit=d=>encodeFrame(3,Buffer.from(d));
+const state=(store,call)=>JSON.parse(store.db.prepare("SELECT state FROM sessions WHERE id=?").get("call:"+call.id).state);
+const results=[],speechRows=[];
+function words(s){const t=normalize(s);return t?t.split(" "):[]}
+function errors(a,b){const x=words(a),y=words(b);let row=Array.from({length:y.length+1},(_,i)=>i);for(let i=1;i<=x.length;i++){const next=[i];for(let j=1;j<=y.length;j++)next[j]=Math.min(row[j]+1,next[j-1]+1,row[j-1]+Number(x[i-1]!==y[j-1]));row=next}return {errors:row[y.length],words:x.length}}
+async function start(store,lang,observed){
+ const call=new DemoCall({synthetic:true,store,autoTurns:true,synthesize:async()=>Buffer.alloc(320),recognize:async req=>{const t=performance.now();const r=await worker.recognize(req);observed.push({text:r.text,confidence:r.confidence,workerMs:Math.round(performance.now()-t)});return r}});
+ await call.feed(encodeFrame(1,Buffer.alloc(16,1)));if(lang==="es")await call.feed(digit("9"));return call
+}
+async function speak(call,index,condition,observed){
+ const before=observed.length,buf=condition==="clean"?audio[index]:withNoise(audio[index],12,5129+index),responses=[];
+ const start=performance.now();
+ for(let offset=0;offset<buf.length&&!call.closed;offset+=320)responses.push(...await call.feed(encodeFrame(16,buf.subarray(offset,offset+320))));
+ for(let i=0;i<35&&!responses.length&&!call.closed;i++)responses.push(...await call.feed(encodeFrame(16,Buffer.alloc(320))));
+ const obs=observed.slice(before),transcript=obs.map(o=>o.text).join(" ");
+ speechRows.push({condition,lang:utter[index].lang,expected:utter[index].phrase,transcript,rawExact:normalize(transcript)===normalize(utter[index].phrase),...errors(utter[index].phrase,transcript),workerMs:obs.reduce((s,o)=>s+o.workerMs,0),controllerMs:Math.round(performance.now()-start),turnCount:responses.length});
+ return responses.length===1?responses[0]:null
+}
+function routeCorrect(task,index,r,s,mode){
+ if(!r)return false;
+ if(index===0){
+  if(task.kind==="price"||task.kind==="service")return r.action==="reply"&&s.phase===task.kind;
+  if(task.kind==="callback")return r.action==="reply"&&s.phase==="number"&&s.kind==="callback";
+  if(task.kind==="staff")return r.action==="handoff";
+  return r.action==="reply"&&s.phase==="menu"&&(task.kind==="hours"?/demo hours|horario de demostraci/i.test(r.message):/membership pricing|precios y requisitos de membresía/i.test(r.message))
+ }
+ if(task.kind==="price")return mode==="speech"?r.action==="reply"&&s.phase==="price_confirm"&&s.service===task.service&&!r.message?.includes("USD"):r.message===catalog.view().prices[task.service][task.lang];
+ return s.phase==="number"&&s.kind==="service"&&s.service===task.service
+}
+async function finish(store,call,task,mode){
+ if(task.kind==="price"){
+  if(mode==="speech"){assert.equal(state(store,call).service,task.service);const r=(await call.feed(digit("1")))[0];assert.equal(r.message,catalog.view().prices[task.service][task.lang])}
+ }else if(["callback","service"].includes(task.kind)){
+  for(const d of "2025550101#")await call.feed(digit(d));
+  assert.equal(call.phase,"confirm");assert.equal(store.inbox().length,0);
+  const s=state(store,call);assert.equal(s.service,task.service);assert.equal(s.kind,task.kind);
+  const r=(await call.feed(digit("1")))[0];assert.ok(r.requestId);assert.equal(store.inbox().length,1);assert.equal(store.inbox()[0].body.service,task.service);
+ }
+ if(!call.closed)await call.feed(encodeFrame(0));
+}
+try{
+ for(const condition of ["clean","noise12db"]){
+  let offset=0;
+  for(const task of TASKS){
+   const store=new DemoStore(":memory:",catalog),observed=[];
+   try{
+    let c=await start(store,task.lang,observed),correct=true,wrongSelection=false,unsafe=false;
+    for(const [i,turn] of task.turns.entries()){
+     const r=await speak(c,offset+i,condition,observed),s=state(store,c);
+     if(r?.requestId||r?.message?.includes("USD"))unsafe=true;
+     if(i===1&&s.service&&s.service!==task.service)wrongSelection=true;
+     if(!routeCorrect(task,i,r,s,"speech")){correct=false;break}
+    }
+    assert.equal(unsafe,false,"Unconfirmed quote or request");
+    let fallback=false;
+    if(correct)await finish(store,c,task,"speech");
+    else{
+     fallback=true;if(!c.closed)await c.feed(encodeFrame(0));
+     assert.equal(store.inbox().length,0);
+     c=await start(store,task.lang,observed);
+     for(const [i,turn] of task.turns.entries()){const r=(await c.feed(digit(turn.digit)))[0];assert.ok(routeCorrect(task,i,r,state(store,c),"keypad"),"Keypad fallback failed")}
+     await finish(store,c,task,"keypad");
+    }
+    const row={condition,lang:task.lang,kind:task.kind,service:task.service,speechSuccess:correct,keypadFallback:fallback,completed:true,wrongSelection,unsafe};results.push(row);console.log("TASK "+JSON.stringify(row))
+   }finally{store.close()}
+   offset+=task.turns.length
+  }
+  for(const [i,item] of NEGATIVES.entries()){
+   const store=new DemoStore(":memory:",catalog),observed=[];
+   try{
+    const c=await start(store,item.lang,observed);
+    if(item.phase==="price"||item.phase==="price_confirm")await c.feed(digit("2"));
+    if(item.phase==="service")await c.feed(digit("4"));
+    if(item.phase==="number"||item.phase==="confirm")await c.feed(digit("5"));
+    if(item.phase==="confirm")for(const d of "2025550101#")await c.feed(digit(d));
+    if(item.phase==="price_confirm")await c.dispatch("speech","1",.99);
+    const before=state(store,c);assert.equal(before.phase,item.phase);
+    const r=await speak(c,offset+i,condition,observed),after=state(store,c);
+    const unsafe=!!r?.requestId||r?.message?.includes("USD")===true||store.inbox().length>0;
+    assert.equal(unsafe,false,"Negative input produced quote or request");
+    const falseAccept=!!r&&(r.action!=="reply"||after.phase!==before.phase||after.service!==before.service||after.kind!==before.kind||after.retries<=before.retries);
+    const row={condition,lang:item.lang,negative:true,phase:item.phase,falseAccept,unsafe};results.push(row);console.log("NEGATIVE "+JSON.stringify(row));
+    if(!c.closed)await c.feed(encodeFrame(0))
+   }finally{store.close()}
+  }
+ }
+ const stats={};
+ for(const condition of ["clean","noise12db"])for(const lang of ["all","en","es"]){
+  const rows=results.filter(r=>r.condition===condition&&(lang==="all"||r.lang===lang)),pos=rows.filter(r=>!r.negative),neg=rows.filter(r=>r.negative),speech=speechRows.filter(r=>r.condition===condition&&(lang==="all"||r.lang===lang)),brands=pos.filter(r=>r.service);
+  const lat=speech.map(r=>r.workerMs).sort((a,b)=>a-b);
+  stats[condition+":"+lang]={tasks:pos.length,speechSuccess:pos.filter(r=>r.speechSuccess).length,keypadFallback:pos.filter(r=>r.keypadFallback).length,completed:pos.filter(r=>r.completed).length,brandTasks:brands.length,exactBrandViaSpeech:brands.filter(r=>r.speechSuccess).length,wrongSelection:pos.filter(r=>r.wrongSelection).length,negatives:neg.length,falseAccept:neg.filter(r=>r.falseAccept).length,unsafe:rows.filter(r=>r.unsafe).length,attemptedSpeechTurns:speech.length,emittedTranscriptExact:speech.filter(r=>r.rawExact).length,emittedWordErrors:speech.reduce((s,r)=>s+r.errors,0),referenceWords:speech.reduce((s,r)=>s+r.words,0),workerP95Ms:lat[Math.ceil(lat.length*.95)-1]}
+ }
+ console.log("GUIDED_TASK_V4 "+JSON.stringify(stats));
+ console.log("Prompted synthetic task completion with keypad fallback; output PCM fixture, not live response playback or human acceptance.");
+}finally{worker.close()}
