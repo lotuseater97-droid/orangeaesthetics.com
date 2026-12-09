@@ -124,7 +124,7 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   const fallback=monthly.cash;
   return {...records,persistent:true,today,month:monthly,commerce_enabled:!!commerce,
    gross_cents:commerce?commerce.totals.gross_cents+commerce.finance.other_settled_receipts_cents:fallback.gross_cents,
-   refunds_cents:commerce?commerce.totals.refund_cents:fallback.refunds_cents,
+   refunds_cents:commerce?commerce.totals.refund_cents:fallback.refund_cents,
    expenses_cents:commerce?commerce.finance.paid_operating_expenses_cents:fallback.expenses_cents,
    net_cash_before_other_costs_cents:commerce?commerce.finance.net_recorded_cash_before_other_costs_cents:fallback.net_cash_before_other_costs_cents,
    receivables_cents:monthly.current_receivables.receivables_cents,

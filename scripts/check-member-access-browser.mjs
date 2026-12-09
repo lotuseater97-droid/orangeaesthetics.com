@@ -350,7 +350,21 @@ try{
    assert.match(await page.locator('#content').innerText(),width===1280?/Paid expenses in period: \$12\.34/:/Paid expenses in period: \$35\.79/);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'owner-expenses-'+width+'.png'),fullPage:true});
-   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true,payrollDownload:true,persistentExpenses:true});
+   await page.locator('#workspace-nav').getByRole('button',{name:'Overview',exact:true}).click();await wait('Synthetic records loaded.');
+   await page.getByLabel('Financial reporting period',{exact:true}).selectOption('day');
+   await page.getByLabel('Reporting anchor date',{exact:true}).fill('2026-12-28');
+   await page.getByRole('button',{name:'Load financial report',exact:true}).click();await wait('Financial report loaded.');
+   const view=page.getByRole('heading',{name:'Financial reports',exact:true}).locator('..');
+   assert.match(await view.innerText(),/2026-12-28 through 2026-12-28/);
+   assert.match(await view.innerText(),width===1280?/\$12\.34/:/\$35\.79/);
+   await page.getByLabel('Financial reporting period',{exact:true}).selectOption('custom');
+   await page.getByLabel('Financial report start',{exact:true}).fill('2026-12-27');
+   await page.getByLabel('Financial report end',{exact:true}).fill('2026-12-28');
+   await page.getByRole('button',{name:'Load financial report',exact:true}).click();await wait('Financial report loaded.');
+   assert.match(await view.innerText(),/2026-12-27 through 2026-12-28/);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'owner-financial-reports-'+width+'.png'),fullPage:true});
+   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true,payrollDownload:true,persistentExpenses:true,persistentFinancialReports:true});
   }finally{await context.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);

@@ -1132,12 +1132,14 @@ test('staff clock, correction, rate, weekly approval and export retain independe
  const approval={id,request_id:randomUUID(),decision:'approved',note:'Reviewed test rest premium',meal_premium_days:0,rest_premium_days:1,reviewed:true};
  const accepted=await api(o+'/decide',ownerToken,approval);assert.equal(accepted.status,200);assert.equal(accepted.json.result.payroll.gross_preparation_cents,22500);
  assert.deepEqual((await api(o+'/decide',ownerToken,approval)).json,accepted.json);
+ const labor=await auth.staffTimekeeping.periodLabor({role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},{start:'2026-12-14',end:'2026-12-14'});assert.equal(labor.known_approved_gross_cents,22500);
  const exported=await api(o+'/export?week_start='+start,ownerToken);assert.equal(exported.status,200);assert.equal(exported.json.export.gross_preparation_cents,22500);assert.match(exported.json.export.csv,/SYNTHETIC_PREPARATION_ONLY/);
  assert.equal(exported.json.export.disbursement,false);
  const later=randomUUID();assert.equal((await api(p+'/correction',maToken,{request_id:later,date:start,kind:'other',reason:'Second invented correction'})).status,200);
  assert.equal((await api(o+'/correction',ownerToken,{...decision,request_id:randomUUID(),correction_id:later,original:decision.replacement,replacement:'2026-12-08T01:30:00.000Z'})).status,200);
  assert.equal((await api(o+'/export?week_start='+start,ownerToken)).status,409);
  assert.equal((await api(p+'/sheets',maToken)).json.sheets.records[0].stale,true);
+ const staleLabor=await auth.staffTimekeeping.periodLabor({role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},{start:'2026-12-14',end:'2026-12-14'});assert.equal(staleLabor.known_approved_gross_cents,0);assert.equal(staleLabor.stale_approved_count,1);
  assert.equal((await api(p+'/submit',maToken,{request_id:randomUUID(),week_start:start})).status,200);
  assert.equal((await api(p+'/sheets',maToken)).json.sheets.records.filter(r=>r.status==='superseded').length,1);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_staff_clock_actions')),{code:'42501'});
@@ -1182,6 +1184,8 @@ test('persistent expense register records approved test payment, reconciles date
  assert.equal(classified.expense_breakdown.inventory,15500);assert.equal(classified.expense_breakdown.wages,8000);
  assert.equal(classified.known_result_after_recorded_costs_cents,-46500);assert.equal(classified.net_recorded_cash_before_other_costs_cents,-70000);
  assert.equal(classified.profitability_available,false);
+ const period=(await api('/api/owner/test-financial-report?period=month&anchor=2026-12-08',ownerToken)).json.report;assert.equal(period.cash.expenses_cents,70000);assert.equal(period.paid_expense_breakdown.inventory,15500);assert.equal(period.incurred_expense_breakdown.operating,0);assert.equal(period.known_result_after_recorded_costs_cents,0);
+ const november=(await api('/api/owner/test-financial-report?period=month&anchor=2026-11-30',ownerToken)).json.report;assert.equal(november.cash.expenses_cents,0);assert.equal(november.known_result_after_recorded_costs_cents,-46500);
  assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_audit_events WHERE organization_id=$1 AND entity_type='expense' AND entity_id=$2",[i.org,id])).rows[0].n,4);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_expense_payment_evidence')),{code:'42501'});
 });
@@ -1219,4 +1223,37 @@ test('reviewed mixed refund allocation and membership recognition retain cash re
  report=await auth.checkoutReview.owner(owner);assert.equal(report.finance.reviewed_membership_earned_cents,3000);assert.equal(report.finance.membership_net_unrecognized_cents,5900);assert.equal(report.finance.earned_net_known_cents+report.finance.deferred_net_known_cents+report.finance.unallocated_refund_net_cents,report.totals.net_cents);
  const list=await reviews.list(owner);assert.equal(list.refunds[0].allocations[0].return_id,returned.request_id);assert.equal(list.memberships[0].earned_cents,3000);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_membership_earned_reviews')),{code:'42501'});
+});
+
+test('persistent owner overview and dated financial movements use recorded evidence and Pacific boundaries',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ let now=Date.parse('2026-12-08T07:59:00Z');const ownerToken=randomBytes(32).toString('base64url'),managerToken=randomBytes(32).toString('base64url'),otherToken=randomBytes(32).toString('base64url');
+ const auth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true,enableExpenseOperationsForTests:true});
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true};
+ runtime=await startLocalBackend({now:()=>now,memberAuth:auth,sessions:[[ownerToken,i.owner,i.org],[managerToken,i.manager,i.org],[otherToken,i.otherOwner,i.otherOrg]].map(([token,user_id,organization_id])=>({token,user_id,organization_id,active:true,mfaVerified:true,expiresAt:now+30*86400000}))});
+ const get=async(path,token=ownerToken)=>{const r=await fetch(runtime.origin+path,{headers:{authorization:'Bearer '+token}});return {status:r.status,json:await r.json()};};
+ const base='/api/owner/test-financial-report',day=async(anchor)=>{const r=await get(base+'?period=day&anchor='+anchor);assert.equal(r.status,200,JSON.stringify(r.json));return r.json.report;};
+ assert.equal((await get(base,managerToken)).status,403);assert.equal((await get(base,otherToken)).status,403);
+ const empty=await get('/api/owner/overview');assert.equal(empty.status,200);assert.equal(empty.json.overview.persistent,true);assert.equal(empty.json.overview.member_accounts,0);assert.equal(empty.json.overview.gross_cents,0);
+ const sku='neocutis_bio_serum_firm_30ml',username=name(),password=fakePassword();
+ await auth.register({username,password,plan_interest:'undecided'});const member=await auth.verify((await auth.login({username,password})).token);
+ await auth.retailOperations.receive(owner,{sku,quantity:1,unit_cost_cents:10000,request_id:randomUUID()});
+ await auth.cart.change(member,{operation:'replace',items:[[sku,1]],expected_revision:0});
+ const order=await auth.purchaseCheckout.reserve(member,{expected_revision:1});await auth.checkoutReview.confirm(member,{kind:'purchase',order_id:order.id,expected_amount_cents:29000});
+ let r=await day('2026-12-07');assert.equal(r.movement.gross,29000);assert.equal(r.movement.deferred,29000);assert.equal(r.movement.earned,0);
+ now=Date.parse('2026-12-08T08:01:00Z');await auth.retailOperations.fulfill(owner,{order_id:order.id});
+ r=await day('2026-12-08');assert.equal(r.movement.gross,0);assert.equal(r.movement.earned,29000);assert.equal(r.movement.retail_cost,10000);assert.equal(r.movement.deferred,-29000);assert.equal(r.known_result_after_recorded_costs_cents,19000);
+ now=Date.parse('2026-12-09T16:00:00Z');await auth.retailOperations.recordReturn(owner,{order_id:order.id,sku,quantity:1,disposition:'resellable',reason:'customer_return',request_id:randomUUID(),reviewed:true});
+ await auth.checkoutReview.refund(owner,{kind:'purchase',order_id:order.id,request_id:randomUUID(),amount_cents:29000,expected_refunded_cents:0,reason:'customer_request'});
+ r=await day('2026-12-09');assert.equal(r.movement.refunds,29000);assert.equal(r.movement.earned,-29000);assert.equal(r.movement.retail_cost,-10000);assert.equal(r.known_result_after_recorded_costs_cents,-19000);
+ r=await day('2026-12-08');assert.equal(r.movement.earned,29000);assert.equal(r.movement.retail_cost,10000);
+ for(const period of ['week','month','quarter','year']){
+  const result=await get(base+'?period='+period+'&anchor=2026-12-09');assert.equal(result.status,200,JSON.stringify(result.json));assert.equal(result.json.report.cash.gross_cents,29000);assert.equal(result.json.report.cash.refund_cents,29000);assert.equal(result.json.report.movement.earned,0);
+ }
+ const result=await get(base+'?period=custom&start=2026-12-08&end=2026-12-09');assert.equal(result.status,200);assert.equal(result.json.report.cash.gross_cents,0);assert.equal(result.json.report.cash.refund_cents,29000);
+ assert.equal((await get(base+'?period=custom&start=2026-12-10&end=2026-12-11')).status,400);
+ assert.equal((await get(base+'?period=month&anchor=2026-02-30')).status,400);
+ const overview=(await get('/api/owner/overview')).json.overview;
+ assert.equal(overview.member_accounts,1);assert.equal(overview.gross_cents,29000);assert.equal(overview.refunds_cents,29000);assert.equal(overview.month.cash.gross_cents,29000);assert.equal(overview.month.cash.refund_cents,29000);
 });

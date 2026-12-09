@@ -90,7 +90,39 @@ function panel(title){const p=el('section','','panel');p.append(el('h2',title));
 function table(parent,head,rows){if(!rows.length){parent.append(el('p','No records in this synthetic view.','empty'));return;}const wrap=el('div','','table-scroll'),t=el('table'),thead=el('thead'),tr=el('tr');for(const label of head){const th=el('th',label);th.scope='col';tr.append(th);}thead.append(tr);t.append(thead);const tbody=el('tbody');for(const row of rows){const r=el('tr');for(const item of row){const td=el('td');if(item instanceof Node)td.append(item);else td.textContent=String(item??'—');r.append(td);}tbody.append(r);}t.append(tbody);wrap.append(t);parent.append(wrap);}
 const chip=value=>el('span',human(value),'status-chip');
 function metric(grid,label,value){const card=el('div','','metric');card.append(el('span',label),el('strong',value));grid.append(card);}
-function overview(data){const d=data.overview,grid=el('div','','metrics');for(const [label,value] of [['Gross cash receipts',money(d.gross_cents)],['Paid operating expenses',money(d.expenses_cents)],['Net cash before other costs',money(d.net_cash_before_other_costs_cents)],['Outstanding receivables',money(d.receivables_cents)],['Pending appointment requests',d.pending_appointment_requests],['Open tasks',d.open_tasks],['Low-stock items',d.low_stock_count],['Draft expenses',d.draft_expenses],['Submitted expenses',d.submitted_expenses]])metric(grid,label,value);content.append(grid,el('p',d.accounting_basis,'fine'));const p=panel('Daily workspaces');p.append(el('p','Use the menu to review actual local API records. Draft approval is not payment or posting. Financial figures are not profit, taxes or payroll.'));
+function renderPeriodReport(parent,r){
+ parent.replaceChildren(el('h3',r.start+' through '+r.end+(r.partial_period?' (through today)':'')));
+ const cash=el('div','','metrics');
+ for(const [label,value] of [['Gross recorded collections',r.cash.gross_cents],['Refunds recorded',r.cash.refund_cents],['Paid expenses with recorded dates',r.cash.expenses_cents],['Recorded net cash',r.cash.net_cash_before_other_costs_cents],['Earned recognition movement',r.movement.earned],['Membership recognition movement',r.movement.membership_earned],['Net FIFO cost movement',r.movement.retail_cost],['Reviewed IV direct cost movement',r.movement.iv_cost],['Known result after recorded costs (partial)',r.known_result_after_recorded_costs_cents]])metric(cash,label,money(value));
+ if(r.labor)metric(cash,'Current approved wages by approval date',money(r.labor.known_approved_gross_cents));
+ parent.append(cash,el('h3','Recognition balance movements'));
+ table(parent,['Balance','Opening','Movement','Closing'],[['Collected less refunds',r.opening.gross-r.opening.refunds,r.movement.gross-r.movement.refunds,r.closing.gross-r.closing.refunds],['Reviewed earned',r.opening.earned,r.movement.earned,r.closing.earned],['Deferred',r.opening.deferred,r.movement.deferred,r.closing.deferred],['Unresolved refund allocation',r.opening.unresolved,r.movement.unresolved,r.closing.unresolved]].map(([label,a,b,c])=>[label,money(a),money(b),money(c)]));
+ parent.append(el('h3','Expense classification'));
+ table(parent,['Category','Paid by payment date','Approved/paid by incurred date'],Object.keys(r.paid_expense_breakdown).map(k=>[human(k),money(r.paid_expense_breakdown[k]),money(r.incurred_expense_breakdown[k])]));
+ parent.append(el('p','Undated paid expense records: '+money(r.undated_paid_expense_cents)+'; other refunded payment records without dated refund evidence: '+money(r.other_refunded_payment_cents)+'; paid orders without settlement link: '+r.unlinked_paid_orders+'. These require review and are excluded from unsupported period totals.','fine'),el('p',r.basis,'fine'));
+}
+function periodControls(d){
+ const p=panel('Financial reports'),period=timeSelect('Financial reporting period',[['day','Daily'],['week','Weekly'],['month','Monthly'],['quarter','Quarterly'],['year','Annual'],['custom','Custom date range']]),anchor=timeInput('date','Reporting anchor date',d.today),start=timeInput('date','Financial report start',d.month.start),end=timeInput('date','Financial report end',d.today),result=el('div');
+ period.value='month';anchor.max=start.max=end.max=d.today;
+ const update=()=>{anchor.hidden=period.value==='custom';start.hidden=end.hidden=period.value!=='custom';};period.addEventListener('change',update);update();
+ p.append(el('p','Choose a Pacific calendar period. Weeks begin Monday; quarter and year are calendar periods. Today is partial.','fine'),period,anchor,start,end,action('Load financial report',async()=>{
+  if(busy||pending)return;const stamp=epoch;lock(true);setStatus('Loading financial report…');
+  try{const params=period.value==='custom'?{period:period.value,start:start.value,end:end.value}:{period:period.value,anchor:anchor.value};
+   const report=(await api('/api/owner/test-financial-report?'+new URLSearchParams(params))).report;
+   if(stamp===epoch){renderPeriodReport(result,report);setStatus('Financial report loaded.');}
+  }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
+ }),result);
+ renderPeriodReport(result,d.month);
+}
+function overview(data){
+ const d=data.overview,grid=el('div','','metrics');
+ const entries=[['Gross cash receipts',money(d.gross_cents)],['Recorded refunds',money(d.refunds_cents??d.refund_cents)],['Paid expenses',money(d.expenses_cents)],['Net cash before other costs',money(d.net_cash_before_other_costs_cents)],['Outstanding receivables',money(d.receivables_cents)],['Pending appointment requests',d.pending_appointment_requests],['Open tasks',d.open_tasks],['Low-stock items',d.low_stock_count],['Draft expenses',d.draft_expenses],['Submitted expenses',d.submitted_expenses]];
+ if(d.persistent)entries.push(['Confirmed appointments today',d.confirmed_appointments_today],['Pending service callbacks',d.pending_callbacks],['Member accounts',d.member_accounts],['Active verified memberships',d.active_verified_memberships],['Paid IV orders awaiting completion',d.paid_iv_review_pending]);
+ for(const [label,value] of entries)metric(grid,label,value);
+ content.append(grid,el('p',d.accounting_basis,'fine'));
+ if(d.persistent)periodControls(d);
+ const p=panel('Daily workspaces');p.append(el('p','Use the menu to review local API records. Draft approval is not payment or posting. Financial figures are not complete profit, taxes or payroll.'));
+}
 }
 function action(label,callback){const b=el('button',label);b.type='button';b.addEventListener('click',callback);return b;}
 function expenseControls(record){
