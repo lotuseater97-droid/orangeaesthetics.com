@@ -35,7 +35,7 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   const id=member(actor);
   if(!['membership','purchase'].includes(kind)||!uuid.test(order_id??'')||!Number.isSafeInteger(expected_amount_cents)||expected_amount_cents<1)fail('VALIDATION','Invalid synthetic checkout confirmation');
   const membership=kind==='membership';
-  const sql=membership?'SELECT id,invoice_ref AS reference,state,amount_cents FROM oa_private.fixture_membership_checkouts WHERE id=$1 AND member_id=$2 AND payment_source='fixture'':'SELECT id,checkout_ref AS reference,state,amount_cents FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND member_id=$2';
+  const sql=membership?"SELECT id,invoice_ref AS reference,state,amount_cents FROM oa_private.fixture_membership_checkouts WHERE id=$1 AND member_id=$2 AND payment_source='fixture'":'SELECT id,checkout_ref AS reference,state,amount_cents FROM oa_private.fixture_member_test_purchases WHERE id=$1 AND member_id=$2';
   const order=(await db.query(sql,[order_id,id])).rows[0];
   if(!order)fail('NOT_FOUND','Own test checkout unavailable');
   if(order.amount_cents!==expected_amount_cents||!['pending','paid'].includes(order.state))fail('CONFLICT','Test checkout changed');
