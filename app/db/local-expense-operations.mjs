@@ -73,16 +73,16 @@ export function createLocalExpenseOperations({db,now=()=>Date.now()}={}){
  }
  async function list(actor,{limit=50}={}){
   owner(actor);if(!Number.isSafeInteger(limit)||limit<1||limit>100)fail('VALIDATION','Invalid expense limit');
-  const rows=(await db.query(`SELECT e.id,e.vendor_id,e.category,e.amount_cents,e.incurred_on::text AS incurred_on,e.status,p.paid_on::text AS paid_on,v.name AS vendor
-   FROM public.oa_expenses e LEFT JOIN public.oa_vendors v ON v.organization_id=e.organization_id AND v.id=e.vendor_id LEFT JOIN oa_private.fixture_expense_payment_evidence p ON p.organization_id=e.organization_id AND p.expense_id=e.id
+  const rows=(await db.query(`SELECT e.id,e.vendor_id,e.category,e.original_category,e.amount_cents,e.incurred_on::text AS incurred_on,e.status,e.paid_on::text AS paid_on,v.name AS vendor
+   FROM oa_private.fixture_effective_expenses e LEFT JOIN public.oa_vendors v ON v.organization_id=e.organization_id AND v.id=e.vendor_id
    WHERE e.organization_id=$1 ORDER BY e.incurred_on DESC,e.id DESC LIMIT $2`,[org,limit+1])).rows;
   return {records:rows.slice(0,limit).map(r=>({...r,amount_cents:number(r.amount_cents),treatment:expenseTreatment(r.category)})),complete:rows.length<=limit,persistent:true};
  }
  async function report(actor,{start,end}={}){
   owner(actor);if(!date(start)||!date(end)||start>end||end>today())fail('VALIDATION','Valid historical report dates required');
-  const rows=(await db.query(`SELECT e.id,e.category,e.amount_cents,e.status,p.paid_on::text AS paid_on
-   FROM public.oa_expenses e LEFT JOIN oa_private.fixture_expense_payment_evidence p ON p.organization_id=e.organization_id AND p.expense_id=e.id WHERE e.organization_id=$1 AND e.status='paid'
-   AND (p.paid_on BETWEEN $2 AND $3 OR p.paid_on IS NULL)`,[org,start,end])).rows;
+  const rows=(await db.query(`SELECT e.id,e.category,e.amount_cents,e.status,e.paid_on::text AS paid_on
+   FROM oa_private.fixture_effective_expenses e WHERE e.organization_id=$1 AND e.status='paid'
+   AND (e.paid_on BETWEEN $2 AND $3 OR e.paid_on IS NULL)`,[org,start,end])).rows;
   const dated=rows.filter(r=>r.paid_on).map(r=>({...r,amount_cents:number(r.amount_cents)}));
   const unknown=rows.filter(r=>!r.paid_on).reduce((n,r)=>n+number(r.amount_cents),0);
   if(!Number.isSafeInteger(unknown))fail('INTERNAL','Expense total exceeds safe range');

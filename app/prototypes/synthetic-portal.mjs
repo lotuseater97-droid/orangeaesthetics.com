@@ -95,7 +95,9 @@ function renderPeriodReport(parent,r){
  const cash=el('div','','metrics');
  for(const [label,value] of [['Gross recorded collections',r.cash.gross_cents],['Refunds recorded',r.cash.refund_cents],['Paid expenses with recorded dates',r.cash.expenses_cents],['Recorded net cash',r.cash.net_cash_before_other_costs_cents],['Earned recognition movement',r.movement.earned],['Membership recognition movement',r.movement.membership_earned],['Net FIFO cost movement',r.movement.retail_cost],['Reviewed IV direct cost movement',r.movement.iv_cost],['Known result after recorded costs (partial)',r.known_result_after_recorded_costs_cents]])metric(cash,label,money(value));
  if(r.labor)metric(cash,'Current approved wages by approval date',money(r.labor.known_approved_gross_cents));
+ if(r.manual_recognition)metric(cash,'Reviewed manual receipt recognition movement',money(r.manual_recognition.movement.earned_cents));
  parent.append(cash,el('h3','Recognition balance movements'));
+ if(r.manual_recognition){const m=r.manual_recognition;table(parent,['Other receipts','Opening','Movement','Closing'],Object.keys(m.opening).map(k=>[human(k),money(m.opening[k]),money(m.movement[k]),money(m.closing[k])]));}
  table(parent,['Balance','Opening','Movement','Closing'],[['Collected less refunds',r.opening.gross-r.opening.refunds,r.movement.gross-r.movement.refunds,r.closing.gross-r.closing.refunds],['Reviewed earned',r.opening.earned,r.movement.earned,r.closing.earned],['Deferred',r.opening.deferred,r.movement.deferred,r.closing.deferred],['Unresolved refund allocation',r.opening.unresolved,r.movement.unresolved,r.closing.unresolved]].map(([label,a,b,c])=>[label,money(a),money(b),money(c)]));
  parent.append(el('h3','Expense classification'));
  table(parent,['Category','Paid by payment date','Approved/paid by incurred date'],Object.keys(r.paid_expense_breakdown).map(k=>[human(k),money(r.paid_expense_breakdown[k]),money(r.incurred_expense_breakdown[k])]));
@@ -140,13 +142,39 @@ function renderClosePreparation(today){
   }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
  }),result);
 }
+function renderAccountingExceptions(){
+ const p=panel('Reviewed accounting exceptions (test)');
+ p.append(el('p','Record recognition of existing invented receipts, correct paid dates or classify ordinary costs. Original records remain intact. No new receipts, expenses or payments are created.','fine'));
+ const result=el('div');p.append(action('Load accounting exceptions',async()=>{
+  if(busy||pending)return;const stamp=epoch;lock(true);
+  try{const {options}=await api('/api/owner/test-accounting-options');if(stamp!==epoch)return;
+   result.replaceChildren(el('h3','Manual receipt recognition'));
+   for(const r of options.receipts){
+    const d=el('details');d.dataset.manualRecognition=r.id;d.append(el('summary',money(r.amount_cents)+' · '+r.id.slice(-8)),el('p',textDate(r.created_at)+' · '+human(r.method)+' · '+(r.review?'Reviewed earned '+money(r.review.earned_cents)+'; deferred '+money(r.review.deferred_cents):'Recognition not reviewed')));
+    const amount=timeInput('number','Reviewed manual earned USD',((r.review?.earned_cents??0)/100).toFixed(2));amount.min='0';amount.step='0.01';amount.max=(r.amount_cents/100).toFixed(2);d.append(amount);const f=financialReviewFields(d);
+    d.append(action('Save reviewed manual recognition',()=>{const earned=reviewCents(amount,true);if(earned===null||earned>r.amount_cents||!f.check.checked||!f.note.value.trim()){setStatus('Review the exact manual receipt and earned amount.');return;}registerWrite('/api/owner/test-manual-recognition',{payment_id:r.id,expected_review_id:r.review_id,expected_amount_cents:r.amount_cents,earned_cents:earned,review_note:f.note.value,reviewed:true},'Manual recognition retained.');}));result.append(d);
+   }
+   result.append(el('h3','Expense date and ordinary classification review'));
+   for(const e of options.expenses){
+    const d=el('details');d.dataset.expenseAccounting=e.id;d.append(el('summary',human(e.category)+' · '+money(e.amount_cents)+' · '+e.id.slice(-8)),el('p','Original category '+human(e.original_category)+'; incurred '+e.incurred_on+'; original paid date '+(e.original_paid_on??'Unknown')+'; current paid date '+(e.paid_on??'Unknown')));
+    if(e.status==='paid'){const box=el('div'),date=timeInput('date','Corrected paid date',e.paid_on??'');date.min=e.incurred_on;box.append(date);const f=financialReviewFields(box);
+     box.append(action('Save reviewed expense date',()=>{if(!date.value||!f.check.checked||!f.note.value.trim()){setStatus('Review the corrected paid date.');return;}registerWrite('/api/owner/test-expense-date-review',{expense_id:e.id,expected_evidence_id:e.payment_evidence_id,paid_on:date.value,review_note:f.note.value,reviewed:true},'Expense date correction retained.');}));d.append(box);}
+    if(['other','equipment'].includes(e.original_category)){const box=el('div'),category=timeSelect('Reviewed ordinary expense category',options.categories.map(c=>[c,human(c)]));category.value=e.category;box.append(el('p','Only supported ordinary categories or return to unresolved equipment/other review. No capital depreciation, inventory, wage or fee classification is inferred.','fine'),category);const f=financialReviewFields(box);
+     box.append(action('Save reviewed expense classification',()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Review the ordinary expense classification.');return;}registerWrite('/api/owner/test-expense-classification-review',{expense_id:e.id,expected_review_id:e.classification_review_id,category:category.value,review_note:f.note.value,reviewed:true},'Expense classification retained.');}));d.append(box);}
+    result.append(d);
+   }
+   result.append(el('h3','Retained accounting reviews'));table(result,['Record','Review','Revision','When','Note'],options.history.map(h=>[h.result.id.slice(-8),human(h.kind),h.result.revision,textDate(h.recorded_at),h.evidence.review_note]));if(!options.complete)result.append(el('p','Showing latest 100 records in each view; prior evidence retained.','fine'));
+   setStatus('Accounting exceptions loaded.');
+  }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
+ }),result);
+}
 function overview(data){
  const d=data.overview,grid=el('div','','metrics');
  const entries=[['Gross cash receipts',money(d.gross_cents)],['Recorded refunds',money(d.refunds_cents??d.refund_cents)],['Paid expenses',money(d.expenses_cents)],['Net cash before other costs',money(d.net_cash_before_other_costs_cents)],['Outstanding receivables',money(d.receivables_cents)],['Pending appointment requests',d.pending_appointment_requests],['Open tasks',d.open_tasks],['Low-stock items',d.low_stock_count],['Draft expenses',d.draft_expenses],['Submitted expenses',d.submitted_expenses]];
  if(d.persistent)entries.push(['Confirmed appointments today',d.confirmed_appointments_today],['Pending service callbacks',d.pending_callbacks],['Member accounts',d.member_accounts],['Active verified memberships',d.active_verified_memberships],['Paid IV orders awaiting completion',d.paid_iv_review_pending]);
  for(const [label,value] of entries)metric(grid,label,value);
  content.append(grid,el('p',d.accounting_basis,'fine'));
- if(d.persistent){periodControls(d);renderClosePreparation(d.today);}
+ if(d.persistent){periodControls(d);renderClosePreparation(d.today);renderAccountingExceptions();}
  const p=panel('Daily workspaces');p.append(el('p','Use the menu to review local API records. Draft approval is not payment or posting. Financial figures are not complete profit, taxes or payroll.'));
 }
 function action(label,callback){const b=el('button',label);b.type='button';b.addEventListener('click',callback);return b;}

@@ -345,7 +345,7 @@ REVOKE ALL ON oa_private.fixture_supplier_receipt_matches FROM PUBLIC,anon,authe
 
 -- Synthetic supplier procurement. Existing retail receipt/movement and expense registers remain authoritative.
 ALTER TABLE oa_private.fixture_business_record_actions DROP CONSTRAINT IF EXISTS fixture_business_record_actions_kind_check;
-ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy','purchase_reduce','supplier_release','cost_evidence_review','team_profile_review','vendor_create','team_access_revoke','task_reassign'));
+ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy','purchase_reduce','supplier_release','cost_evidence_review','team_profile_review','vendor_create','team_access_revoke','task_reassign','manual_receipt_review','expense_date_review','expense_classification_review'));
 CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_orders (
  id uuid PRIMARY KEY,
  organization_id uuid NOT NULL REFERENCES public.oa_organizations(id),
@@ -453,3 +453,13 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_financial_close_preparations (
 );
 ALTER TABLE oa_private.fixture_financial_close_preparations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_financial_close_preparations FROM PUBLIC,anon,authenticated;
+
+-- Current reporting projections over retained reviewed actions; original financial rows remain unchanged.
+CREATE OR REPLACE VIEW oa_private.fixture_effective_expenses AS
+ SELECT e.id,e.organization_id,e.vendor_id,e.category AS original_category,COALESCE(c.result->>'category',e.category) AS category,e.amount_cents,e.incurred_on,e.status,e.created_at,c.request_id AS classification_review_id,
+ p.paid_on AS original_paid_on,COALESCE((d.result->>'paid_on')::date,p.paid_on) AS paid_on,COALESCE(d.recorded_at,p.recorded_at) AS payment_evidence_at,d.request_id AS date_review_id,COALESCE(d.request_id,p.request_id) AS payment_evidence_id
+ FROM public.oa_expenses e LEFT JOIN oa_private.fixture_expense_payment_evidence p ON p.organization_id=e.organization_id AND p.expense_id=e.id
+ LEFT JOIN LATERAL (SELECT a.request_id,a.result FROM oa_private.fixture_business_record_actions a WHERE a.organization_id=e.organization_id AND a.kind='expense_classification_review' AND a.result->>'id'=e.id::text ORDER BY (a.result->>'revision')::int DESC LIMIT 1) c ON true
+ LEFT JOIN LATERAL (SELECT a.request_id,a.result,a.recorded_at FROM oa_private.fixture_business_record_actions a WHERE a.organization_id=e.organization_id AND a.kind='expense_date_review' AND a.result->>'id'=e.id::text ORDER BY (a.result->>'revision')::int DESC LIMIT 1) d ON true;
+REVOKE ALL ON oa_private.fixture_effective_expenses FROM PUBLIC,anon,authenticated;
+CREATE INDEX IF NOT EXISTS fixture_business_financial_review_idx ON oa_private.fixture_business_record_actions(organization_id,kind,(result->>'id'),((result->>'revision')::int)) WHERE kind IN ('expense_classification_review','expense_date_review','manual_receipt_review');

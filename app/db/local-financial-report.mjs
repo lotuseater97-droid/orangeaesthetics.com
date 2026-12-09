@@ -3,6 +3,7 @@
 // not a locked accounting close. Recognition movements are calculated at two actual evidence cutoffs.
 import {createHash} from 'node:crypto';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
+import {manualRecognition} from './local-manual-recognition.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
 import {localCostCoverage} from './local-cost-coverage.mjs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
@@ -68,10 +69,10 @@ const sql=`WITH cutoffs AS (
  COALESCE((SELECT sum(v.cost_cents) FROM oa_private.fixture_paid_iv_fulfillment f JOIN LATERAL (SELECT cost_cents FROM oa_private.fixture_iv_cost_reviews x WHERE x.purchase_id=f.purchase_id AND x.reviewed_at<t.cutoff ORDER BY x.revision DESC LIMIT 1) v ON true WHERE f.organization_id=$3 AND f.completed_at<t.cutoff),0) AS iv_cost
  FROM cutoffs t
  ), paid_expenses AS (
- SELECT e.category,sum(e.amount_cents) AS amount_cents FROM public.oa_expenses e JOIN oa_private.fixture_expense_payment_evidence v ON v.expense_id=e.id AND v.organization_id=e.organization_id
- WHERE e.organization_id=$3 AND e.status='paid' AND v.paid_on BETWEEN $1 AND $2 AND v.recorded_at<=$4 GROUP BY e.category
+ SELECT e.category,sum(e.amount_cents) AS amount_cents FROM oa_private.fixture_effective_expenses e
+ WHERE e.organization_id=$3 AND e.status='paid' AND e.paid_on BETWEEN $1 AND $2 AND e.payment_evidence_at<=$4 GROUP BY e.category
  ), incurred_expenses AS (
- SELECT category,sum(amount_cents) AS amount_cents FROM public.oa_expenses WHERE organization_id=$3 AND status IN ('approved','paid') AND incurred_on BETWEEN $1 AND $2 GROUP BY category
+ SELECT category,sum(amount_cents) AS amount_cents FROM oa_private.fixture_effective_expenses WHERE organization_id=$3 AND status IN ('approved','paid') AND incurred_on BETWEEN $1 AND $2 GROUP BY category
  )
  SELECT
  (SELECT to_jsonb(b) FROM balances b WHERE boundary='opening') AS opening,
@@ -82,7 +83,7 @@ const sql=`WITH cutoffs AS (
  'other_receipts_cents',COALESCE(sum(p.amount_cents) FILTER(WHERE p.status='succeeded' AND (p.created_at AT TIME ZONE 'America/Los_Angeles')::date BETWEEN $1 AND $2 AND p.created_at<=$4),0),
  'other_refunded_cents',COALESCE(sum(p.amount_cents) FILTER(WHERE p.status='refunded'),0)
  ) FROM public.oa_payments p WHERE p.organization_id=$3 AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.organization_id=p.organization_id AND l.payment_id=p.id)) AS other,
- (SELECT COALESCE(sum(e.amount_cents),0) FROM public.oa_expenses e WHERE e.organization_id=$3 AND e.status='paid' AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_expense_payment_evidence v WHERE v.expense_id=e.id AND v.organization_id=e.organization_id)) AS undated_expense_cents,
+ (SELECT COALESCE(sum(e.amount_cents),0) FROM oa_private.fixture_effective_expenses e WHERE e.organization_id=$3 AND e.status='paid' AND e.paid_on IS NULL) AS undated_expense_cents,
  (SELECT count(*) FROM oa_private.fixture_membership_checkouts c WHERE c.state IN ('paid','refunded') AND NOT EXISTS(SELECT 1 FROM settled s WHERE s.kind='membership' AND s.id=c.id))+
  (SELECT count(*) FROM oa_private.fixture_member_test_purchases p WHERE p.state IN ('paid','refunded') AND NOT EXISTS(SELECT 1 FROM settled s WHERE s.kind='purchase' AND s.id=p.id)) AS unlinked_paid_orders,
  (SELECT jsonb_build_object(
@@ -105,11 +106,12 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   const supplier_coverage=await localSupplierCoverage(query),cost_coverage=await localCostCoverage(query);
   const payrollMatch=staffTimekeeping?await staffTimekeeping.payrollMatches(actor,snapshotQuery):null;
   const payroll_coverage=payrollMatch?{matched_gross_cents:payrollMatch.matched_gross_cents,unmatched_gross_expense_cents:payrollMatch.unmatched_gross_expense_cents,stale_match_count:payrollMatch.stale_match_count,basis:payrollMatch.basis}:null;
-  const result=cents(movement.earned-movement.retail_cost-movement.iv_cost-incurred.operating-incurred.employer_cost-incurred.fee-(labor?.known_approved_gross_cents??0));
+  const manual_recognition=await manualRecognition(query,{start:range.start,end:range.end,at:new Date(now()).toISOString()});
+  const result=cents(movement.earned+manual_recognition.movement.earned_cents-movement.retail_cost-movement.iv_cost-incurred.operating-incurred.employer_cost-incurred.fee-(labor?.known_approved_gross_cents??0));
   return {...range,opening,closing,movement,cash,paid_expense_categories:row.paid_categories.map(r=>({...r,amount_cents:positive(r.amount_cents),treatment:expenseTreatment(r.category)})),paid_expense_breakdown:paid,incurred_expense_breakdown:incurred,
-   other_recorded_receipts_cents:other,undated_paid_expense_cents:positive(row.undated_expense_cents),other_refunded_payment_cents:positive(row.other.other_refunded_cents),unlinked_paid_orders:positive(row.unlinked_paid_orders),
+   manual_recognition,other_recorded_receipts_cents:other,undated_paid_expense_cents:positive(row.undated_expense_cents),other_refunded_payment_cents:positive(row.other.other_refunded_cents),unlinked_paid_orders:positive(row.unlinked_paid_orders),
    current_receivables:{...row.receivables,as_of:new Date(now()).toISOString()},supplier_coverage,cost_coverage,payroll_coverage,labor,known_result_after_recorded_costs_cents:result,profitability_available:false,
-   basis:'Pacific calendar dates; commerce uses recorded settlement, refund, delivery and review evidence through each boundary. Expenses use current approved/paid records by incurred date and paid evidence by payment date. Other receipts use record date. Current valid payroll is booked by approval date, not allocated to individual workdays. Receivables are current, not historical. This is not a locked accounting close or actual profit.',mode:'synthetic_test'};
+   basis:'Pacific calendar dates; commerce uses recorded settlement, refund, delivery and review evidence through each boundary. Expenses use current approved/paid records by incurred date and paid evidence by payment date. Other receipts use record date for cash and reviewed recognition evidence for earned movements. Reviewed expense date and ordinary classification corrections use current evidence, not historical period locking. Current valid payroll is booked by approval date, not allocated to individual workdays. Receivables are current, not historical. This is not a locked accounting close or actual profit.',mode:'synthetic_test'};
  }
  async function overview(actor){
   owner(actor);const at=new Date(now()).toISOString(),today=businessLocalTime(now()).slice(0,10);
@@ -142,7 +144,7 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
  const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
  const digest=v=>createHash('sha256').update(JSON.stringify(stable(v))).digest('hex');
- const scoped=['public.oa_invoices','public.oa_payments','public.oa_expenses','public.oa_inventory_items','public.oa_inventory_movements','oa_private.fixture_commerce_invoice_links','oa_private.fixture_retail_reservations','oa_private.fixture_retail_receipts','oa_private.fixture_retail_returns','oa_private.fixture_paid_iv_fulfillment','oa_private.fixture_expense_payment_evidence','oa_private.fixture_supplier_receipt_matches','oa_private.fixture_cost_expense_reviews','oa_private.fixture_payroll_expense_matches'];
+ const scoped=['public.oa_invoices','public.oa_payments','public.oa_expenses','public.oa_inventory_items','public.oa_inventory_movements','oa_private.fixture_commerce_invoice_links','oa_private.fixture_retail_reservations','oa_private.fixture_retail_receipts','oa_private.fixture_retail_returns','oa_private.fixture_paid_iv_fulfillment','oa_private.fixture_expense_payment_evidence','oa_private.fixture_supplier_receipt_matches','oa_private.fixture_cost_expense_reviews','oa_private.fixture_payroll_expense_matches','oa_private.fixture_business_record_actions'];
  const fixture=['fixture_membership_checkouts','fixture_member_test_purchases','fixture_membership_refunds','fixture_membership_incremental_refunds','fixture_test_purchase_refunds','fixture_retail_cost_allocations','fixture_retail_return_allocations','fixture_purchase_refund_reviews','fixture_purchase_refund_lines','fixture_membership_earned_reviews','fixture_iv_cost_reviews','fixture_cost_expense_lines','fixture_staff_clock_states','fixture_staff_weekly_sheets'];
  // All table names are fixed internal constants. Only hashes leave the database, not source row contents.
  const sourceSql='SELECT jsonb_build_array('+[...scoped.map(t=>" (SELECT encode(digest(COALESCE(string_agg(to_jsonb(x)::text, E'\\n' ORDER BY to_jsonb(x)::text),''),'sha256'),'hex') FROM "+t+" x WHERE x.organization_id=$1)"),...fixture.map(t=>" (SELECT encode(digest(COALESCE(string_agg(to_jsonb(x)::text, E'\\n' ORDER BY to_jsonb(x)::text),''),'sha256'),'hex') FROM oa_private."+t+" x)")].join(',')+') AS fingerprints';
@@ -163,7 +165,7 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   add('unreviewed_expenses','Draft or submitted expenses',extra.unreviewed_expenses,'count','period');
   add('undated_payments','Paid expenses missing payment dates',r.undated_paid_expense_cents,'cents');
   add('manual_refunds','Other refunded payments lacking dated evidence',r.other_refunded_payment_cents,'cents');
-  add('manual_income','Other recorded receipts requiring recognition review',r.other_recorded_receipts_cents,'cents','period');
+  add('manual_income','Other recorded receipts requiring recognition review at closing boundary',r.manual_recognition.closing.unreviewed_cents,'cents','closing_boundary');
   add('unlinked_settlements','Paid orders missing ledger links',r.unlinked_paid_orders,'count');
   add('unresolved_refunds','Unresolved refund attribution at closing boundary',r.closing.unresolved,'cents','period');
   add('membership_reviews','Memberships missing current recognition review',extra.missing_membership_reviews,'count');

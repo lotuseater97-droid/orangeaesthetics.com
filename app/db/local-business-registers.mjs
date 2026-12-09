@@ -22,6 +22,8 @@ const note=v=>typeof v==='string'&&v.trim().length>0&&v.length<=240;
 const number=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid recorded quantity or money');return n;};
 const dueDate=v=>{if(v===null)return null;try{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))throw Error();return parseBusinessLocalTime(v+'T23:59');}catch{fail('VALIDATION','Valid Pacific due date required');}};
 const paymentMethods=['cash','check','other'];
+const ordinaryExpenseCategories=['supplies','rent','utilities','marketing','insurance','professional_services','software','other','equipment'];
+const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const skincare=new Map(referenceCartCatalog.filter(x=>x.kind==='retail').map(x=>[x.sku,x]));
 const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
 const bounded=(rows,limit)=>({records:rows.slice(0,limit),complete:rows.length<=limit,persistent:true,mode:'synthetic_test'});
@@ -172,6 +174,57 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    await q('UPDATE public.oa_invoices SET status=$3,balance_cents=$4 WHERE organization_id=$1 AND id=$2',[org,p.id,status,remaining]);
    return {id:p.id,payment_id:p.request_id,status,balance_cents:remaining,mode:'synthetic_test'};
   });
+ }
+ async function latestReview(q,kind,id){
+  return (await q("SELECT request_id,result,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind=$2 AND result->>'id'=$3 ORDER BY (result->>'revision')::int DESC LIMIT 1",[org,kind,id])).rows[0]??null;
+ }
+ const validExpected=v=>v===null||uuid.test(v??'');
+ async function manualReceiptReview(actor,p){
+  guard(actor,['owner']);
+  if(!uuid.test(p.payment_id??'')||!validExpected(p.expected_review_id)||!Number.isSafeInteger(p.expected_amount_cents)||p.expected_amount_cents<1||!Number.isSafeInteger(p.earned_cents)||p.earned_cents<0||p.earned_cents>p.expected_amount_cents||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed recorded manual receipt recognition required');
+  return action(actor,'manual_receipt_review',p,['owner'],async(q,at)=>{
+   const payment=(await q("SELECT p.id,p.invoice_id,p.amount_cents,p.status,p.created_at FROM public.oa_payments p JOIN oa_private.fixture_business_record_actions a ON a.organization_id=p.organization_id AND a.request_id=p.id AND a.kind='invoice_receipt' WHERE p.organization_id=$1 AND p.id=$2",[org,p.payment_id])).rows[0];
+   if(!payment)fail('NOT_FOUND','Recorded synthetic manual receipt unavailable');
+   const {row}=await lockedManualInvoice(q,payment.invoice_id);
+   const current=(await q('SELECT amount_cents,status,created_at FROM public.oa_payments WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.payment_id])).rows[0];
+   if(current?.status!=='succeeded'||number(current.amount_cents)!==p.expected_amount_cents||Date.parse(current.created_at)>Date.parse(at)||!['partially_paid','paid'].includes(row.status))fail('CONFLICT','Receipt amount, date or status changed');
+   const prior=await latestReview(q,'manual_receipt_review',p.payment_id);
+   if((prior?.request_id??null)!==p.expected_review_id||prior&&Date.parse(prior.recorded_at)>Date.parse(at)||prior?.result.earned_cents===p.earned_cents&&prior.result.expected_amount_cents===p.expected_amount_cents)fail('CONFLICT','Receipt recognition changed or already reviewed');
+   return {id:p.payment_id,invoice_id:payment.invoice_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,expected_amount_cents:p.expected_amount_cents,earned_cents:p.earned_cents,deferred_cents:p.expected_amount_cents-p.earned_cents,mode:'synthetic_test'};
+  });
+ }
+ async function expenseDateReview(actor,p){
+  guard(actor,['owner']);
+  if(!uuid.test(p.expense_id??'')||!validExpected(p.expected_evidence_id)||!validDate(p.paid_on)||p.paid_on>businessLocalTime(now()).slice(0,10)||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed historical expense payment date required');
+  return action(actor,'expense_date_review',p,['owner'],async(q,at)=>{
+   const e=(await q('SELECT status,incurred_on::text AS incurred_on FROM public.oa_expenses WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.expense_id])).rows[0];
+   if(e?.status!=='paid'||p.paid_on<e.incurred_on)fail('CONFLICT','Paid expense and valid date required');
+   const source=(await q('SELECT paid_on::text AS paid_on,payment_evidence_id,payment_evidence_at FROM oa_private.fixture_effective_expenses WHERE organization_id=$1 AND id=$2',[org,p.expense_id])).rows[0];
+   const prior=await latestReview(q,'expense_date_review',p.expense_id);
+   if(source.payment_evidence_id!==p.expected_evidence_id||source.paid_on===p.paid_on||source.payment_evidence_at&&Date.parse(source.payment_evidence_at)>Date.parse(at))fail('CONFLICT','Payment date evidence changed or is unchanged');
+   return {id:p.expense_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,prior_evidence_id:source.payment_evidence_id,prior_paid_on:source.paid_on,paid_on:p.paid_on,mode:'synthetic_test'};
+  });
+ }
+ async function expenseClassificationReview(actor,p){
+  guard(actor,['owner']);
+  if(!uuid.test(p.expense_id??'')||!validExpected(p.expected_review_id)||!ordinaryExpenseCategories.includes(p.category)||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed ordinary expense classification required');
+  return action(actor,'expense_classification_review',p,['owner'],async(q,at)=>{
+   const e=(await q('SELECT category,status FROM public.oa_expenses WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.expense_id])).rows[0];
+   if(!e||!['other','equipment'].includes(e.category)||!['approved','paid'].includes(e.status))fail('CONFLICT','Only approved or paid originally unclassified/equipment expenses supported');
+   const prior=await latestReview(q,'expense_classification_review',p.expense_id),effective=prior?.result.category??e.category;
+   if((prior?.request_id??null)!==p.expected_review_id||effective===p.category||prior&&Date.parse(prior.recorded_at)>Date.parse(at))fail('CONFLICT','Classification changed or is unchanged');
+   return {id:p.expense_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,original_category:e.category,prior_category:effective,category:p.category,mode:'synthetic_test'};
+  });
+ }
+ async function accountingOptions(actor){
+  guard(actor,['owner']);
+  const receipts=(await db.query(`SELECT p.id,p.invoice_id,p.amount_cents,p.created_at,p.method,a.request_id AS review_id,a.result AS review
+   FROM public.oa_payments p JOIN oa_private.fixture_business_record_actions x ON x.organization_id=p.organization_id AND x.request_id=p.id AND x.kind='invoice_receipt'
+   LEFT JOIN LATERAL (SELECT request_id,result FROM oa_private.fixture_business_record_actions a WHERE a.organization_id=p.organization_id AND a.kind='manual_receipt_review' AND a.result->>'id'=p.id::text ORDER BY (a.result->>'revision')::int DESC LIMIT 1) a ON true
+   WHERE p.organization_id=$1 AND p.status='succeeded' AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.organization_id=p.organization_id AND l.invoice_id=p.invoice_id) ORDER BY p.created_at DESC,p.id LIMIT 101`,[org])).rows;
+  const expenses=(await db.query("SELECT id,original_category,category,amount_cents,incurred_on::text AS incurred_on,status,original_paid_on::text AS original_paid_on,paid_on::text AS paid_on,payment_evidence_id,date_review_id,classification_review_id FROM oa_private.fixture_effective_expenses WHERE organization_id=$1 AND (status='paid' OR status='approved' AND original_category IN ('other','equipment')) ORDER BY incurred_on DESC,id LIMIT 101",[org])).rows;
+  const history=(await db.query("SELECT request_id,kind,result,evidence,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind IN ('manual_receipt_review','expense_date_review','expense_classification_review') ORDER BY recorded_at DESC,request_id LIMIT 101",[org])).rows;
+  return {receipts:receipts.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),expenses:expenses.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),history:history.slice(0,100),categories:ordinaryExpenseCategories,complete:[receipts,expenses,history].every(r=>r.length<=100),mode:'synthetic_test'};
  }
  async function supplierOptions(actor){
   guard(actor,['owner']);
@@ -466,5 +519,5 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    ) SELECT event_id,occurred_at,actor_id,category,record_id,operation,source FROM events ORDER BY occurred_at DESC,event_id,source LIMIT $3`,[org,staff.filter(r=>r!=='owner').map(r=>ids[r]),limit+1])).rows;
   return {...bounded(rows,limit),coverage:'Business audit, reviewed business actions, retained staff clock actions, timesheet submissions/decisions, payroll expense matches and financial close preparations. Not a complete security or provider audit.'};
  }
- return Object.freeze({teamOptions,teamUpdate,staffAccess,teamRevoke,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,taskReassign,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
+ return Object.freeze({teamOptions,teamUpdate,staffAccess,teamRevoke,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,taskReassign,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,manualReceiptReview,expenseDateReview,expenseClassificationReview,accountingOptions,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
 }
