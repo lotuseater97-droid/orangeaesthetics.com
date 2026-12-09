@@ -138,3 +138,45 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_paid_iv_fulfillment (
 );
 ALTER TABLE oa_private.fixture_paid_iv_fulfillment ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_paid_iv_fulfillment FROM PUBLIC,anon,authenticated;
+
+-- Accounting reviews only; cannot change clinical state, collected payments or credit grants.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_purchase_refund_reviews (
+ id uuid PRIMARY KEY,
+ refund_ref text NOT NULL UNIQUE REFERENCES oa_private.fixture_test_purchase_refunds(refund_ref),
+ review_note text NOT NULL CHECK(length(review_note) BETWEEN 1 AND 240),
+ reviewed_by uuid NOT NULL,
+ reviewed_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_purchase_refund_lines (
+ review_id uuid NOT NULL REFERENCES oa_private.fixture_purchase_refund_reviews(id),
+ sku text NOT NULL,
+ amount_cents integer NOT NULL CHECK(amount_cents>0),
+ return_id uuid UNIQUE REFERENCES oa_private.fixture_retail_returns(request_id),
+ PRIMARY KEY(review_id,sku)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_membership_earned_reviews (
+ id uuid PRIMARY KEY,
+ checkout_id uuid NOT NULL REFERENCES oa_private.fixture_membership_checkouts(id),
+ revision integer NOT NULL CHECK(revision>0),
+ expected_refunded_cents integer NOT NULL CHECK(expected_refunded_cents>=0),
+ earned_cents integer NOT NULL CHECK(earned_cents>=0),
+ review_note text NOT NULL CHECK(length(review_note) BETWEEN 1 AND 240),
+ reviewed_by uuid NOT NULL,
+ reviewed_at timestamptz NOT NULL,
+ UNIQUE(checkout_id,revision)
+);
+CREATE TABLE IF NOT EXISTS oa_private.fixture_iv_cost_reviews (
+ id uuid PRIMARY KEY,
+ purchase_id uuid NOT NULL REFERENCES oa_private.fixture_paid_iv_fulfillment(purchase_id),
+ revision integer NOT NULL CHECK(revision>0),
+ cost_cents integer NOT NULL CHECK(cost_cents BETWEEN 0 AND 99999999),
+ review_note text NOT NULL CHECK(length(review_note) BETWEEN 1 AND 240),
+ reviewed_by uuid NOT NULL,
+ reviewed_at timestamptz NOT NULL,
+ UNIQUE(purchase_id,revision)
+);
+ALTER TABLE oa_private.fixture_purchase_refund_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_purchase_refund_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_membership_earned_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oa_private.fixture_iv_cost_reviews ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_purchase_refund_reviews,oa_private.fixture_purchase_refund_lines,oa_private.fixture_membership_earned_reviews,oa_private.fixture_iv_cost_reviews FROM PUBLIC,anon,authenticated;
