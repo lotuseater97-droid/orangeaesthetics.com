@@ -5,6 +5,7 @@ import {join} from "node:path";
 import {createHash} from "node:crypto";
 import {TASKS,NEGATIVES,utterances} from "./guided-task-cases.mjs";
 import {DemoCall} from "./call-controller.mjs";
+import {encodeFrame} from "./audiosocket.mjs";
 import {DemoStore} from "./store.mjs";
 import {ApprovedCatalog} from "./approved-catalog.mjs";
 import {OfflineAsr} from "./offline-asr.mjs";
