@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import {createHash,randomUUID} from "node:crypto";
 import {fresh,step,validateEvent} from "./engine.mjs";
 import {installStaffTables,transition,simulateNotification} from "./staff.mjs";
+import {installSmsFixtureTables,validateFixture,beforeFixture,afterFixture,cancelPending} from "./sms-fixture.mjs";
 const json=JSON.stringify;
 export class DemoStore {
  constructor(path=":memory:",catalog={}) {
@@ -10,18 +11,22 @@ export class DemoStore {
   this.db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,state TEXT NOT NULL,updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,result TEXT NOT NULL); CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,body TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS outbox(request_id TEXT PRIMARY KEY REFERENCES requests(id),status TEXT NOT NULL);");
   installStaffTables(this.db);
   this.db.exec("CREATE TABLE IF NOT EXISTS sms_consent(contact TEXT PRIMARY KEY,stopped INTEGER NOT NULL);");
+  installSmsFixtureTables(this.db);
  }
- handle(event,now=Date.now()){
+ handle(event,now=Date.now(),fixture=null){
   validateEvent(event);
   if(!Number.isSafeInteger(now)||now<0)throw Error("Invalid clock");
   const key=event.channel+":"+event.eventId, sid=event.channel+":"+event.sessionId;
   const contact=event.channel==="sms"?(event.contactId??event.sessionId):null;
   if(contact!==null&&!/^demo-[a-zA-Z0-9_-]{1,80}$/.test(contact))throw Error("Invalid synthetic contact");
-  const fp=createHash("sha256").update(json([event.channel,event.sessionId,event.type,event.text??null,event.confidence??null,contact])).digest("hex");
+  if(fixture!==null)validateFixture(event,fixture);
+  const parts=[event.channel,event.sessionId,event.type,event.text??null,event.confidence??null,contact];if(fixture!==null)parts.push(fixture.transport,fixture.sender,fixture.sequence);
+  const fp=createHash("sha256").update(json(parts)).digest("hex");
   this.db.exec("BEGIN IMMEDIATE");
   try {
    const prev=this.db.prepare("SELECT fingerprint,result FROM events WHERE id=?").get(key);
    if(prev){if(prev.fingerprint!==fp)throw Error("Event ID conflict");this.db.exec("COMMIT");return {...JSON.parse(prev.result),replayed:true}}
+   const previousStopped=fixture!==null?beforeFixture(this.db,event,fixture,now):false;
    const row=this.db.prepare("SELECT state,updated FROM sessions WHERE id=?").get(sid);
    let state=row?JSON.parse(row.state):fresh();
    if(row&&now<row.updated)throw Error("Event clock regression");
@@ -37,6 +42,8 @@ export class DemoStore {
    }
    this.db.prepare("INSERT INTO sessions VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,updated=excluded.updated").run(sid,json(r.state),now);
    const result={message:r.message,action:r.action,requestId,phase:r.state.phase,lang:r.state.lang,synthetic:true};
+   if(fixture!==null)result.smsMessageId=afterFixture(this.db,event,result,previousStopped,now);
+   else if(contact!==null&&r.action==="opt_out")cancelPending(this.db,contact);
    this.db.prepare("INSERT INTO events VALUES (?,?,?)").run(key,fp,json(result));
    this.db.exec("COMMIT");return result;
   }catch(error){this.db.exec("ROLLBACK");throw error}

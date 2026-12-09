@@ -107,6 +107,8 @@ function serviceLabel(key,lang){const i=keypadServices.indexOf(key);return i>=0?
 function selectionPrompt(lang){return serviceLabels[lang].map((name,i)=>(i+1)+", "+name).join("; ")+ (lang==="es"?"; 0, personal.":"; 0, staff.")}
 function normalize(value){return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
 
+function isSmsStop(text){return ["stop","unsubscribe","cancel","end","quit","stopall","baja","salir","cancelar","no mas","detener"].includes(normalize(text))}
+
 function phrase(text,words){return words.some(w=>(" "+text+" ").includes(" "+w+" "))}
 
 function serviceOf(text){const matches=Object.entries(services).filter(([,words])=>phrase(text,words)).map(([key])=>key);return matches.length===1?matches[0]:null}
@@ -128,7 +130,7 @@ function step(state,event,catalog={}){
  const quote=(key)=>{if(event.channel==="call"&&event.type==="speech"){s.phase="price_confirm";s.service=key;s.retries=0;return priceConfirm()}return priceAnswer(key)};
  const choosePrompt=(kind)=>l()[kind]+" "+selectionPrompt(s.lang);
  if(event.channel==="sms"){
-  if(["stop","unsubscribe","cancel","end","quit","stopall","baja","salir","cancelar","no mas","detener"].includes(t)){reset();s.stopped=true;return reply(l().stopped,"opt_out")}
+  if(isSmsStop(t)){reset();s.stopped=true;return reply(l().stopped,"opt_out")}
   if(["start","unstop","alta","iniciar"].includes(t)&&event.type==="text"){reset();s.stopped=false;return reply(l().started+" "+l().menu,"opt_in")}
   if(t==="help"||t==="ayuda")return reply(l().help,"help");
   if(s.stopped)return reply(null,"suppressed");
@@ -174,4 +176,4 @@ function step(state,event,catalog={}){
  if(key){s.phase="service";good();return reply(choosePrompt("which"))}
  return unknown()
 }
-export {fresh,step,normalize,serviceOf,fictionalPhone,validateEvent};
+export {fresh,step,normalize,serviceOf,fictionalPhone,validateEvent,isSmsStop};
