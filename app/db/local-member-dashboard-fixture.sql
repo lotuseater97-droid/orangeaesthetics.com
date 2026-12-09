@@ -318,3 +318,27 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_expense_payment_evidence (
 );
 ALTER TABLE oa_private.fixture_expense_payment_evidence ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_expense_payment_evidence FROM PUBLIC,anon,authenticated;
+
+-- Explicit local bookkeeping and task actions. No production billing or employee data.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_business_record_actions (
+ request_id uuid PRIMARY KEY,
+ organization_id uuid NOT NULL REFERENCES public.oa_organizations(id),
+ actor_id uuid NOT NULL,
+ kind text NOT NULL CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match')),
+ fingerprint text NOT NULL CHECK(fingerprint ~ '^[a-f0-9]{64}$'),
+ result jsonb NOT NULL,
+ evidence jsonb NOT NULL,
+ recorded_at timestamptz NOT NULL
+);
+ALTER TABLE oa_private.fixture_business_record_actions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_business_record_actions FROM PUBLIC,anon,authenticated;
+
+CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_receipt_matches (
+ receipt_id uuid PRIMARY KEY REFERENCES oa_private.fixture_retail_receipts(request_id),
+ organization_id uuid NOT NULL,
+ expense_id uuid NOT NULL,
+ action_id uuid NOT NULL REFERENCES oa_private.fixture_business_record_actions(request_id) DEFERRABLE INITIALLY DEFERRED,
+ FOREIGN KEY(organization_id,expense_id) REFERENCES public.oa_expenses(organization_id,id)
+);
+ALTER TABLE oa_private.fixture_supplier_receipt_matches ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_supplier_receipt_matches FROM PUBLIC,anon,authenticated;
