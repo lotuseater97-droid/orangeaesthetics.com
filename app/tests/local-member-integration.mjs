@@ -879,7 +879,7 @@ test('disposable Stripe contract binds hosted session and reconciles recurring i
  const renewal=bill('in_Contract2',feb,mar,true);
  assert.equal((await service.handle(sign(renewal))).result,'paid');
  assert.equal((await auth.dashboard(actor)).sample_credit_balance,4);
- assert.equal((await auth.dashboard(actor)).sample_subscriptions[0].period_end,mar.replace('Z','.000Z'));
+ assert.equal(Date.parse((await auth.dashboard(actor)).sample_subscriptions[0].period_end),Date.parse(mar));
  assert.equal((await service.handle(sign({...failed,id:'evt_'+randomBytes(16).toString('hex')}))).result,'ignored');
  const own=await auth.checkoutReview.own(actor);
  assert.equal(own.records.length,2);assert.ok(own.records.every(o=>o.payment_source==='stripe_test'));
