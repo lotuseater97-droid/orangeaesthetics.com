@@ -7,6 +7,7 @@ import {syntheticIds as ids} from '../lib/synthetic-business-store.mjs';
 import {validateStaffClock,standardClockActions,previewStandardWeek} from '../lib/standard-ca-payroll-preview.mjs';
 import {requestClockCorrection,reviewClockCorrection,applyClockCorrection,applyMissingBreak,replaceClockTimestamp,removeRecordedBreak} from '../lib/staff-clock-corrections.mjs';
 import {addPayRate} from '../lib/staff-pay-rates.mjs';
+import {parseBusinessLocalTime} from '../lib/business-local-time.mjs';
 const roles=['manager','clinician','ma'],staffIds=roles.map(r=>ids[r]);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
@@ -87,5 +88,90 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
   if(!staffIds.includes(staff_id))fail('VALIDATION','Invalid synthetic employee');
   const s=await read(db.query,staff_id);return {...wrap(()=>previewStandardWeek({staff_id,events:s.events,rates:s.rates,week_start})),revision:s.revision,mode:'synthetic_test'};
  }
- return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview});
+ // Hash weekly evidence rather than global revision; later unrelated punches do not stale a prior week.
+ const timeSnapshot=w=>({staff_id:w.staff_id,week_start:w.week_start,week_end:w.week_end,daily:w.daily,worked_minutes:w.worked_minutes,regular_minutes:w.regular_minutes,overtime_minutes:w.overtime_minutes,doubletime_minutes:w.doubletime_minutes});
+ const wageSnapshot=w=>({time:timeSnapshot(w),hourly_cents:w.hourly_cents,base_and_overtime_cents:w.base_and_overtime_cents,flags:w.flags});
+ const previewFor=(s,week_start)=>wrap(()=>previewStandardWeek({staff_id:s.staff_id,events:s.events,rates:s.rates,week_start}));
+ const closedWeek=w=>{
+  const next=new Date(Date.parse(w.week_end+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+  if(now()<Date.parse(parseBusinessLocalTime(next+'T00:00')))fail('CONFLICT','Workweek is still open');
+  if(w.flags.some(f=>['DST_WORKWEEK_REVIEW','OPEN_CLOCK_SESSION','CROSS_MIDNIGHT_REVIEW'].includes(f)))fail('CONFLICT','Clock or workweek exception requires review');
+ };
+ async function submit(actor,{week_start,request_id}={}){
+  guard(actor);if(!uuid.test(request_id??''))fail('VALIDATION','Invalid timesheet identity');
+  return tx(async({query:q})=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-week-sheet:'+request_id]);
+   await q('INSERT INTO oa_private.fixture_staff_clock_states(staff_id) VALUES($1) ON CONFLICT DO NOTHING',[actor.user_id]);
+   const s=(await q('SELECT * FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR UPDATE',[actor.user_id])).rows[0];
+   const w=previewFor(s,week_start);closedWeek(w);
+   if(!w.worked_minutes)fail('CONFLICT','No completed test hours');
+   const snap=timeSnapshot(w),fp=digest(snap);
+   const prior=(await q('SELECT id,staff_id,week_start::text,status,time_digest FROM oa_private.fixture_staff_weekly_sheets WHERE id=$1',[request_id])).rows[0];
+   if(prior){if(prior.staff_id!==actor.user_id||prior.week_start!==week_start||prior.time_digest!==fp)fail('CONFLICT','Timesheet identity mismatch');return {id:prior.id,status:prior.status};}
+   const existing=(await q("SELECT id,status,time_digest,payroll_digest FROM oa_private.fixture_staff_weekly_sheets WHERE staff_id=$1 AND week_start=$2 AND status IN ('pending','approved') FOR UPDATE",[actor.user_id,week_start])).rows[0];
+   if(existing){
+    const unchanged=existing.time_digest===fp&&(existing.status==='pending'||existing.payroll_digest===digest(wageSnapshot(w)));
+    if(unchanged)fail('CONFLICT','Current timesheet already exists');
+    await q("UPDATE oa_private.fixture_staff_weekly_sheets SET status='superseded' WHERE id=$1",[existing.id]);
+   }
+   await q('INSERT INTO oa_private.fixture_staff_weekly_sheets(id,staff_id,week_start,time_digest,submitted_at,time_snapshot) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[request_id,actor.user_id,week_start,fp,stamp(),JSON.stringify(snap)]);
+   return {id:request_id,status:'pending'};
+  });
+ }
+ async function decideSheet(actor,{id,request_id,decision,note,meal_premium_days,rest_premium_days,reviewed}={}){
+  guard(actor,true);
+  if(!uuid.test(id??'')||!uuid.test(request_id??'')||!['approved','rejected'].includes(decision)||!clean(note)||reviewed!==true||![meal_premium_days,rest_premium_days].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=7)||decision==='rejected'&&(meal_premium_days||rest_premium_days))fail('VALIDATION','Explicit timesheet and premium review required');
+  return tx(async({query:q})=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-week-decision:'+request_id]);
+   const initial=(await q('SELECT staff_id FROM oa_private.fixture_staff_weekly_sheets WHERE id=$1',[id])).rows[0];if(!initial)fail('NOT_FOUND','Timesheet unavailable');
+   const s=(await q('SELECT * FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR UPDATE',[initial.staff_id])).rows[0];
+   const sheet=(await q('SELECT *,week_start::text AS week FROM oa_private.fixture_staff_weekly_sheets WHERE id=$1 FOR UPDATE',[id])).rows[0];
+   if(sheet.decision_id===request_id){
+    if(sheet.status!==decision||sheet.review_note!==note||decision==='approved'&&(sheet.payroll_snapshot.meal_premium_days!==meal_premium_days||sheet.payroll_snapshot.rest_premium_days!==rest_premium_days))fail('CONFLICT','Decision identity mismatch');
+    return {id,status:sheet.status,payroll:sheet.payroll_snapshot};
+   }
+   if(sheet.status!=='pending')fail('CONFLICT','Pending timesheet required');
+   let snap=null,fp=null;
+   if(decision==='approved'){
+    const w=previewFor(s,sheet.week);closedWeek(w);
+    if(digest(timeSnapshot(w))!==sheet.time_digest||w.base_and_overtime_cents===null||!w.hourly_cents)fail('CONFLICT','Time or rate review changed; new submission required');
+    const workedDays=w.daily.filter(d=>d.worked_ms>0).length;
+    if(meal_premium_days>workedDays||rest_premium_days>workedDays)fail('VALIDATION','Premium days exceed worked days');
+    fp=digest(wageSnapshot(w));snap={...w,meal_premium_days,rest_premium_days,premium_cents:(meal_premium_days+rest_premium_days)*w.hourly_cents,gross_preparation_cents:w.base_and_overtime_cents+(meal_premium_days+rest_premium_days)*w.hourly_cents,reviewed:true,disbursement:false};
+   }
+   await q('UPDATE oa_private.fixture_staff_weekly_sheets SET status=$2,decision_id=$3,reviewed_at=$4,reviewer_id=$5,review_note=$6,payroll_digest=$7,payroll_snapshot=$8::jsonb WHERE id=$1',[id,decision,request_id,stamp(),actor.user_id,note,fp,JSON.stringify(snap)]);
+   return {id,status:decision,payroll:snap};
+  });
+ }
+ async function sheets(actor){
+  if(actor?.role==='owner')guard(actor,true);else guard(actor);
+  const rows=(await db.query('SELECT id,staff_id,week_start::text AS week_start,status,submitted_at,reviewed_at,review_note,payroll_digest,time_digest,payroll_snapshot,time_snapshot FROM oa_private.fixture_staff_weekly_sheets WHERE ($1::uuid IS NULL OR staff_id=$1) ORDER BY week_start DESC,submitted_at DESC LIMIT 101',[actor.role==='owner'?null:actor.user_id])).rows;
+  const states=new Map();
+  for(const row of rows.slice(0,100))if(!states.has(row.staff_id))states.set(row.staff_id,await read(db.query,row.staff_id));
+  return {records:rows.slice(0,100).map(row=>{
+   const w=previewFor(states.get(row.staff_id),row.week_start);
+   const stale=row.time_digest!==digest(timeSnapshot(w))||row.status==='approved'&&row.payroll_digest!==digest(wageSnapshot(w));
+   return {...row,stale};
+  }),complete:rows.length<=100,mode:'synthetic_test'};
+ }
+ async function exportWeek(actor,{week_start}={}){
+  guard(actor,true);
+  // Whole-week export requires an approved, current snapshot for every employee with recorded hours.
+  const rows=await sheets(actor);if(!rows.complete)fail('CONFLICT','Timesheet history exceeds fixture export window');
+  const data=[['employee','week_start','week_end','regular_minutes','overtime_minutes','doubletime_minutes','hourly_usd','meal_premium_days','rest_premium_days','gross_preparation_usd','status']];
+  let total=0;
+  for(const id of staffIds){
+   const s=await read(db.query,id),w=previewFor(s,week_start);closedWeek(w);
+   if(w.worked_minutes===0)continue;
+   const row=rows.records.find(r=>r.staff_id===id&&r.week_start===week_start&&r.status==='approved'&&!r.stale);
+   if(!row||row.payroll_digest!==digest(wageSnapshot(w)))fail('CONFLICT','Current approved timesheet required for every employee with hours');
+   const p=row.payroll_snapshot;
+   total+=p.gross_preparation_cents;
+   data.push([roles[staffIds.indexOf(id)],p.week_start,p.week_end,p.regular_minutes,p.overtime_minutes,p.doubletime_minutes,(p.hourly_cents/100).toFixed(2),p.meal_premium_days,p.rest_premium_days,(p.gross_preparation_cents/100).toFixed(2),'SYNTHETIC_PREPARATION_ONLY']);
+  }
+  if(!Number.isSafeInteger(total))fail('INTERNAL','Payroll total exceeds safe range');
+  const quote=v=>'"'+String(v).replaceAll('"','""')+'"';
+  return {week_start,gross_preparation_cents:total,csv:data.map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n',disbursement:false,mode:'synthetic_test'};
+ }
+ return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview,submit,decideSheet,sheets,exportWeek});
 }
