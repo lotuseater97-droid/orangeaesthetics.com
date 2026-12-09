@@ -276,6 +276,51 @@ try{
    results.push({width,independentIvReview:true,simulatedIvCompletion:true});
   }finally{await context.close();}
  }
+ // New staff/owner lifecycle, real Chromium controls with an invented server clock.
+ await runtime.close();runtime=null;
+ let staffNow=Date.parse('2026-12-21T16:00:00Z');
+ const staffStart=staffNow,staffWeek='2026-12-21';
+ const staffAuth=createLocalMemberAuth({db,now:()=>staffNow,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableStaffTimekeepingForTests:true});
+ runtime=await startLocalBackend({now:()=>staffNow,memberAuth:staffAuth,sessions:[[ownerToken,i.owner],[managerToken,i.manager],[maToken,i.ma]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:staffStart+30*86400000}))});
+ for(const [width,credential,staffName,approvedCount] of [[1280,maToken,'Medical assistant',1],[375,managerToken,'Manager',2]]){
+  staffNow=staffStart;
+  const context=await browser.newContext({viewport:{width,height:900}});
+  try{
+   await context.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+   const wait=message=>page.waitForFunction(value=>document.getElementById('status').textContent===value,message);
+   const signin=async token=>{await page.goto(runtime.origin+'/portal');await page.reload();await page.locator('#fixture-token').fill(token);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');await page.locator('#workspace-nav').getByRole('button',{name:'Staff time & payroll (test)',exact:true}).click();await wait('Synthetic records loaded.');};
+   const click=async label=>{await page.getByRole('button',{name:label,exact:true}).click();await wait('Test clock recorded.');};
+   await signin(credential);await click('Clock in');
+   staffNow+=2*3600000;await click('Start paid rest');staffNow+=10*60000;await click('End paid rest');
+   staffNow=staffStart+5*3600000;
+   await page.getByRole('checkbox',{name:'I am relieved of all duties for this unpaid meal.'}).check();await click('Start unpaid meal');
+   staffNow+=30*60000;await click('End unpaid meal');
+   staffNow=staffStart+9.5*3600000;await click('Clock out');
+   staffNow=Date.parse('2026-12-28T16:00:00Z');
+   await page.getByLabel('Workweek Monday '+staffName,{exact:true}).fill(staffWeek);
+   await page.getByRole('button',{name:'Submit closed workweek',exact:true}).click();await wait('Test timesheet submitted.');
+   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');
+   await signin(ownerToken);
+   const staffCard=()=>page.getByRole('heading',{name:staffName,exact:true}).locator('..');
+   await staffCard().getByLabel('Effective pay rate date',{exact:true}).fill(staffWeek);
+   await staffCard().getByLabel('Hourly rate USD',{exact:true}).fill('20.00');
+   await staffCard().getByLabel('Invented pay rate reason',{exact:true}).fill('Synthetic browser rate');
+   await staffCard().getByRole('button',{name:'Record test hourly rate',exact:true}).click();await wait('Test pay rate recorded.');
+   const sheet=()=>page.getByRole('heading',{name:staffName+' · '+staffWeek,exact:true}).locator('..');
+   await sheet().getByLabel('Reviewed rest premium days',{exact:true}).fill('1');
+   await sheet().getByLabel('Timesheet review note',{exact:true}).fill('Invented rest premium review');
+   await sheet().getByRole('checkbox',{name:'I reviewed actual hours, rates and meal/rest premium obligations for this invented workweek.'}).check();
+   await sheet().getByRole('button',{name:'Approve test timesheet',exact:true}).click();await wait('Test timesheet decision recorded.');
+   await page.getByLabel('Export workweek Monday',{exact:true}).fill(staffWeek);
+   await page.getByRole('button',{name:'Prepare payroll CSV',exact:true}).click();await wait('Synthetic payroll preparation ready. No disbursement.');
+   assert.match(await page.getByLabel('Synthetic payroll preparation CSV',{exact:true}).inputValue(),/SYNTHETIC_PREPARATION_ONLY/);
+   const commerce=(await req('/api/owner/test-commerce',ownerToken)).commerce;assert.equal(commerce.finance.labor.known_approved_gross_cents,21000*approvedCount);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'staff-payroll-preparation-'+width+'.png'),fullPage:true});
+   results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true});
+  }finally{await context.close();}
+ }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'member-access-results.json'),JSON.stringify({synthetic:true,externalRequests:external.length,results},null,2));
  console.log('Demo member browser passed: two-field signup, automatic signin, actual public cart handoff, authenticated IV and monthly plan selections, existing account merge, wrong-password denial, account isolation and mobile layout.');
