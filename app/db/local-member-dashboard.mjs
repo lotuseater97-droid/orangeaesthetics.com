@@ -16,7 +16,11 @@ export function createLocalMemberDashboard({db,now=()=>Date.now()}={}){
  });
  if(plans.length!==3||new Set(plans.map(p=>p.code)).size!==3)throw Error('Invalid membership catalog');
  // One SQL statement = consistent snapshot. Account/tenant scope is server-derived.
- const sql=`SELECT a.plan_interest,
+ const sql=`WITH invoice_scope AS (
+  SELECT i.id FROM oa_private.fixture_member_contacts c JOIN public.oa_invoices i ON i.organization_id=c.organization_id AND i.contact_id=c.contact_id WHERE c.member_id=$1 AND c.organization_id=$2
+  UNION
+  SELECT l.invoice_id FROM oa_private.fixture_guest_purchase_claims c JOIN oa_private.fixture_commerce_invoice_links l ON l.purchase_id=c.purchase_id AND l.organization_id=c.organization_id WHERE c.member_id=$1 AND c.organization_id=$2
+ ) SELECT a.plan_interest,
   COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.period_start DESC,s.id) FROM oa_private.fixture_member_subscriptions s WHERE s.member_id=a.id),'[]'::jsonb) AS subscriptions,
   COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.valid_from,g.id) FROM oa_private.fixture_member_grants g WHERE g.member_id=a.id),'[]'::jsonb) AS grants,
   COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.occurred_at,r.id) FROM oa_private.fixture_member_redemptions r WHERE r.member_id=a.id),'[]'::jsonb) AS redemptions,
@@ -29,14 +33,14 @@ export function createLocalMemberDashboard({db,now=()=>Date.now()}={}){
   ) v),'[]'::jsonb) AS appointments,
   COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM (
     SELECT i.id,i.status,i.total_cents::text AS total_cents,i.balance_cents::text AS balance_cents,i.currency,i.created_at
-    FROM oa_private.fixture_member_contacts c JOIN public.oa_invoices i ON i.organization_id=c.organization_id AND i.contact_id=c.contact_id
-    WHERE c.member_id=a.id AND c.organization_id=$2 AND i.status<>'draft' ORDER BY i.created_at DESC,i.id LIMIT 50
+    FROM invoice_scope s JOIN public.oa_invoices i ON i.id=s.id AND i.organization_id=$2
+    WHERE i.status<>'draft' ORDER BY i.created_at DESC,i.id LIMIT 50
   ) v),'[]'::jsonb) AS invoices,
   COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM (
     SELECT p.id,p.invoice_id,p.amount_cents::text AS amount_cents,p.status,p.created_at
-    FROM oa_private.fixture_member_contacts c JOIN public.oa_invoices i ON i.organization_id=c.organization_id AND i.contact_id=c.contact_id
+    FROM invoice_scope s JOIN public.oa_invoices i ON i.id=s.id AND i.organization_id=$2
     JOIN public.oa_payments p ON p.organization_id=i.organization_id AND p.invoice_id=i.id
-    WHERE c.member_id=a.id AND c.organization_id=$2 AND i.status<>'draft' AND p.status IN ('succeeded','refunded')
+    WHERE i.status<>'draft' AND p.status IN ('succeeded','refunded')
     ORDER BY p.created_at DESC,p.id LIMIT 50
   ) v),'[]'::jsonb) AS receipts
  FROM oa_private.fixture_member_accounts a WHERE a.id=$1`;

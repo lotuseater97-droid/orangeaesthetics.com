@@ -495,6 +495,24 @@ async function confirmTestCheckout(order,returnView){
  finally{if(stamp===epoch)lock(false);}
  if(stamp===epoch)await show(returnView,message);
 }
+function renderGuestOrderLink(){
+ const p=panel('Link an earlier guest skincare order'),code=el('textarea'),review=el('input'),label=el('label',' I have the private code for this test order and want to link only its purchase history to this demo account.');
+ p.append(el('p','A paid or refunded synthetic guest order can be linked once using the private recovery code and your authenticated account. This does not verify an email address, merge customer records or authorize marketing or treatment.','fine'));
+ code.rows=3;code.maxLength=101;code.autocomplete='off';code.spellcheck=false;code.setAttribute('aria-label','Private guest recovery code');
+ review.type='checkbox';label.prepend(review);
+ const save=action('Link guest purchase history',async()=>{
+  if(busy)return;
+  const raw=code.value.trim();
+  if(!review.checked||!/^[a-f0-9-]{36}\.[a-f0-9]{64}$/.test(raw)){setStatus('Enter the private order code and acknowledge the history link.');return;}
+  const [order_id,checkout_token]=raw.split('.');
+  const stamp=++epoch;lock(true);setStatus('Linking fictional guest purchase history…');let message='';
+  try{await api('/api/member/test-guest-order-link',{method:'POST',body:{order_id,checkout_token,reviewed:true}});code.value='';message='Guest purchase history linked. Email remains unverified.';}
+  catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}message=errorText(e);}
+  finally{if(stamp===epoch)lock(false);}
+  if(stamp===epoch)await show('receipts',message);
+ });
+ p.append(code,label,save);
+}
 function renderTestOrders(data,confirm,returnView='cart'){
  const p=panel('Test orders and payment history');
  p.append(el('p','Reference-price test records only. Pending quotes are not debts. No actual receipt, tax, shipping, stock reservation or clinical clearance.','fine'));
@@ -900,7 +918,7 @@ async function show(name,message=''){
   else if(name==='reception')renderReception(data.reception);
   else if(name==='schedule')renderSchedule(data.schedule);
   else if(name==='callbacks')renderCallbackQueue(data.requests);
-  else if(memberViews.includes(name)){renderMemberDashboard(name,data.dashboard,memberTimeSelection?opts?.options:opts?.requests);if(name==='receipts'&&orders)renderTestOrders(orders,true,'receipts');if(name==='membership'&&orders)renderTestMembershipLifecycle(orders);}
+  else if(memberViews.includes(name)){renderMemberDashboard(name,data.dashboard,memberTimeSelection?opts?.options:opts?.requests);if(name==='receipts'&&orders){renderTestOrders(orders,true,'receipts');if(retailOperations)renderGuestOrderLink();}if(name==='membership'&&orders)renderTestMembershipLifecycle(orders);}
   else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
   else{collection(name,data);if(opts)expenseForm(opts.options);if(name==='expenses'&&persistentExpenses)renderExpenseReport();if(name==='tasks'&&data.persistent&&['owner','manager'].includes(role))taskForm();if(invoiceOpts)invoiceForm(invoiceOpts);if(name==='inventory'&&stock)renderStockManagement(stock);if(supplierOpts)supplierMatchForm(supplierOpts);}
   setStatus(message||'Synthetic records loaded.');

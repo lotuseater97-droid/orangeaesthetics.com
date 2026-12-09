@@ -104,7 +104,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  if(store?.mode!=='synthetic'||!Array.isArray(sessions)||(!sessions.length&&!memberAuth)||typeof now!=='function'||(memberAuth!==null&&!isLocalMemberAuth(memberAuth)))throw TypeError('Explicit synthetic adapters required');
  const routes=backendRoutes({memberRegistration:!!memberAuth});
  if(memberAuth?.membershipPayment)routes.push({method:'POST',path:'/api/member/test-membership-checkout',access:'explicit disposable test only; own cart'});
- if(memberAuth?.checkoutReview&&memberAuth?.retailOperations)routes.push({method:'POST',path:'/api/demo-guest-retail/test-reserve',access:'same-origin synthetic retail reservation only'},{method:'POST',path:'/api/demo-guest-retail/test-confirm',access:'same-origin synthetic guest capability confirmation'},{method:'POST',path:'/api/demo-guest-retail/test-recover',access:'same-origin synthetic guest capability recovery'});
+ if(memberAuth?.checkoutReview&&memberAuth?.retailOperations)routes.push({method:'POST',path:'/api/demo-guest-retail/test-reserve',access:'same-origin synthetic retail reservation only'},{method:'POST',path:'/api/demo-guest-retail/test-confirm',access:'same-origin synthetic guest capability confirmation'},{method:'POST',path:'/api/demo-guest-retail/test-recover',access:'same-origin synthetic guest capability recovery'},{method:'POST',path:'/api/member/test-guest-order-link',access:'authenticated fixture member and private guest order code; history only'});
  if(memberAuth?.purchaseCheckout)routes.push({method:'POST',path:'/api/member/test-purchase-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.checkoutReview)routes.push({method:'GET',path:'/api/member/test-orders',access:'own disposable test orders'},{method:'POST',path:'/api/member/test-checkout-confirm',access:'explicit local simulator only'},{method:'GET',path:'/api/owner/test-commerce',access:'MFA owner disposable accounting'},{method:'POST',path:'/api/owner/test-refund',access:'MFA owner explicit synthetic refund'},{method:'POST',path:'/api/member/test-membership-cancel',access:'own disposable renewal cancellation'});
  if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/member/test-stock',access:'own demo member stock availability'},{method:'GET',path:'/api/owner/test-retail',access:'MFA owner retail stock'},{method:'POST',path:'/api/owner/test-retail-receive',access:'MFA owner test stock receipt'},{method:'POST',path:'/api/owner/test-retail-return',access:'MFA owner reviewed physical return'},{method:'POST',path:'/api/staff/test-retail-fulfill',access:'MFA owner or manager test skincare handoff'});
@@ -296,6 +296,11 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true||req.headers.origin!==origin)fail('FORBIDDEN','Registered same-origin demo member required');
     const payload=await readJson(req);if(!exact(payload,['subscription_id']))fail('VALIDATION','Invalid test cancellation fields');
     return json(200,{cancellation:await memberAuth.membershipPayment.cancel(actor,payload)});
+   }
+   if(path==='/api/member/test-guest-order-link'){
+    queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true||req.headers.origin!==origin)fail('FORBIDDEN','Registered same-origin demo member required');
+    const payload=await readJson(req);if(!exact(payload,['order_id','checkout_token','reviewed']))fail('VALIDATION','Invalid guest history linkage fields');
+    return json(200,{link:await memberAuth.checkoutReview.claimGuest(actor,payload)});
    }
    if(path==='/api/member/test-orders'||path==='/api/member/test-checkout-confirm'){
     queryParams(url,[]);if(actor.role!=='member'||actor.localMember!==true)fail('FORBIDDEN','Registered demo member required');

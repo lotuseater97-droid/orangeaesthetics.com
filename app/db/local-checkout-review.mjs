@@ -2,6 +2,7 @@
 import {createHmac,createHash} from 'node:crypto';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
+import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 import {summarizeMoney} from '../lib/owner-metrics.mjs';
@@ -34,13 +35,14 @@ const orders=`
 const decorate=(o,at)=>({...o,...(o.stock_managed&&o.retail_status==='reserved'&&o.state==='pending'&&new Date(o.expires_at).getTime()<=at?{retail_status:'released'}:{}),status:o.state==='pending'&&o.payment_source==='stripe_test'?'provider_pending':o.state==='pending'&&new Date(o.expires_at).getTime()<=at?'expired':o.state==='paid'&&o.refunded_cents>0?'partially_refunded':o.state,clinical_clearance:'not_granted',fulfillment:o.stock_managed?(o.refunded_cents>0?'refund_review':['fulfilled','not_applicable'].includes(o.retail_status)&&!o.iv_pending&&o.state==='paid'&&o.refunded_cents===0?'completed_test':o.iv_pending?'iv_review_pending':'retail_pending'):'disabled'});
 export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseCheckout,checkoutRefunds,staffTimekeeping=null,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||!/^fixture_[a-f0-9]{64}$/.test(secret??'')||!membershipPayment||!purchaseCheckout||!checkoutRefunds||typeof now!=='function')throw TypeError('Explicit disposable checkout configuration required');
+ const tx=createPostgresTransactionRunner({pool:db.pool});
  const member=actor=>{
   if(actor?.localMember!==true||actor.organization_id!==syntheticIds.org||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Registered demo member required');
   return actor.user_id;
  };
  async function own(actor){
   const id=member(actor),at=now();
-  const rows=(await db.query('WITH orders AS ('+orders+') SELECT id,kind,label,state,amount_cents,subtotal_cents,discount_cents,refunded_cents,created_at,expires_at,period_start,period_end,credit_quantity,lines,subscription_id,cancellation_effective_at,failure_count,payment_source,stock_managed,retail_status,iv_pending,iv_status FROM orders WHERE member_id=$1 ORDER BY created_at DESC,id LIMIT 51',[id])).rows;
+  const rows=(await db.query('WITH orders AS ('+orders+') SELECT id,kind,label,state,amount_cents,subtotal_cents,discount_cents,refunded_cents,created_at,expires_at,period_start,period_end,credit_quantity,lines,subscription_id,cancellation_effective_at,failure_count,payment_source,stock_managed,retail_status,iv_pending,iv_status FROM orders o WHERE member_id=$1 OR (kind=\'purchase\' AND EXISTS(SELECT 1 FROM oa_private.fixture_guest_purchase_claims c WHERE c.purchase_id=o.id AND c.member_id=$1 AND c.organization_id=$2)) ORDER BY created_at DESC,id LIMIT 51',[id,syntheticIds.org])).rows;
   return {records:rows.slice(0,50).map(o=>decorate(o,at)),complete:rows.length<=50,mode:'synthetic_test'};
  }
  // A fixture-only simulator. Clients can confirm only a stored own-account quote, never supply a payment event.
@@ -74,6 +76,22 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   if(!row)fail('NOT_FOUND','Guest test checkout unavailable');
   const o=decorate(row,at);
   return {id:o.id,state:o.state,status:o.status,amount_cents:o.amount_cents,refunded_cents:o.refunded_cents,retail_status:o.retail_status,invoice_id:o.invoice_id,expires_at:o.expires_at,lines:o.lines,mode:'synthetic_test',email_verified:false};
+ }
+ // Possession of the private order code plus a logged-in account permits an explicit, order-scoped history grant.
+ // It is not email verification or permission to merge customer/clinical identities.
+ async function claimGuest(actor,{order_id,checkout_token,reviewed}={}){
+  const id=member(actor);
+  if(reviewed!==true)fail('VALIDATION','Explicit guest order linkage acknowledgement required');
+  const hash=guestProof(order_id,checkout_token),org=syntheticIds.org;
+  return tx(async({query:q})=>{
+   const order=(await q("SELECT p.id,p.state FROM oa_private.fixture_member_test_purchases p JOIN oa_private.fixture_guest_retail_drafts d ON d.id=p.guest_draft_id AND d.organization_id=$3 JOIN oa_private.fixture_commerce_invoice_links l ON l.purchase_id=p.id AND l.organization_id=$3 WHERE p.id=$1 AND p.member_id IS NULL AND p.guest_token_hash=$2 FOR UPDATE OF p",[order_id,hash,org])).rows[0];
+   if(!order)fail('NOT_FOUND','Eligible guest test order unavailable');
+   if(!['paid','refunded'].includes(order.state))fail('CONFLICT','Only settled guest test orders can be linked');
+   const prior=(await q('SELECT member_id FROM oa_private.fixture_guest_purchase_claims WHERE purchase_id=$1',[order_id])).rows[0];
+   if(prior&&prior.member_id!==id)fail('CONFLICT','Guest order history already linked; owner review required');
+   if(!prior)await q("INSERT INTO oa_private.fixture_guest_purchase_claims(purchase_id,organization_id,member_id,claimed_at,proof_method) VALUES($1,$2,$3,$4,'authenticated_account_and_order_code')",[order_id,org,id,new Date(now()).toISOString()]);
+   return {order_id,status:'history_linked',email_verified:false,identity_merged:false,mode:'synthetic_test'};
+  });
  }
  async function confirmGuest({order_id,checkout_token,expected_amount_cents}={}){
   if(!uuid.test(order_id??'')||typeof checkout_token!=='string'||!/^[a-f0-9]{64}$/.test(checkout_token)||!Number.isSafeInteger(expected_amount_cents)||expected_amount_cents<1)fail('VALIDATION','Invalid guest test confirmation');
@@ -185,5 +203,5 @@ export function createLocalCheckoutReview({db,secret,membershipPayment,purchaseC
   if(Object.values(incurred_expense_breakdown).some(n=>!Number.isSafeInteger(n))||!Number.isSafeInteger(known_cost_result))fail('INTERNAL','Known cost subtotal exceeds safe range');
   return {finance:{...r.finance,...recognition,labor,supplier_coverage,payroll_coverage,expense_breakdown,incurred_expense_breakdown,known_result_after_recorded_costs_cents:known_cost_result,paid_expense_categories:r.paid_expense_categories.map(c=>({...c,treatment:expenseTreatment(c.category)})),net_recorded_cash_before_other_costs_cents:cash.net_cash_before_other_costs_cents,known_delivered_margin_before_other_costs_cents:recognition.earned_net_known_cents-recognition.known_cogs_cents,profitability_available:false,reason:'Partial cumulative test result; reviewed membership recognition and refund attribution are not accounting-policy approval. Unsubmitted time, unmatched payroll, returns, unknown costs, actual fees, capital items, taxes and other income may remain unreconciled.'},totals:r.totals,records:r.records.slice(0,100).map(o=>decorate(o,at)),credit_actions:r.credit_actions.slice(0,100),refund_actions:r.refund_actions.slice(0,100),refund_actions_complete:r.refund_actions.length<=100,returns:r.returns.slice(0,100),returns_complete:r.returns.length<=100,orders_complete:r.records.length<=100,credit_actions_complete:r.credit_actions.length<=100,mode:'synthetic_test',expirationApproved:false};
  }
- return Object.freeze({own,confirm,confirmGuest,recoverGuest,owner,refund});
+ return Object.freeze({own,confirm,confirmGuest,recoverGuest,claimGuest,owner,refund});
 }

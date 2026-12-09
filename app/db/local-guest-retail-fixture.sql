@@ -57,3 +57,14 @@ DO $$ BEGIN
   );
  END IF;
 END $$;
+
+-- Explicit demo account order-history access, not a customer/identity merge or payment ledger.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_guest_purchase_claims (
+ purchase_id uuid PRIMARY KEY REFERENCES oa_private.fixture_member_test_purchases(id),
+ organization_id uuid NOT NULL,
+ member_id uuid NOT NULL REFERENCES oa_private.fixture_member_accounts(id),
+ claimed_at timestamptz NOT NULL,
+ proof_method text NOT NULL CHECK(proof_method='authenticated_account_and_order_code')
+);
+ALTER TABLE oa_private.fixture_guest_purchase_claims ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_guest_purchase_claims FROM PUBLIC,anon,authenticated;

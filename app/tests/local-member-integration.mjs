@@ -1408,7 +1408,7 @@ test('anonymous synthetic skincare order shares member stock and settlement evid
  const contacts=await auth.guestRetail.list(owner);assert.equal(contacts.records.length,1);assert.equal(contacts.records[0].order_id,order.id);assert.equal(contacts.records[0].invoice_id,link.invoice_id);assert.equal(contacts.records[0].marketing_eligible,false);
  assert.equal((await auth.checkoutReview.owner(owner)).records.find(r=>r.id===order.id).state,'paid');
  const username=name(),password=fakePassword();await auth.register({username,password,plan_interest:'undecided'});
- const member=await auth.verify((await auth.login({username,password})).token);
+ let memberToken=(await auth.login({username,password})).token;const member=await auth.verify(memberToken);
  assert.equal((await auth.checkoutReview.own(member)).records.length,0);
  assert.equal((await auth.dashboard(member)).invoices.length,0);
  await auth.cart.change(member,{operation:'replace',expected_revision:0,items:[[sku,1]]});
@@ -1425,5 +1425,23 @@ test('anonymous synthetic skincare order shares member stock and settlement evid
  const history=await auth.guestRetail.list(owner);assert.equal(history.records.length,2);assert.ok(history.records.every(r=>r.email_preference==='suppressed'&&!r.marketing_eligible));
  now+=31*60000;assert.equal((await stock()).available,1);
  const expired=await post(recover,{order_id:second.data.draft.checkout.id,checkout_token:payload.checkout_token});assert.equal(expired.status,404);
+ memberToken=(await auth.login({username,password})).token; // previous session expired while testing reservation expiry
+ const claim='/api/member/test-guest-order-link',claimBody={...privateProof,reviewed:true};
+ assert.equal((await post(claim,claimBody)).status,401);
+ assert.equal((await post(claim,claimBody,ownerToken)).status,403);
+ assert.equal((await post(claim,{...claimBody,reviewed:false},memberToken)).status,400);
+ assert.equal((await post(claim,{...claimBody,checkout_token:randomBytes(32).toString('hex')},memberToken)).status,404);
+ assert.equal((await auth.checkoutReview.own(member)).records.length,0);
+ const claimRace=await Promise.all([post(claim,claimBody,memberToken),post(claim,claimBody,memberToken)]);assert.ok(claimRace.every(x=>x.status===200&&x.data.link.identity_merged===false&&x.data.link.email_verified===false));
+ const secondName=name(),secondPassword=fakePassword();await auth.register({username:secondName,password:secondPassword,plan_interest:'undecided'});const otherToken=(await auth.login({username:secondName,password:secondPassword})).token,other=await auth.verify(otherToken);
+ assert.equal((await post(claim,claimBody,otherToken)).status,409);assert.equal((await auth.checkoutReview.own(other)).records.length,0);assert.equal((await auth.dashboard(other)).invoices.length,0);
+ auth=createLocalMemberAuth(config);await start();
+ const claimed=(await auth.checkoutReview.own(member)).records;assert.equal(claimed.length,1);assert.equal(claimed[0].id,order.id);assert.equal(claimed[0].status,'refunded');
+ const dash=await auth.dashboard(member);assert.equal(dash.invoices.length,1);assert.equal(dash.invoices[0].id,link.invoice_id);assert.equal(dash.receipts.length,1);assert.equal(dash.receipts[0].id,link.payment_id);assert.equal(dash.appointments.length,0);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_guest_purchase_claims')).rows[0].n,1);
+ assert.equal((await db.query('SELECT member_id FROM oa_private.fixture_member_test_purchases WHERE id=$1',[order.id])).rows[0].member_id,null);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,1);
+ assert.ok((await auth.guestRetail.list(owner)).records.every(r=>!r.email_verified&&!r.marketing_eligible&&r.email_preference==='suppressed'));
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_guest_purchase_claims')),{code:'42501'});
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT guest_token_hash FROM oa_private.fixture_member_test_purchases')),{code:'42501'});
 });
