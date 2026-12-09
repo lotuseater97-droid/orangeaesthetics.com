@@ -1,5 +1,6 @@
 /* Simple local synthetic launcher. No automatic installations, carrier or cloud. */
 import {parseArgs} from "node:util";
+import {createInterface} from "node:readline";
 import {resolve,join,isAbsolute} from "node:path";
 import {existsSync,lstatSync,readFileSync,writeFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
@@ -9,7 +10,7 @@ import {startPreview} from "./local-preview.mjs";
 import {startRuntime} from "./local-runtime.mjs";
 import {inspectSyntheticState} from "./local-state.mjs";
 import {loadPromptPack} from "./voice-pack.mjs";
-const help="Orange Aesthetics synthetic receptionist\nDefault: local typed preview (Node.js 22.13+).\n--check : check prerequisites without starting\n--save-config <file> : verify and save one-time local settings (new file only)\n--config <file> : use saved synthetic settings\n--preview : use memory-only typed mode, ignoring saved settings\n--voice --model-root <folder> : optional offline voice test\n--python <path> : Python 3.11 executable\n--voice-pack <folder> : optional verified local prompt pack\n--piper-root <folder> : optional verified local neural reply voices\n--state-dir <folder> : optional persistent fictional workspace\n--port <port> : loopback port (default 8765)\n--help : show this message\nCtrl+C stops the local workspace. No live calls, SMS or patient data.";
+const help="Orange Aesthetics synthetic receptionist\nDefault: local typed preview (Node.js 22.13+).\n--check : check prerequisites without starting\n--save-config <file> : verify and save one-time local settings (new file only)\n--config <file> : use saved synthetic settings\n--preview : use memory-only typed mode, ignoring saved settings\n--voice --model-root <folder> : optional offline voice test\n--python <path> : Python 3.11 executable\n--voice-pack <folder> : optional verified local prompt pack\n--piper-root <folder> : optional verified local neural reply voices\n--state-dir <folder> : optional persistent fictional workspace\n--port <port> : loopback port (default 8765)\n--help : show this message\nType stop and press Enter, or use Ctrl+C, to stop the local workspace. No live calls, SMS or patient data.";
 export function configFromArgs(args){
  const {values}=parseArgs({args,strict:true,options:{help:{type:"boolean"},check:{type:"boolean"},preview:{type:"boolean"},config:{type:"string"},"save-config":{type:"string"},voice:{type:"boolean"},"model-root":{type:"string"},python:{type:"string"},"voice-pack":{type:"string"},"piper-root":{type:"string"},port:{type:"string"},"state-dir":{type:"string"}}});
  if(values.help)return {help:true};
@@ -70,9 +71,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   if(result.check){console.log(JSON.stringify(result.check,null,2));process.exitCode=result.check.ready?0:1}
   else if(result.saved)console.log(JSON.stringify(result.saved,null,2));
   else{
-   console.log("Synthetic "+result.mode+" workspace: "+result.app.url+"\nOpen the URL in a browser. Ctrl+C stops it.");
+   console.log("Synthetic "+result.mode+" workspace: "+result.app.url+"\nOpen the URL in a browser. Type stop and press Enter, or use Ctrl+C.");
+   const input=createInterface({input:process.stdin,terminal:false});
    let stopping=false;
-   const stop=async()=>{if(stopping)return;stopping=true;try{await result.app.close();console.log("Local synthetic workspace stopped.")}catch{console.error("Shutdown failed");process.exitCode=1}};
+   const stop=async()=>{if(stopping)return;stopping=true;input.close();try{await result.app.close();console.log("Local synthetic workspace stopped.")}catch{console.error("Shutdown failed");process.exitCode=1}};
+   input.on("line",line=>{if(line.trim().toLowerCase()==="stop")void stop()});
    process.once("SIGINT",stop);process.once("SIGTERM",stop)
   }
  }

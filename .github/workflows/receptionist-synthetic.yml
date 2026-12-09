@@ -26,6 +26,11 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s app/receptionist -p 'test_*.py'
+      - name: Smoke-test extracted Linux package and saved startup lifecycle
+        run: |
+          mkdir -p "$RUNNER_TEMP/oa-extracted"
+          git archive --format=tar --prefix=Orange-Aesthetics-Receptionist/ HEAD:app/receptionist | tar -xf - -C "$RUNNER_TEMP/oa-extracted"
+          node "$RUNNER_TEMP/oa-extracted/Orange-Aesthetics-Receptionist/portable-smoke.mjs" --synthetic-extracted
   windows-synthetic:
     if: github.ref == 'refs/heads/feature/receptionist'
     runs-on: windows-latest
@@ -63,6 +68,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Extracted launcher check failed' }
           node --test (Join-Path $package 'tests/launch.test.mjs')
           if ($LASTEXITCODE -ne 0) { throw 'Extracted runtime smoke failed' }
+          node (Join-Path $package 'portable-smoke.mjs') --synthetic-extracted
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted saved startup lifecycle failed' }
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
           "$hash  Orange-Aesthetics-Receptionist.zip" | Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
           Write-Output "PORTABLE_PACKAGE_SHA256 $hash"
