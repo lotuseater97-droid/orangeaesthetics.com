@@ -19,7 +19,7 @@ export async function configure({ask,show=console.log,file=fileURLToPath(new URL
    const value=clean(await ask(label+": "));if(value)args.push(flag,value)
   }
   const small=clean(await ask("Optional pinned Whisper Small folder (blank = Vosk only; experimental): "));
-  if(small){args.push("--whisper-small",small);const variant=clean(await ask("Experimental decoder: 1 = greedy, 2 = contextual [1]: "))||"1";if(!["1","2"].includes(variant))throw Error("Choose 1 or 2");if(variant==="2")args.push("--whisper-contextual")}
+  if(small){args.push("--whisper-small",small);const variant=clean(await ask("Experimental decoder: 1 = greedy (preferred), 2 = contextual (diagnostic only; no v8 gain) [1]: "))||"1";if(!["1","2"].includes(variant))throw Error("Choose 1 or 2");if(variant==="2")args.push("--whisper-contextual")}
  }
  const state=clean(await ask("Dedicated fictional workspace folder (blank = memory only): "));if(state)args.push("--state-dir",state);
  const port=clean(await ask("Local port [8765]: "))||"8765";args.push("--port",port);
