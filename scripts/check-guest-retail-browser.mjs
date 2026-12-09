@@ -128,10 +128,32 @@ try{
   await page.waitForFunction(()=>document.getElementById('guest-status').textContent.includes('Status: refunded.'));
   assert.match(await page.locator('#guest-status').innerText(),/recorded refunds \$290\.00/);
   assert.equal(await page.locator('#guest-confirm').isVisible(),false);
-  await context.close();
-  results.push({width,paidGuest:true,independentContextRecovery:true,ownerHandoff:true,ownerRefund:true,reviewedReturn:true,history:true});
+  // The guest purchase has not created any account. Explicitly create a separate fictional account for the history grant.
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,width===1280?0:1);
+  const username='demo-guest-link-'+width,password=randomBytes(20).toString('base64url');
+  await auth.register({username,password,plan_interest:'undecided'});
+  await page.goto(runtime.origin+'/portal');
+  await page.getByRole('button',{name:'Member login',exact:true}).click();
+  await page.locator('#member-login-username').fill(username);await page.locator('#member-login-password').fill(password);
+  await page.getByRole('button',{name:'Sign in as member',exact:true}).click();
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Synthetic records loaded.');
+  await page.getByRole('button',{name:'Receipts',exact:true}).click();
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Synthetic records loaded.');
+  assert.match(await page.locator('#content').innerText(),/No test orders/);
+  await page.getByLabel('Private guest recovery code',{exact:true}).fill(code);
+  await page.getByText('I have the private code for this test order and want to link only its purchase history to this demo account.',{exact:false}).locator('input').check();
+  const linked=page.waitForResponse(r=>r.url().endsWith('/test-guest-order-link')&&r.request().method()==='POST');
+  await page.getByRole('button',{name:'Link guest purchase history'}).click();assert.equal((await linked).status(),200);
+  await page.waitForFunction(()=>document.getElementById('status').textContent==='Guest purchase history linked. Email remains unverified.');
+  const ledger=(await db.query('SELECT invoice_id,payment_id FROM oa_private.fixture_commerce_invoice_links WHERE purchase_id=$1',[orderId])).rows[0];
+  const receiptText=await page.locator('#content').innerText();
+  assert.ok(receiptText.includes(orderId.slice(-8))&&receiptText.includes(ledger.invoice_id.slice(-8))&&receiptText.includes(ledger.payment_id.slice(-8)));
+  assert.ok(!receiptText.includes(code));assert.equal(await page.getByLabel('Private guest recovery code',{exact:true}).inputValue(),'');
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await context.close();
+  results.push({width,paidGuest:true,independentContextRecovery:true,ownerHandoff:true,ownerRefund:true,reviewedReturn:true,history:true,explicitAccountHistoryGrant:true});
  }
- assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,0);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_member_accounts')).rows[0].n,2);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_guest_purchase_claims')).rows[0].n,2);
  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,2);
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'guest-retail-results.json'),JSON.stringify({synthetic:true,results},null,2));
