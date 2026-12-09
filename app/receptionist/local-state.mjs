@@ -5,6 +5,43 @@ import {resolve,join} from "node:path";
 import {DemoStore} from "./store.mjs";
 import {ApprovedCatalog,demoSnapshot,demoCatalog} from "./approved-catalog.mjs";
 const APP_ID=0x4f415258,FILE="synthetic-receptionist.sqlite";
+function persistedSnapshot(db){
+ const row=db.prepare("SELECT schema_version,catalog FROM oa_fixture_meta WHERE id=1").get();
+ if(!row||row.schema_version!==1||typeof row.catalog!=="string"||row.catalog.length>20000)throw Error("Invalid synthetic state metadata");
+ return {raw:row.catalog,snapshot:JSON.parse(row.catalog)}
+}
+// Read on the store's own connection, including inside its event transaction. Never fall back to older approved data.
+function persistentCatalog(db){
+ let cached=null,raw=null,lastVersion=0;
+ const unavailable=new ApprovedCatalog({synthetic:true});
+ function load(){
+  const current=persistedSnapshot(db);
+  if(current.raw===raw&&cached)return cached;
+  const next=new ApprovedCatalog({synthetic:true,snapshot:current.snapshot});
+  if(current.snapshot.version<=lastVersion)throw Error("Persisted catalog version regressed or changed without a new version");
+  cached=next;raw=current.raw;lastVersion=current.snapshot.version;return cached
+ }
+ return {
+  view(now){let c;try{c=load()}catch{c=unavailable}return c.view(now)},
+  status(now){let c;try{c=load()}catch{c=unavailable}return c.status(now)},
+  isCurrent(version,now){return Number.isSafeInteger(version)&&this.view(now).version===version}
+ }
+}
+function publishPersistent(db,snapshot,now){
+ const candidate=new ApprovedCatalog({synthetic:true,snapshot});
+ if(candidate.status(now).status!=="current")throw Error("Import requires a currently effective approved synthetic snapshot");
+ const serialized=JSON.stringify(snapshot);
+ if(serialized.length>20000)throw Error("Synthetic snapshot too large");
+ db.exec("BEGIN IMMEDIATE");
+ try{
+  const current=persistedSnapshot(db);new ApprovedCatalog({synthetic:true,snapshot:current.snapshot});
+  if(snapshot.version===current.snapshot.version&&serialized===current.raw){db.exec("COMMIT");return {synthetic:true,version:snapshot.version,replayed:true,canceled:0}}
+  if(snapshot.version<=current.snapshot.version)throw Error("Catalog version must increase");
+  db.prepare("UPDATE oa_fixture_meta SET catalog=? WHERE id=1").run(serialized);
+  const canceled=db.prepare("UPDATE sms_fixture_outbox SET status='SIMULATED_CANCELED',next_at=0 WHERE status IN ('SIMULATED_PENDING','SIMULATED_RETRY') AND content_version IS NOT NULL AND content_version<>?").run(snapshot.version);
+  db.exec("COMMIT");return {synthetic:true,version:snapshot.version,canceled:Number(canceled.changes)}
+ }catch(e){db.exec("ROLLBACK");throw e}
+}
 export function openSyntheticStore({synthetic,stateDir=null,now=Date.now()}={}){
  if(synthetic!==true||!Number.isSafeInteger(now)||now<0)throw Error("Explicit synthetic local storage required");
  if(stateDir===null){const catalog=demoCatalog(now);return {store:new DemoStore(":memory:",catalog),catalog,persistent:false}}
@@ -33,7 +70,8 @@ export function openSyntheticStore({synthetic,stateDir=null,now=Date.now()}={}){
    snapshot=JSON.parse(row.catalog);
   }finally{db.close()}
  }
- const catalog=new ApprovedCatalog({synthetic:true,snapshot});
- const store=new DemoStore(path,catalog);store.db.exec("PRAGMA synchronous=FULL;");
- return {store,catalog,persistent:true}
+ const initial=new ApprovedCatalog({synthetic:true,snapshot});
+ const store=new DemoStore(path,initial);store.db.exec("PRAGMA synchronous=FULL;");
+ const catalog=persistentCatalog(store.db);store.catalog=catalog;
+ return {store,catalog,persistent:true,importCatalog:(snapshot,at=Date.now())=>publishPersistent(store.db,snapshot,at)}
 }

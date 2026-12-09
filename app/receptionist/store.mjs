@@ -24,9 +24,10 @@ export class DemoStore {
   const fp=createHash("sha256").update(json(parts)).digest("hex");
   this.db.exec("BEGIN IMMEDIATE");
   try {
+   if(fixture!==null)retainSmsHistory(this.db,now);
    const prev=this.db.prepare("SELECT fingerprint,result FROM events WHERE id=?").get(key);
-   if(prev){if(prev.fingerprint!==fp)throw Error("Event ID conflict");this.db.exec("COMMIT");return {...JSON.parse(prev.result),replayed:true}}
-   if(fixture!==null){const redundant=redundantStop(this.db,event,fixture,now);if(redundant){this.db.exec("COMMIT");return redundant}retainSmsHistory(this.db,now)}
+   if(prev){if(prev.fingerprint!==fp)throw Error("Event ID conflict");const prior=JSON.parse(prev.result);if(Number.isSafeInteger(prior.contentVersion)&&this.catalog?.isCurrent?.(prior.contentVersion,now)!==true){prior.message=null;prior.contentStale=true}this.db.exec("COMMIT");return {...prior,replayed:true}}
+   if(fixture!==null){const redundant=redundantStop(this.db,event,fixture,now);if(redundant){this.db.exec("COMMIT");return redundant}}
    const previousStopped=fixture!==null?beforeFixture(this.db,event,fixture,now):false;
    const row=this.db.prepare("SELECT state,updated FROM sessions WHERE id=?").get(sid);
    let state=row?JSON.parse(row.state):fresh();
