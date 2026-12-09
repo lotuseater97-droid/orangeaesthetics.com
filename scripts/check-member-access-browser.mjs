@@ -259,7 +259,7 @@ try{
  // Dedicated clinician browser journey; payment and reception never confer clinical clearance.
  await runtime.close();runtime=null;
  const now=Date.parse('2026-12-14T15:00:00.000Z'),managerToken=randomBytes(32).toString('base64url'),clinicianToken=randomBytes(32).toString('base64url'),maToken=randomBytes(32).toString('base64url');
- const memberAuth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true});
+ const memberAuth=createLocalMemberAuth({db,now:()=>now,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true,enableExpenseOperationsForTests:true});
  runtime=await startLocalBackend({now:()=>now,memberAuth,sessions:[[ownerToken,i.owner],[managerToken,i.manager],[clinicianToken,i.clinician],[maToken,i.ma]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:now+86400000}))});
  const req=async(path,token,body)=>{const response=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});const result=await response.json();assert.ok(response.ok,path+' '+response.status+' '+JSON.stringify(result));return result;};
  for(const width of [1280,375]){
@@ -306,7 +306,32 @@ try{
    await ivCost.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();
    await ivCost.getByRole('button',{name:'Record IV direct cost review',exact:true}).click();await wait('IV direct cost recorded.');
    const reviewed=(await req('/api/owner/test-finance-reviews',ownerToken)).reviews.iv.find(r=>r.purchase_id===order.id);assert.equal(reviewed.cost_cents,4200);
-   results.push({width,independentIvReview:true,simulatedIvCompletion:true,ivCostReview:true});
+   const ownerActor={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},vendor=(await memberAuth.expenses.options(ownerActor)).vendors[0].id;
+   const createExpense=async(category,amount_cents)=>{
+    const e=await memberAuth.expenses.write(ownerActor,{operation:'create',key:randomUUID(),payload:{vendor_id:vendor,category,amount_cents,incurred_on:'2026-12-14'}});
+    for(const to of ['submitted','approved'])await memberAuth.expenses.write(ownerActor,{operation:'transition',key:randomUUID(),id:e.id,to});
+    return e.id;
+   };
+   const ivExpense=await createExpense('iv_inventory',6000),feeExpense=await createExpense('processing_fee',500);
+   const ledger=(await db.query('SELECT payment_id FROM oa_private.fixture_commerce_invoice_links WHERE purchase_id=$1',[order.id])).rows[0];
+   await page.locator('#refresh').click();await wait('Synthetic records loaded.');
+   const matchEvidence=async(expenseId,target,amount)=>{
+    const d=page.locator('[data-cost-evidence="'+expenseId+'"]');await d.locator('summary').first().click();
+    await d.getByLabel('Cost evidence target',{exact:true}).selectOption(target);await d.getByLabel('Allocated expense USD',{exact:true}).fill(amount);
+    await d.getByLabel('Invented accounting review note',{exact:true}).fill('Invented linked cost evidence');
+    await d.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();
+    const written=page.waitForResponse(r=>r.url().endsWith('/test-cost-evidence/review')&&r.request().method()==='POST');
+    await d.getByRole('button',{name:'Record reviewed cost evidence',exact:true}).click();assert.equal((await written).status(),200);await wait('Test cost evidence recorded.');
+   };
+   const before=(await req('/api/owner/test-commerce',ownerToken)).commerce.finance.known_result_after_recorded_costs_cents;
+   await matchEvidence(ivExpense,reviewed.review_id,'42.00');await matchEvidence(feeExpense,ledger.payment_id,'5.00');
+   const linked=(await req('/api/owner/test-cost-evidence',ownerToken)).options;
+   assert.equal(linked.expenses.find(e=>e.id===ivExpense).allocations[0].amount_cents,4200);
+   assert.equal(linked.expenses.find(e=>e.id===feeExpense).allocations[0].amount_cents,500);
+   assert.equal((await req('/api/owner/test-commerce',ownerToken)).commerce.finance.known_result_after_recorded_costs_cents,before);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   await page.screenshot({path:join(output,'owner-linked-cost-evidence-'+width+'.png'),fullPage:true});
+   results.push({width,independentIvReview:true,simulatedIvCompletion:true,ivCostReview:true,ivInventoryEvidence:true,processingFeeEvidence:true});
   }finally{await context.close();}
  }
  // New staff/owner lifecycle, real Chromium controls with an invented server clock.
@@ -447,6 +472,52 @@ try{
    results.push({width,staffClock:true,paidRest:true,meal:true,weeklyApproval:true,payrollPreparation:true,payrollDownload:true,persistentExpenses:true,persistentFinancialReports:true,persistentRegisters:true,...(width===375?{payrollExpenseMatch:true,retainedPremiumCorrection:true}:{})});
   }finally{await context.close();}
  }
+ // A distinct completed ordinary overnight session: preview, explicit review, submit, approve, and current export.
+ const ownerActor={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},nightStaff={...ownerActor,role:'clinician',user_id:i.clinician};
+ const nightWeek='2026-12-28';
+ await staffAuth.staffTimekeeping.rate(ownerActor,{staff_id:i.clinician,request_id:randomUUID(),effective_date:nightWeek,hourly_cents:3000,reason:'Invented overnight rate'});
+ for(const [event,instant] of [['in','2026-12-29T06:00:00Z'],['out','2026-12-29T14:00:00Z']]){
+  staffNow=Date.parse(instant);await staffAuth.staffTimekeeping.clock(nightStaff,{action:event,request_id:randomUUID(),off_duty_reviewed:false});
+ }
+ staffNow=Date.parse('2027-01-04T16:00:00Z');
+ // Add the clinician's already existing fixture token to the local session composition only.
+ await runtime.close();runtime=null;
+ runtime=await startLocalBackend({now:()=>staffNow,memberAuth:staffAuth,sessions:[[ownerToken,i.owner],[managerToken,i.manager],[maToken,i.ma],[clinicianToken,i.clinician]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:staffNow+86400000}))});
+ const nightContext=await browser.newContext({viewport:{width:375,height:900}});
+ try{
+  await nightContext.route('**/*',route=>{if(new URL(route.request().url()).origin===runtime.origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+  const page=await nightContext.newPage();page.on('pageerror',e=>errors.push(e.message));
+  const wait=message=>page.waitForFunction(m=>document.getElementById('status').textContent===m,message);
+  const signIn=async token=>{
+   await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(token);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');
+   await page.getByRole('button',{name:'Staff time & payroll (test)',exact:true}).click();await wait('Synthetic records loaded.');
+  };
+  const card=()=>page.getByRole('heading',{name:'Clinician',exact:true}).locator('..');
+  const preview=async()=>{await card().getByLabel('Workweek Monday Clinician',{exact:true}).fill(nightWeek);await card().getByRole('button',{name:'Preview week',exact:true}).click();};
+  await signIn(ownerToken);await preview();
+  await card().getByRole('heading',{name:'Proposed ordinary overnight allocation — not yet approved',exact:true}).waitFor();
+  await card().getByLabel('Invented accounting review note',{exact:true}).fill('Invented overnight workday and meal/rest review');
+  await card().getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();
+  await card().getByRole('button',{name:'Record reviewed overnight allocation',exact:true}).click();await wait('Test overnight allocation reviewed.');
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');await signIn(clinicianToken);await preview();
+  await card().getByText('Reviewed overnight allocation',{exact:false}).waitFor();
+  await card().getByRole('button',{name:'Submit closed workweek',exact:true}).click();await wait('Test timesheet submitted.');
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');await signIn(ownerToken);
+  const sheet=(await req('/api/staff/test-time/sheets',ownerToken)).sheets.records.find(s=>s.staff_id===i.clinician&&s.week_start===nightWeek&&s.status==='pending');
+  const box=page.locator('[data-week-sheet="'+sheet.id+'"]');
+  await box.getByLabel('Reviewed meal premium days',{exact:true}).fill('1');
+  await box.getByLabel('Reviewed rest premium days',{exact:true}).fill('1');
+  await box.getByLabel('Timesheet review note',{exact:true}).fill('Invented overnight break premium review');
+  await box.getByRole('checkbox',{name:'I reviewed actual hours, rates and meal/rest premium obligations for this invented workweek.'}).check();
+  await box.getByRole('button',{name:'Approve test timesheet',exact:true}).click();await wait('Test timesheet decision recorded.');
+  await page.getByLabel('Export workweek Monday',{exact:true}).fill(nightWeek);
+  await page.getByRole('button',{name:'Prepare payroll CSV',exact:true}).click();await wait('Synthetic payroll preparation ready. No disbursement.');
+  const exp=(await req('/api/owner/test-time/export?week_start='+nightWeek,ownerToken)).export;
+  assert.equal(exp.gross_preparation_cents,30000);assert.equal(exp.disbursement,false);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+  await page.screenshot({path:join(output,'owner-reviewed-overnight-payroll.png'),fullPage:true});
+  results.push({width:375,ordinaryOvernightReview:true,approvedPayroll:true,retainedOriginalPunches:true});
+ }finally{await nightContext.close();}
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  await writeFile(join(output,'member-access-results.json'),JSON.stringify({synthetic:true,externalRequests:external.length,results},null,2));
  console.log('Demo member browser passed: two-field signup, automatic signin, actual public cart handoff, authenticated IV and monthly plan selections, existing account merge, wrong-password denial, account isolation and mobile layout.');

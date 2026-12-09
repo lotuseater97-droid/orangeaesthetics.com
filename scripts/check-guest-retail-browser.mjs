@@ -8,13 +8,14 @@ import {startDisposablePostgres} from '../app/db/local-postgres-fixture.mjs';
 import {createLocalMemberAuth} from '../app/db/local-member-auth.mjs';
 import {startLocalBackend} from '../app/server/local-backend.mjs';
 import {syntheticIds as i} from '../app/lib/synthetic-business-store.mjs';
+import {businessLocalTime} from '../app/lib/business-local-time.mjs';
 const modulePath=process.env.OA_PLAYWRIGHT_MODULE;if(!modulePath)throw Error('Playwright module required');
 const {chromium}=await import(pathToFileURL(modulePath).href);
 const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-guest-review';await mkdir(output,{recursive:true});
 const db=await startDisposablePostgres(),token=randomBytes(32).toString('base64url'),managerToken=randomBytes(32).toString('base64url');
 let runtime,browser;const results=[],errors=[],external=[];
 try{
- const auth=createLocalMemberAuth({db,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true});
+ const auth=createLocalMemberAuth({db,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true,enableExpenseOperationsForTests:true});
  const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},sku='neocutis_bio_serum_firm_30ml';
  await auth.retailOperations.receive(owner,{sku,quantity:1,request_id:randomUUID(),unit_cost_cents:10000});
  runtime=await startLocalBackend({sessions:[{token,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+300000},{token:managerToken,user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+300000}],memberAuth:auth});
@@ -201,9 +202,35 @@ try{
    assert.equal(row.on_hand,before+1);assert.equal(row.committed,0);assert.equal(row.suggested_quantity,4);
    const order=opts.records.find(o=>o.id===id);assert.equal(order.total_cents,10000);assert.equal(order.effective_cents,2500);assert.equal(order.status,'received');assert.equal(order.reductions.length,1);
    assert.equal((await auth.businessRegisters.purchaseOptions(manager)).records.find(o=>o.id===id).can_reduce,false);
+   const vendor=opts.vendors[0].id,incurred_on=businessLocalTime(Date.now()).slice(0,10);
+   const expense=async amount_cents=>{
+    const e=await auth.expenses.write(owner,{operation:'create',key:randomUUID(),payload:{vendor_id:vendor,category:'skincare_inventory',amount_cents,incurred_on}});
+    for(const to of ['submitted','approved'])await auth.expenses.write(owner,{operation:'transition',key:randomUUID(),id:e.id,to});return e.id;
+   };
+   const wrong=await expense(2600),correct=await expense(2500);
+   const receipt=(await db.query('SELECT receipt_id FROM oa_private.fixture_supplier_purchase_receipts WHERE purchase_id=$1',[id])).rows[0].receipt_id;
+   await page.locator('#refresh').click();await wait('Synthetic records loaded.');
+   const supplier=()=>page.getByRole('heading',{name:'Supplier invoice matching (test)',exact:true}).locator('..');
+   const match=async()=>{
+    await supplier().getByLabel('Supplier expense',{exact:true}).selectOption(wrong);
+    await supplier().getByRole('checkbox',{name:new RegExp('Match stock receipt '+receipt.slice(-8))}).check();
+    assert.match(await supplier().innerText(),/difference \$1\.00/);
+    await supplier().getByLabel('Supplier expense',{exact:true}).selectOption(correct);
+    assert.match(await supplier().innerText(),/difference \$0\.00/);
+    await supplier().locator(':scope > input[aria-label="Invented accounting review note"]').fill('Invented exact supplier evidence');
+    await supplier().getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.',exact:true}).check();
+    await supplier().getByRole('button',{name:'Record reviewed supplier match',exact:true}).click();await wait('Supplier expense matched.');
+   };
+   await match();
+   const correction=supplier().locator('details').filter({has:page.getByText('Correct supplier match '+correct.slice(-8)+' · $25.00',{exact:true})});
+   await correction.locator('summary').click();await reviewed(correction);
+   await correction.getByRole('button',{name:'Release reviewed supplier match',exact:true}).click();await wait('Supplier match released; original evidence retained.');
+   await match();
+   assert.equal((await auth.businessRegisters.purchaseOptions(owner)).records.find(o=>o.id===id).supplier_match_complete,true);
+   assert.equal((await auth.retailOperations.owner(owner)).records.find(r=>r.sku===product).on_hand,before+1);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'procurement-reorder-'+width+'.png'),fullPage:true});
-   results.push({width,procurement:true,independentApproval:true,partialDelivery:true,retainedReduction:true,reorderPolicy:true});
+   results.push({width,procurement:true,independentApproval:true,partialDelivery:true,retainedReduction:true,reorderPolicy:true,supplierDiscrepancyReview:true,supplierMatchCorrection:true});
   }finally{await context.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);

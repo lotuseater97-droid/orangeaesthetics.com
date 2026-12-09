@@ -752,6 +752,7 @@ function renderStaffTime(data,sheets,matches){
     const c=r.overnight_candidate;
     preview.append(el('h4','Proposed ordinary overnight allocation — not yet approved'),el('p','The original UTC punches stay unchanged. Review all affected dates and the complete original meal/rest evidence, including any adjacent workweek. '+(c.prior_review_stale?'Earlier review is stale.':'')));
     table(preview,['Source shift start','Source shift end','Proposed Pacific workday','Segment start (UTC)','Segment end (UTC)'],c.sessions.flatMap(s=>s.segments.map(x=>[textDate(s.start),textDate(s.end),x.date,textDate(x.start),textDate(x.end)])));
+    table(preview,['Source shift','Break type','Start (UTC)','End (UTC)'],c.sessions.flatMap(s=>[...s.meals.map(b=>[textDate(s.start),'Unpaid meal',textDate(b.start),textDate(b.end)]),...s.rests.map(b=>[textDate(s.start),'Paid rest',textDate(b.start),textDate(b.end)])]));
     table(preview,['Day','Proposed worked hours','Proposed overtime','Proposed double time','Review flags'],c.time.daily.map(d=>[d.date,(d.worked_ms/3600000).toFixed(2),(d.overtime_ms/3600000).toFixed(2),(d.doubletime_ms/3600000).toFixed(2),d.issues.map(human).join(', ')]));
     if(!own){const review=financialReviewFields(preview),selectedWeek=r.week_start;
      preview.append(action('Record reviewed overnight allocation',()=>{
