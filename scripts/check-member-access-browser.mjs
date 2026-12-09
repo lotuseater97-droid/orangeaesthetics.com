@@ -229,6 +229,28 @@ try{
    const returned=(await call('/api/owner/test-commerce',undefined,ownerToken)).data.commerce;
    assert.equal(returned.returns.filter(r=>r.purchase_id===purchase.id).length,1);assert.equal(returned.finance.known_cogs_cents,10000*(width===1280?1:2));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   const reviewData=(await call('/api/owner/test-finance-reviews',undefined,ownerToken)).data.reviews;
+   const refund=reviewData.refunds.find(r=>r.purchase_id===purchase.id);assert.ok(refund);
+   const refundCard=()=>page.locator('#content details').filter({has:page.locator('summary').filter({hasText:'Refund '+refund.refund_ref.slice(-8)+' · '})}).filter({has:page.getByRole('button',{name:/^Record reviewed refund (allocation|correction)$/})}).last();
+   const reviewNote=async(card,note)=>{await card.getByLabel('Invented accounting review note',{exact:true}).fill(note);await card.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();};
+   const sku='neocutis_bio_serum_firm_30ml',iv='iv_basic_hydration';
+   await refundCard().locator('summary').first().click();
+   await refundCard().getByLabel('Refund allocation USD '+sku.replaceAll('_',' '),{exact:true}).fill('10.00');
+   await refundCard().getByLabel('Physical return '+sku.replaceAll('_',' '),{exact:true}).selectOption(returned.returns.find(r=>r.purchase_id===purchase.id).request_id);
+   await reviewNote(refundCard(),'Invented return review');
+   await refundCard().getByRole('button',{name:'Record reviewed refund allocation',exact:true}).click();await wait('Refund allocation recorded.');
+   await refundCard().locator('summary').first().click();
+   await refundCard().getByLabel('Refund allocation USD '+sku.replaceAll('_',' '),{exact:true}).fill('9.00');
+   await refundCard().getByLabel('Refund allocation USD '+iv.replaceAll('_',' '),{exact:true}).fill('1.00');
+   await reviewNote(refundCard(),'Invented correction review');
+   await refundCard().getByRole('button',{name:'Record reviewed refund correction',exact:true}).click();await wait('Refund allocation recorded.');
+   const amended=(await call('/api/owner/test-finance-reviews',undefined,ownerToken)).data.reviews.refunds.find(r=>r.refund_ref===refund.refund_ref);
+   assert.equal(amended.review_revision,2);assert.equal(amended.review_history.length,2);assert.equal(amended.allocations.reduce((n,x)=>n+x.amount_cents,0),1000);
+   const membershipCard=()=>page.locator('#content details').filter({has:page.locator('summary').filter({hasText:' · '+pending.id.slice(-8)})}).filter({has:page.getByRole('button',{name:'Record membership recognition review',exact:true})}).last();
+   await membershipCard().locator('summary').first().click();await membershipCard().getByLabel('Reviewed net earned USD',{exact:true}).fill('25.00');
+   await reviewNote(membershipCard(),'Invented delivered membership value');
+   await membershipCard().getByRole('button',{name:'Record membership recognition review',exact:true}).click();await wait('Membership recognition recorded.');
+   const reviewed=(await call('/api/owner/test-finance-reviews',undefined,ownerToken)).data.reviews.memberships.find(m=>m.id===pending.id);assert.equal(reviewed.earned_cents,2500);
    await page.screenshot({path:join(output,'owner-test-commerce-'+width+'.png'),fullPage:true});
    results.push({width,checkoutSimulation:true,splitCart:true,discount:true,confirmedTestPayment:true,ownerAccounting:true,stockReceipt:true,retailHandoff:true,ownerRefund:true});
   }finally{await context.close();}
@@ -273,7 +295,17 @@ try{
    const own=(await req('/api/member/test-orders',token)).orders.records.find(o=>o.id===order.id);assert.equal(own.fulfillment,'completed_test');assert.equal(own.clinical_clearance,'not_granted');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'clinician-iv-completion-'+width+'.png'),fullPage:true});
-   results.push({width,independentIvReview:true,simulatedIvCompletion:true});
+   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');
+   await signin(ownerToken);
+   await page.locator('#workspace-nav').getByRole('button',{name:'Orders & payments',exact:true}).click();await wait('Synthetic records loaded.');
+   const ivCost=page.locator('#content details').filter({has:page.locator('summary').filter({hasText:'Completed IV direct cost · '+order.id.slice(-8)})}).last();
+   await ivCost.locator('summary').first().click();
+   await ivCost.getByLabel('Reviewed IV direct cost USD',{exact:true}).fill('42.00');
+   await ivCost.getByLabel('Invented accounting review note',{exact:true}).fill('Invented aggregate supply cost');
+   await ivCost.getByRole('checkbox',{name:'I reviewed the supporting synthetic accounting evidence.'}).check();
+   await ivCost.getByRole('button',{name:'Record IV direct cost review',exact:true}).click();await wait('IV direct cost recorded.');
+   const reviewed=(await req('/api/owner/test-finance-reviews',ownerToken)).reviews.iv.find(r=>r.purchase_id===order.id);assert.equal(reviewed.cost_cents,4200);
+   results.push({width,independentIvReview:true,simulatedIvCompletion:true,ivCostReview:true});
   }finally{await context.close();}
  }
  // New staff/owner lifecycle, real Chromium controls with an invented server clock.
@@ -329,8 +361,9 @@ try{
    await page.getByLabel('Export workweek Monday',{exact:true}).fill(staffWeek);
    await page.getByRole('button',{name:'Prepare payroll CSV',exact:true}).click();await wait('Synthetic payroll preparation ready. No disbursement.');
    assert.match(await page.getByLabel('Synthetic payroll preparation CSV',{exact:true}).inputValue(),/SYNTHETIC_PREPARATION_ONLY/);
-   const downloadPromise=page.waitForEvent('download');
+   const downloadPromise=page.waitForEvent('download'),revalidated=page.waitForResponse(res=>res.url().includes('/api/owner/test-time/export?')&&res.request().method()==='GET');
    await page.getByRole('button',{name:'Download prepared payroll CSV',exact:true}).click();
+   assert.equal((await revalidated).status(),200);
    const download=await downloadPromise;assert.equal(download.suggestedFilename(),'orange-aesthetics-synthetic-payroll-'+staffWeek+'.csv');assert.equal(await download.failure(),null);
    const commerce=(await req('/api/owner/test-commerce',ownerToken)).commerce;assert.equal(commerce.finance.labor.known_approved_gross_cents,21000*approvedCount);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
