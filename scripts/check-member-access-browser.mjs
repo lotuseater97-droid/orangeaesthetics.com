@@ -164,8 +164,9 @@ try{
    await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(ownerToken);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');
    await go('Orders & payments');
    await page.getByRole('button',{name:'Receive Bio Serum Firm 30 mL',exact:true}).click();await wait('Test stock received.');
+   await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');
    const username='demo-'+randomBytes(8).toString('hex'),password=randomBytes(20).toString('base64url');
-   await page.goto(runtime.origin+'/portal#checkout');await page.locator('#member-signup-username').fill(username);await page.locator('#member-signup-password').fill(password);
+   await page.goto(runtime.origin+'/portal#checkout');await page.reload();await page.locator('#member-signup-username').fill(username);await page.locator('#member-signup-password').fill(password);
    const response=page.waitForResponse(r=>r.url().endsWith('/api/demo-member/login')&&r.status()===200);
    await page.getByRole('button',{name:'Create free demo account',exact:true}).click();
    const token=(await (await response).json()).token;await wait('Synthetic records loaded.');
