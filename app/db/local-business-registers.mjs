@@ -12,7 +12,8 @@ import {createPostgresPaymentReconciliation} from '../lib/postgres-payment-recon
 import {buildOwnerReadQuery} from '../lib/owner-read-sql.mjs';
 import {requireActor,BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds as ids} from '../lib/synthetic-business-store.mjs';
-import {parseBusinessLocalTime} from '../lib/business-local-time.mjs';
+import {parseBusinessLocalTime,businessLocalTime} from '../lib/business-local-time.mjs';
+import {validateStaffClock} from '../lib/standard-ca-payroll-preview.mjs';
 const org=ids.org,uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const staff=['owner','manager','clinician','ma'];
@@ -355,5 +356,81 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    return {sku:p.sku,revision_id:p.request_id,reorder_threshold:p.reorder_threshold,target_stock:p.target_stock,pack_size:p.pack_size,mode:'synthetic_test'};
   });
  }
- return Object.freeze({list,taskCreate,taskChange,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
+ // Reuse the existing business roster table. This is not an identity provider or permission editor.
+ async function seedTeam(q){
+  await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Member demo organization') ON CONFLICT(id) DO NOTHING",[org]);
+  for(const role of staff){
+   await q('INSERT INTO auth.users(id) VALUES($1) ON CONFLICT(id) DO NOTHING',[ids[role]]);
+   await q('INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT(organization_id,user_id) DO NOTHING',[org,ids[role],role]);
+  }
+ }
+ async function teamOptions(actor){
+  guard(actor,['owner','manager']);
+  await tx(async({query:q})=>seedTeam(q));
+  const rows=(await db.query(`SELECT t.id,t.user_id,t.role,t.active,t.created_at,p.availability,p.start_on::text AS start_on,p.revision_id,
+   COALESCE((SELECT count(*) FROM public.oa_tasks k WHERE k.organization_id=t.organization_id AND k.assigned_to=t.user_id AND k.status IN ('open','in_progress')),0)::int AS open_tasks,
+   COALESCE((SELECT count(*) FROM public.oa_appointments a WHERE a.organization_id=t.organization_id AND a.assigned_to=t.user_id AND a.status IN ('requested','under_review','confirmed')),0)::int AS active_appointments
+   FROM public.oa_team_members t LEFT JOIN oa_private.fixture_team_operations p ON p.team_id=t.id AND p.organization_id=t.organization_id
+   WHERE t.organization_id=$1 AND t.user_id=ANY($2::uuid[]) ORDER BY t.role,t.id`,[org,staff.map(r=>ids[r])])).rows;
+  const records=rows.map(r=>({...r,availability:r.availability??'not_scheduled',mode:'synthetic_test'}));
+  if(actor.role==='owner'){
+   const states=(await db.query('SELECT staff_id,events,corrections FROM oa_private.fixture_staff_clock_states WHERE staff_id=ANY($1::uuid[])',[staff.filter(r=>r!=='owner').map(r=>ids[r])])).rows;
+   const sheets=(await db.query("SELECT staff_id,count(*)::int AS pending FROM oa_private.fixture_staff_weekly_sheets WHERE status='pending' GROUP BY staff_id")).rows;
+   for(const r of records){
+    const s=states.find(s=>s.staff_id===r.user_id);
+    r.clock_status=r.role==='owner'?null:s?validateStaffClock(s.events,r.user_id).status:'out';
+    r.pending_corrections=s?s.corrections.filter(c=>c.status==='pending').length:0;
+    r.pending_timesheets=sheets.find(s=>s.staff_id===r.user_id)?.pending??0;
+   }
+  }
+  const history=actor.role==='owner'?(await db.query("SELECT request_id,actor_id,recorded_at,evidence,result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='team_profile_review' ORDER BY recorded_at DESC,request_id LIMIT 101",[org])).rows:[];
+  return {records,history:history.slice(0,100),history_complete:history.length<=100,permissions_editable:false,mode:'synthetic_test'};
+ }
+ async function teamUpdate(actor,p){
+  guard(actor,['owner']);
+  const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+  if(!uuid.test(p.staff_id??'')||!staff.filter(r=>r!=='owner').some(r=>ids[r]===p.staff_id)||!['available','not_scheduled','leave'].includes(p.availability)||p.start_on!==null&&(!validDate(p.start_on)||p.start_on>businessLocalTime(now()).slice(0,10))||p.expected_revision!==null&&!uuid.test(p.expected_revision??'')||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed synthetic operational roster update required');
+  return action(actor,'team_profile_review',p,['owner'],async(q,at)=>{
+   await seedTeam(q);
+   const t=(await q('SELECT id,user_id,role FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2 FOR UPDATE',[org,p.staff_id])).rows[0];
+   if(!t)fail('NOT_FOUND','Fixture team member unavailable');
+   const prior=(await q('SELECT availability,start_on::text AS start_on,revision_id FROM oa_private.fixture_team_operations WHERE organization_id=$1 AND team_id=$2',[org,t.id])).rows[0];
+   if((prior?.revision_id??null)!==p.expected_revision)fail('CONFLICT','Roster review changed; refresh');
+   if(prior&&prior.availability===p.availability&&prior.start_on===p.start_on)fail('CONFLICT','Roster values unchanged');
+   await q('INSERT INTO oa_private.fixture_team_operations(team_id,organization_id,availability,start_on,revision_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(team_id) DO UPDATE SET availability=excluded.availability,start_on=excluded.start_on,revision_id=excluded.revision_id',[t.id,org,p.availability,p.start_on,p.request_id]);
+   return {id:t.id,staff_id:t.user_id,role:t.role,availability:p.availability,start_on:p.start_on,revision_id:p.request_id,prior:prior??null,mode:'synthetic_test'};
+  });
+ }
+ async function vendorOptions(actor){
+  guard(actor,['owner','manager']);
+  const rows=(await db.query(`SELECT v.id,v.name,v.created_at,
+    (SELECT count(*)::int FROM public.oa_expenses e WHERE e.organization_id=v.organization_id AND e.vendor_id=v.id) AS expense_count,
+    (SELECT count(*)::int FROM oa_private.fixture_supplier_purchase_orders p WHERE p.organization_id=v.organization_id AND p.vendor_id=v.id AND p.status IN ('submitted','approved','ordered')) AS open_purchase_count
+    FROM public.oa_vendors v WHERE v.organization_id=$1 ORDER BY v.name,v.id LIMIT 101`,[org])).rows;
+  return {records:rows.slice(0,100),complete:rows.length<=100,mode:'synthetic_test'};
+ }
+ async function vendorCreate(actor,p){
+  guard(actor,['owner']);
+  if(typeof p.name!=='string'||!/^Demo: [A-Za-z0-9][A-Za-z0-9 ._/-]{0,79}$/.test(p.name)||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Invented supplier name and reviewed evidence required');
+  return action(actor,'vendor_create',p,['owner'],async(q,at)=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-vendor-name:'+org+':'+p.name.toLowerCase()]);
+   if((await q('SELECT 1 FROM public.oa_vendors WHERE organization_id=$1 AND lower(name)=lower($2)',[org,p.name])).rows.length)fail('CONFLICT','Supplier name already exists');
+   const row=(await q('INSERT INTO public.oa_vendors(id,organization_id,name,created_at) VALUES($1,$2,$3,$4) RETURNING id,name',[p.request_id,org,p.name,at])).rows[0];
+   return {...row,mode:'synthetic_test'};
+  });
+ }
+ async function audit(actor,{limit=50}={}){
+  guard(actor,['owner']);if(!Number.isSafeInteger(limit)||limit<1||limit>100)fail('VALIDATION','Invalid audit limit');
+  // Read-only index of retained evidence, not a second audit ledger. Never expose payloads, notes or secrets.
+  const rows=(await db.query(`WITH events AS (
+    SELECT a.id::text AS event_id,a.occurred_at,a.actor_id,a.entity_type AS category,COALESCE(a.entity_id::text,a.id::text) AS record_id,a.action AS operation,'business_audit'::text AS source FROM public.oa_audit_events a WHERE a.organization_id=$1
+    UNION ALL SELECT a.request_id::text,a.recorded_at,a.actor_id,'reviewed_business_action',COALESCE(a.result->>'id',a.request_id::text),a.kind,'business_review' FROM oa_private.fixture_business_record_actions a WHERE a.organization_id=$1
+    UNION ALL SELECT a.request_id::text,a.occurred_at,a.actor_id,'staff_time',a.staff_id::text,a.kind,'staff_clock' FROM oa_private.fixture_staff_clock_actions a WHERE a.staff_id=ANY($2::uuid[])
+    UNION ALL SELECT s.id::text,s.submitted_at,s.staff_id,'weekly_timesheet',s.id::text,'submitted','timesheet' FROM oa_private.fixture_staff_weekly_sheets s WHERE s.staff_id=ANY($2::uuid[])
+    UNION ALL SELECT s.decision_id::text,s.reviewed_at,s.reviewer_id,'weekly_timesheet',s.id::text,'review_decision','timesheet' FROM oa_private.fixture_staff_weekly_sheets s WHERE s.staff_id=ANY($2::uuid[]) AND s.decision_id IS NOT NULL
+    UNION ALL SELECT p.id::text,p.recorded_at,p.actor_id,'payroll_expense_match',p.expense_id::text,'reviewed_match','payroll_match' FROM oa_private.fixture_payroll_expense_matches p WHERE p.organization_id=$1
+   ) SELECT event_id,occurred_at,actor_id,category,record_id,operation,source FROM events ORDER BY occurred_at DESC,event_id,source LIMIT $3`,[org,staff.filter(r=>r!=='owner').map(r=>ids[r]),limit+1])).rows;
+  return {...bounded(rows,limit),coverage:'Business audit, reviewed business actions, retained staff clock actions, timesheet submissions/decisions and payroll expense matches. Not a complete security or provider audit.'};
+ }
+ return Object.freeze({teamOptions,teamUpdate,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
 }

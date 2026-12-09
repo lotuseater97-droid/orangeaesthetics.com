@@ -345,7 +345,7 @@ REVOKE ALL ON oa_private.fixture_supplier_receipt_matches FROM PUBLIC,anon,authe
 
 -- Synthetic supplier procurement. Existing retail receipt/movement and expense registers remain authoritative.
 ALTER TABLE oa_private.fixture_business_record_actions DROP CONSTRAINT IF EXISTS fixture_business_record_actions_kind_check;
-ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy','purchase_reduce','supplier_release','cost_evidence_review'));
+ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_business_record_actions_kind_check CHECK(kind IN ('task_create','task_change','invoice_create','invoice_change','invoice_receipt','supplier_match','purchase_create','purchase_change','purchase_receive','reorder_policy','purchase_reduce','supplier_release','cost_evidence_review','team_profile_review','vendor_create'));
 CREATE TABLE IF NOT EXISTS oa_private.fixture_supplier_purchase_orders (
  id uuid PRIMARY KEY,
  organization_id uuid NOT NULL REFERENCES public.oa_organizations(id),
@@ -423,3 +423,14 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_cost_expense_lines (
 ALTER TABLE oa_private.fixture_cost_expense_reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_cost_expense_lines ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_cost_expense_reviews,oa_private.fixture_cost_expense_lines FROM PUBLIC,anon,authenticated;
+
+-- Operational roster metadata only. Existing fixed fixture identities/role authorization remain authoritative.
+CREATE TABLE IF NOT EXISTS oa_private.fixture_team_operations (
+ team_id uuid PRIMARY KEY REFERENCES public.oa_team_members(id),
+ organization_id uuid NOT NULL REFERENCES public.oa_organizations(id),
+ availability text NOT NULL CHECK(availability IN ('available','not_scheduled','leave')),
+ start_on date,
+ revision_id uuid NOT NULL REFERENCES oa_private.fixture_business_record_actions(request_id) DEFERRABLE INITIALLY DEFERRED
+);
+ALTER TABLE oa_private.fixture_team_operations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON oa_private.fixture_team_operations FROM PUBLIC,anon,authenticated;

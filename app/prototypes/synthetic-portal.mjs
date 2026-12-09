@@ -4,7 +4,7 @@ import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',team:'Employee administration (test)',vendors:'Suppliers (test)'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
@@ -22,7 +22,7 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
+const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(persistentRegisters&&['owner','manager'].includes(role)?['team','vendors']:[]),...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
 const viewLabel=name=>name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -297,6 +297,40 @@ function renderProcurement(data){
   }else d.append(el('p','Owner review required to change policy.'));
   return [s.name,s.available,s.pending,s.committed,s.reorder_threshold,s.target_stock??'Not set',s.suggested_quantity??'Not set',d];
  }));
+}
+function renderTeam(options){
+ const p=panel('Persistent synthetic employee roster');
+ p.append(el('p','Fixed invented staff identities only. Operational availability is a planning record; it does not change permissions, assignments, clock history, employment classification or payroll obligations.','fine'));
+ for(const r of options.records){
+  const d=el('div','','metric');d.dataset.teamStaff=r.user_id;
+  d.append(el('h3',r.role==='owner'?'Owner':staffLabel(r.user_id)),el('p','Fixture identity '+r.user_id.slice(-8)+' · '+human(r.availability)+' · start '+(r.start_on??'Not recorded')),el('p',r.open_tasks+' open tasks · '+r.active_appointments+' active appointments'));
+  if(role==='owner'&&r.role!=='owner'){
+   d.append(el('p','Clock '+human(r.clock_status)+' · '+r.pending_corrections+' correction requests · '+r.pending_timesheets+' pending timesheets'));
+   const edit=el('details');edit.append(el('summary','Review operational roster'));
+   const availability=timeSelect('Operational availability',[['available','Available'],['not_scheduled','Not scheduled'],['leave','On leave']]);availability.value=r.availability;
+   const start=timeInput('date','Synthetic employment start date',r.start_on??'');edit.append(availability,start);
+   const f=financialReviewFields(edit);
+   edit.append(action('Save reviewed roster record',()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Review invented roster evidence.');return;}
+    registerWrite('/api/owner/test-team-review',{staff_id:r.user_id,availability:availability.value,start_on:start.value||null,expected_revision:r.revision_id,review_note:f.note.value,reviewed:true},'Test roster record saved.');
+   }));d.append(edit);
+  }p.append(d);
+ }
+ if(role==='owner'){
+  const history=panel('Retained employee administration history');
+  table(history,['Staff','When','Availability','Start date','Review'],options.history.map(h=>[staffLabel(h.result.staff_id),textDate(h.recorded_at),human(h.result.availability),h.result.start_on??'—',h.evidence.review_note]));
+  if(!options.history_complete)history.append(el('p','Showing latest 100 reviews; prior evidence retained.','fine'));
+ }
+}
+function renderVendors(options){
+ const p=panel('Persistent supplier directory');
+ p.append(el('p','Invented suppliers only. These are the same vendor records used by expense and purchasing workspaces. No vendor communication, order submission or payment.','fine'));
+ table(p,['Supplier','Reference','Expenses','Open purchases'],options.records.map(v=>[v.name,v.id.slice(-8),v.expense_count,v.open_purchase_count]));
+ if(!options.complete)p.append(el('p','Showing the first 100 suppliers.','fine'));
+ if(role==='owner'){
+  const form=panel('Add an invented supplier'),name=timeInput('text','Demo supplier name','Demo: ');name.maxLength=86;form.append(name);
+  const r=financialReviewFields(form);
+  form.append(action('Save reviewed supplier',()=>{if(!/^Demo: .+/.test(name.value)||!r.check.checked||!r.note.value.trim()){setStatus('Review invented supplier name and evidence.');return;}registerWrite('/api/owner/test-vendor-create',{name:name.value,review_note:r.note.value,reviewed:true},'Test supplier saved.');}));
+ }
 }
 function collection(name,data){const p=panel(labels[name]),r=data.records;
  if(name==='appointments')table(p,['Requested time','Service','Status'],r.map(x=>[textDate(x.requested_at),human(x.service_code),chip(x.status)]));
@@ -1045,7 +1079,7 @@ async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='team'?await api('/api/staff/test-team'):name==='vendors'?await api('/api/staff/test-vendors'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
   const sheets=name==='staffTime'?(await api('/api/staff/test-time/sheets')).sheets:null;
   const matches=name==='staffTime'&&role==='owner'?(await api('/api/owner/test-time/payroll-matches')).matches:null;
@@ -1070,7 +1104,9 @@ async function show(name,message=''){
   else if(name==='schedule')renderSchedule(data.schedule);
   else if(name==='callbacks')renderCallbackQueue(data.requests);
   else if(memberViews.includes(name)){renderMemberDashboard(name,data.dashboard,memberTimeSelection?opts?.options:opts?.requests);if(name==='receipts'&&orders){renderTestOrders(orders,true,'receipts');if(retailOperations)renderGuestOrderLink();}if(name==='membership'&&orders)renderTestMembershipLifecycle(orders);}
-  else if(name==='audit'){const p=panel('Synthetic audit trail');table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
+  else if(name==='team')renderTeam(data.options);
+  else if(name==='vendors')renderVendors(data.options);
+  else if(name==='audit'){const p=panel(data.persistent?'Persistent synthetic audit history':'Synthetic audit trail');if(data.persistent){p.append(el('p',data.coverage,'fine'));table(p,['When','Source','Record','Action','Actor'],data.records.map(x=>[textDate(x.occurred_at),human(x.source),x.record_id.slice(-8),human(x.operation),x.actor_id?.slice(-8)??'—']));if(!data.complete)p.append(el('p','Most recent 50 indexed events; original evidence remains retained.','fine'));}else table(p,['When','Record','Action','From','To'],data.records.map(x=>[textDate(x.occurred_at),x.record_id.slice(-8),human(x.operation),human(x.from),human(x.to)]));}
   else{collection(name,data);if(opts)expenseForm(opts.options);if(name==='expenses'&&persistentExpenses)renderExpenseReport();if(name==='tasks'&&data.persistent&&['owner','manager'].includes(role))taskForm();if(invoiceOpts)invoiceForm(invoiceOpts);if(name==='inventory'&&stock)renderStockManagement(stock);if(supplierOpts)supplierMatchForm(supplierOpts);if(procurement)renderProcurement(procurement);}
   setStatus(message||'Synthetic records loaded.');
  }catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}content.replaceChildren();setStatus(errorText(e));}
