@@ -300,7 +300,15 @@ try{
    staffNow=staffStart+9.5*3600000;await click('Clock out');
    staffNow=Date.parse('2026-12-28T16:00:00Z');
    await page.getByLabel('Workweek Monday '+staffName,{exact:true}).fill(staffWeek);
-   await page.getByRole('button',{name:'Submit closed workweek',exact:true}).click();await wait('Test timesheet submitted.');
+   const staffActor={role:staffName==='Manager'?'manager':'ma',user_id:staffName==='Manager'?i.manager:i.ma,organization_id:i.org,active:true,mfaVerified:true};
+   const observed=await staffAuth.staffTimekeeping.preview(staffActor,{staff_id:staffActor.user_id,week_start:staffWeek});
+   assert.equal(observed.worked_minutes,540,JSON.stringify({staffNow,preview:observed}));
+   const submission=page.waitForResponse(res=>res.url().endsWith('/api/staff/test-time/submit')&&res.request().method()==='POST');
+   await page.getByRole('button',{name:'Submit closed workweek',exact:true}).click();
+   const response=await submission,body=response.request().postDataJSON();
+   assert.equal(body.week_start,staffWeek);
+   if(!response.ok()){try{await staffAuth.staffTimekeeping.submit(staffActor,body);}catch(e){console.log('Direct fixture submit diagnostic',e.code,e.message);}assert.fail('Browser weekly submission returned '+response.status());}
+   await wait('Test timesheet submitted.');
    await page.getByRole('button',{name:'Sign out',exact:true}).click();await wait('Signed out.');
    await signin(ownerToken);
    const staffCard=()=>page.getByRole('heading',{name:staffName,exact:true}).locator('..');
