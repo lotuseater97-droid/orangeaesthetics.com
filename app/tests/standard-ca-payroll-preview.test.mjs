@@ -22,3 +22,13 @@ test('missing rate and cross-midnight sessions block automated wage calculation'
  assert.equal(previewStandardWeek({staff_id:id,week_start,rates:[],events:shift(0,8)}).base_and_overtime_cents,null);
  const cross=calc([punch(0,'in',22),punch(1,'out',6)]);assert.ok(cross.flags.includes('CROSS_MIDNIGHT_REVIEW'));assert.equal(cross.base_and_overtime_cents,null);
 });
+
+test('ordinary overnight candidate preserves elapsed hours and separately flags meal/rest review',()=>{
+ const events=[punch(0,'in',22),punch(1,'break-start',2),punch(1,'break-end',2,30),punch(1,'out',7)];
+ const p=previewStandardWeek({staff_id:id,week_start,rates,events,splitOvernight:true});
+ assert.equal(p.worked_minutes,510);assert.equal(p.daily[0].worked_ms,120*60000);assert.equal(p.daily[1].worked_ms,390*60000);assert.equal(p.base_and_overtime_cents,17000);
+ assert.ok(p.daily[0].issues.includes('OVERNIGHT_MEAL_REST_REVIEW'));assert.ok(p.daily[1].issues.includes('OVERNIGHT_MEAL_REST_REVIEW'));assert.equal(p.overnight_sessions.length,1);
+ assert.ok(calc(events).flags.includes('CROSS_MIDNIGHT_REVIEW'));
+ const splitBreak=[punch(0,'in',22),punch(0,'break-start',23,45),punch(1,'break-end',0,15),punch(1,'out',6)];
+ assert.ok(previewStandardWeek({staff_id:id,week_start,rates,events:splitBreak,splitOvernight:true}).flags.includes('CROSS_MIDNIGHT_REVIEW'));
+});

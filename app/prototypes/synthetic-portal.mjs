@@ -718,7 +718,7 @@ function timeSelect(label,options){const select=el('select');select.setAttribute
 function staffLabel(id){return ({'00000000-0000-4000-8000-000000000004':'Manager','00000000-0000-4000-8000-000000000005':'Clinician','00000000-0000-4000-8000-000000000006':'Medical assistant'})[id]??'Fixture staff';}
 function renderStaffTime(data,sheets,matches){
  const root=panel('Disposable staff clock and payroll preparation');
- root.append(el('p','Invented staff only. Unpaid meals require explicit off-duty confirmation; paid rest remains paid. Standard nonexempt hourly preview assumes a Monday–Sunday Pacific calendar workweek. Cross-midnight and DST exceptions require review. No payroll disbursement.','fine'));
+ root.append(el('p','Invented staff only. Unpaid meals require explicit off-duty confirmation; paid rest remains paid. Standard nonexempt hourly preview assumes a Monday–Sunday Pacific calendar workweek. Ordinary overnight splits require retained owner review. DST, split breaks, multi-day shifts and alternative workday policies remain blocked. No payroll disbursement.','fine'));
  const own=role!=='owner',records=own?[data.clock]:data.records;
  for(const s of records){
   const card=el('div','','metric');card.append(el('h3',staffLabel(s.staff_id)),el('p','Clock status: '+human(s.status)));
@@ -747,6 +747,19 @@ function renderStaffTime(data,sheets,matches){
    const r=(await api('/api/staff/test-time/week?'+new URLSearchParams({staff_id:s.staff_id,week_start:week.value}))).week;if(stamp!==epoch)return;
    preview.replaceChildren(el('p','Regular '+r.regular_minutes+' min · overtime '+r.overtime_minutes+' min · double time '+r.doubletime_minutes+' min'),el('p','Gross hourly wage preview: '+money(r.base_and_overtime_cents)),el('p',r.flags.length?r.flags.map(human).join(' · '):'No preview flags'));
    table(preview,['Day','Worked hours','Overtime hours','Double time hours','Break review'],r.daily.map(d=>[d.date,(d.worked_ms/3600000).toFixed(2),(d.overtime_ms/3600000).toFixed(2),(d.doubletime_ms/3600000).toFixed(2),d.issues.map(human).join(', ')]));
+   if(r.overnight_review)preview.append(el('p','Reviewed overnight allocation · '+textDate(r.overnight_review.reviewed_at)+' · '+r.overnight_review.review_note));
+   if(r.overnight_candidate){
+    const c=r.overnight_candidate;
+    preview.append(el('h4','Proposed ordinary overnight allocation — not yet approved'),el('p','The original UTC punches stay unchanged. Review all affected dates and the complete original meal/rest evidence, including any adjacent workweek. '+(c.prior_review_stale?'Earlier review is stale.':'')));
+    table(preview,['Source shift start','Source shift end','Proposed Pacific workday','Segment start (UTC)','Segment end (UTC)'],c.sessions.flatMap(s=>s.segments.map(x=>[textDate(s.start),textDate(s.end),x.date,textDate(x.start),textDate(x.end)])));
+    table(preview,['Day','Proposed worked hours','Proposed overtime','Proposed double time','Review flags'],c.time.daily.map(d=>[d.date,(d.worked_ms/3600000).toFixed(2),(d.overtime_ms/3600000).toFixed(2),(d.doubletime_ms/3600000).toFixed(2),d.issues.map(human).join(', ')]));
+    if(!own){const review=financialReviewFields(preview),selectedWeek=r.week_start;
+     preview.append(action('Record reviewed overnight allocation',()=>{
+      if(week.value!==selectedWeek||!review.check.checked||!review.note.value.trim()){setStatus('Review the current week and complete overnight evidence.');return;}
+      timeWrite('/api/owner/test-time/overnight-review',{staff_id:s.staff_id,week_start:selectedWeek,request_id:crypto.randomUUID(),expected_review_id:c.expected_review_id,evidence_digest:c.evidence_digest,review_note:review.note.value,reviewed:true},'Test overnight allocation reviewed.');
+     }));
+    }
+   }
   }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}}),preview);
   if(own)card.append(action('Submit closed workweek',()=>timeWrite('/api/staff/test-time/submit',{week_start:week.value,request_id:crypto.randomUUID()},'Test timesheet submitted.')));
   root.append(card);

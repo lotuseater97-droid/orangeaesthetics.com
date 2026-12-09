@@ -34,17 +34,31 @@ export function validateStaffClock(events,staff_id){
  }
  return {status:rest?'paid_rest':clockSummary(core,staff_id).status,completed:clockSummary(core,staff_id).completed,sessions,open_since:shift?iso(shift.start):null};
 }
-export function previewStandardWeek({staff_id,events,rates,week_start}){
+export function previewStandardWeek({staff_id,events,rates,week_start,splitOvernight=false}){
  if(!validDate(week_start)||new Date(week_start+'T00:00:00Z').getUTCDay()!==1)throw Error('A Monday workweek start is required');
  const base=Date.parse(week_start+'T00:00:00Z'),dates=Array.from({length:7},(_,n)=>iso(base+n*day).slice(0,10)),next=iso(base+7*day).slice(0,10);
  const start=Date.parse(parseBusinessLocalTime(week_start+'T00:00')),end=Date.parse(parseBusinessLocalTime(next+'T00:00'));
  const clock=validateStaffClock(events,staff_id),flags=[];
  if(end-start!==7*day)flags.push('DST_WORKWEEK_REVIEW');
  if(clock.open_since&&Date.parse(clock.open_since)<end)flags.push('OPEN_CLOCK_SESSION');
- const groups=dates.map(date=>({date,sessions:[]}));
+ const groups=dates.map(date=>({date,sessions:[],overnight:false})),overnight=[];
+ const following=d=>iso(Date.parse(d+'T00:00:00Z')+day).slice(0,10);
+ const midnight=d=>Date.parse(parseBusinessLocalTime(d+'T00:00'));
  for(const s of clock.sessions){
   if(s.end<=start||s.start>=end)continue;
-  if(dateOf(s.start)!==dateOf(s.end)||s.start<start||s.end>end){flags.push('CROSS_MIDNIGHT_REVIEW');continue;}
+  if(dateOf(s.start)!==dateOf(s.end)||s.start<start||s.end>end){
+   if(!splitOvernight){flags.push('CROSS_MIDNIGHT_REVIEW');continue;}
+   const first=dateOf(s.start),second=following(first),boundary=midnight(second);
+   // Only ordinary one-midnight sessions on two fixed 24-hour Pacific days. No split break,
+   // DST, multi-day shift, or alternate workday policy is inferred.
+   if(end-start!==7*day||boundary-midnight(first)!==day||midnight(following(second))-boundary!==day||s.end>midnight(following(second))||s.end-s.start>day||[...s.meals,...s.rests].some(b=>b.start<boundary&&b.end>boundary)){flags.push('CROSS_MIDNIGHT_REVIEW');continue;}
+   const pieces=[{date:first,start:s.start,end:Math.min(boundary,s.end)},{date:second,start:boundary,end:s.end}].filter(x=>x.end>x.start);
+   overnight.push({start:iso(s.start),end:iso(s.end),meals:s.meals.map(b=>({start:iso(b.start),end:iso(b.end)})),rests:s.rests.map(b=>({start:iso(b.start),end:iso(b.end)})),segments:pieces.map(x=>({date:x.date,start:iso(x.start),end:iso(x.end)}))});
+   for(const piece of pieces){const group=groups.find(g=>g.date===piece.date);if(!group)continue;
+    group.overnight=true;group.sessions.push({start:piece.start,end:piece.end,meals:s.meals.filter(b=>b.start>=piece.start&&b.end<=piece.end),rests:s.rests.filter(b=>b.start>=piece.start&&b.end<=piece.end)});
+   }
+   continue;
+  }
   groups[dates.indexOf(dateOf(s.start))].sessions.push(s);
  }
  let weeklyRegular=0;
@@ -68,6 +82,7 @@ export function previewStandardWeek({staff_id,events,rates,week_start}){
   if(meals.some(m=>m.minutes<30))issues.push('SHORT_MEAL_REVIEW');
   const requiredRest=worked<210*minute?0:Math.ceil(Math.max(0,worked/minute-120)/240);
   if(rests.filter(r=>r.minutes>=10).length<requiredRest)issues.push('REST_PERIOD_REVIEW');
+  if(g.overnight)issues.push('OVERNIGHT_MEAL_REST_REVIEW');
   return {date:g.date,worked_ms:worked,regular_ms:regular,overtime_ms:overtime,doubletime_ms:double,meal_records:meals,paid_rest_records:rests,required_rest_count:requiredRest,issues};
  });
  const sum=k=>daily.reduce((n,d)=>n+d[k],0),worked=sum('worked_ms'),regular=sum('regular_ms'),overtime=sum('overtime_ms'),doubletime=sum('doubletime_ms');
@@ -77,5 +92,5 @@ export function previewStandardWeek({staff_id,events,rates,week_start}){
  const structural=flags.some(f=>f!=='MEAL_REST_REVIEW');
  const wages=structural?null:worked===0?0:Math.round((regular+1.5*overtime+2*doubletime)*rate/3600000);
  if(wages!==null&&!Number.isSafeInteger(wages))throw Error('Wage estimate exceeds safe range');
- return {staff_id,week_start,week_end:dates[6],workday_policy:'synthetic Pacific calendar day; Monday-Sunday',worked_minutes:worked/minute,regular_minutes:regular/minute,overtime_minutes:overtime/minute,doubletime_minutes:doubletime/minute,hourly_cents:rate,base_and_overtime_cents:wages,daily,flags:[...new Set(flags)],meal_rest_premiums:'owner_review_required',payroll_disbursement:false};
+ return {staff_id,week_start,week_end:dates[6],workday_policy:'synthetic Pacific calendar day; Monday-Sunday',worked_minutes:worked/minute,regular_minutes:regular/minute,overtime_minutes:overtime/minute,doubletime_minutes:doubletime/minute,hourly_cents:rate,base_and_overtime_cents:wages,daily,flags:[...new Set(flags)],...(splitOvernight&&overnight.length?{overnight_sessions:overnight}:{}),meal_rest_premiums:'owner_review_required',payroll_disbursement:false};
 }

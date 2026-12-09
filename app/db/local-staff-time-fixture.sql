@@ -70,3 +70,8 @@ CREATE TABLE IF NOT EXISTS oa_private.fixture_payroll_expense_matches (
 ALTER TABLE oa_private.fixture_staff_sheet_reopens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oa_private.fixture_payroll_expense_matches ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oa_private.fixture_staff_sheet_reopens,oa_private.fixture_payroll_expense_matches FROM PUBLIC,anon,authenticated;
+
+-- Reviewed ordinary overnight workday allocation, retaining original punches and prior evidence.
+ALTER TABLE oa_private.fixture_staff_clock_states ADD COLUMN IF NOT EXISTS overnight_reviews jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(overnight_reviews)='array');
+ALTER TABLE oa_private.fixture_staff_clock_actions DROP CONSTRAINT IF EXISTS fixture_staff_clock_actions_kind_check;
+ALTER TABLE oa_private.fixture_staff_clock_actions ADD CONSTRAINT fixture_staff_clock_actions_kind_check CHECK(kind IN ('clock','correction_request','correction_decision','rate','overnight_review'));

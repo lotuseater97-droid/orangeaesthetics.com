@@ -15,7 +15,7 @@ const actorRole=a=>a?.organization_id===ids.org&&a.active===true&&a.mfaVerified=
 const guard=(a,owner=false)=>{if(!actorRole(a)||(owner?a.role!=='owner':!roles.includes(a.role)))fail('FORBIDDEN','Verified synthetic workforce role required');};
 const clean=x=>typeof x==='string'&&x.trim().length>0&&x.length<=240;
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
-const empty=id=>({staff_id:id,revision:0,events:[],corrections:[],rates:[]});
+const empty=id=>({staff_id:id,revision:0,events:[],corrections:[],rates:[],overnight_reviews:[]});
 const sortEvents=events=>events.sort((a,b)=>Date.parse(a.instant)-Date.parse(b.instant));
 const wrap=work=>{try{return work();}catch(e){fail('CONFLICT',e.message);}};
 export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
@@ -31,10 +31,10 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
    const state=(await q('SELECT * FROM oa_private.fixture_staff_clock_states WHERE staff_id=$1 FOR UPDATE',[id])).rows[0];
    const prior=(await q('SELECT * FROM oa_private.fixture_staff_clock_actions WHERE request_id=$1',[request_id])).rows[0];
    if(prior){if(prior.fingerprint!==fingerprint||prior.staff_id!==id)fail('CONFLICT','Staff action identity mismatch');return prior.evidence.result;}
-   if(state.events.length>=20000||state.corrections.length>=1000||state.rates.length>=1000)fail('CONFLICT','Disposable history limit reached');
+   if(state.events.length>=20000||state.corrections.length>=1000||state.rates.length>=1000||state.overnight_reviews.length>=1000)fail('CONFLICT','Disposable history limit reached');
    const at=stamp(),next=work(state,at);
    const revision=state.revision+1,result={...next.result,staff_id:id,revision,mode:'synthetic_test'};
-   await q('UPDATE oa_private.fixture_staff_clock_states SET revision=$2,events=$3::jsonb,corrections=$4::jsonb,rates=$5::jsonb WHERE staff_id=$1',[id,revision,JSON.stringify(next.events??state.events),JSON.stringify(next.corrections??state.corrections),JSON.stringify(next.rates??state.rates)]);
+   await q('UPDATE oa_private.fixture_staff_clock_states SET revision=$2,events=$3::jsonb,corrections=$4::jsonb,rates=$5::jsonb,overnight_reviews=$6::jsonb WHERE staff_id=$1',[id,revision,JSON.stringify(next.events??state.events),JSON.stringify(next.corrections??state.corrections),JSON.stringify(next.rates??state.rates),JSON.stringify(next.overnight_reviews??state.overnight_reviews)]);
    await q('INSERT INTO oa_private.fixture_staff_clock_actions(request_id,staff_id,revision,actor_id,kind,fingerprint,evidence,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',[request_id,id,revision,actor.user_id,kind,fingerprint,JSON.stringify({payload,result}),at]);
    return result;
   });
@@ -80,18 +80,44 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
    return {rates,result:{rate:rates.at(-1)}};
   });
  }
- const project=s=>({staff_id:s.staff_id,revision:s.revision,...validateStaffClock(s.events,s.staff_id),events:s.events,corrections:s.corrections,rates:s.rates});
+ const project=s=>({staff_id:s.staff_id,revision:s.revision,...validateStaffClock(s.events,s.staff_id),events:s.events,corrections:s.corrections,rates:s.rates,overnight_reviews:s.overnight_reviews.slice(-30)});
  async function own(actor){guard(actor);return {clock:project(await read(db.query,actor.user_id)),mode:'synthetic_test'};}
  async function owner(actor){guard(actor,true);return {records:await Promise.all(staffIds.map(id=>read(db.query,id).then(project))),mode:'synthetic_test'};}
  async function preview(actor,{staff_id,week_start}={}){
   if(actor?.role==='owner')guard(actor,true);else{guard(actor);if(staff_id!==actor.user_id)fail('FORBIDDEN','Own time only');}
   if(!staffIds.includes(staff_id))fail('VALIDATION','Invalid synthetic employee');
-  const s=await read(db.query,staff_id);return {...wrap(()=>previewStandardWeek({staff_id,events:s.events,rates:s.rates,week_start})),revision:s.revision,mode:'synthetic_test'};
+  const s=await read(db.query,staff_id);return {...previewFor(s,week_start),revision:s.revision,mode:'synthetic_test'};
  }
  // Hash weekly evidence rather than global revision; later unrelated punches do not stale a prior week.
- const timeSnapshot=w=>({staff_id:w.staff_id,week_start:w.week_start,week_end:w.week_end,daily:w.daily,worked_minutes:w.worked_minutes,regular_minutes:w.regular_minutes,overtime_minutes:w.overtime_minutes,doubletime_minutes:w.doubletime_minutes});
+ const timeSnapshot=w=>({staff_id:w.staff_id,week_start:w.week_start,week_end:w.week_end,daily:w.daily,worked_minutes:w.worked_minutes,regular_minutes:w.regular_minutes,overtime_minutes:w.overtime_minutes,doubletime_minutes:w.doubletime_minutes,...(w.overnight_review?{overnight_review_id:w.overnight_review.id,overnight_evidence_digest:w.overnight_review.evidence_digest}:{})});
  const wageSnapshot=w=>({time:timeSnapshot(w),hourly_cents:w.hourly_cents,base_and_overtime_cents:w.base_and_overtime_cents,flags:w.flags});
- const previewFor=(s,week_start)=>wrap(()=>previewStandardWeek({staff_id:s.staff_id,events:s.events,rates:s.rates,week_start}));
+ const rawPreview=(s,week_start,splitOvernight=false)=>wrap(()=>previewStandardWeek({staff_id:s.staff_id,events:s.events,rates:s.rates,week_start,splitOvernight}));
+ const overnightCandidate=(s,week_start)=>{
+  const w=rawPreview(s,week_start,true);
+  if(!w.overnight_sessions?.length||w.flags.some(f=>['CROSS_MIDNIGHT_REVIEW','DST_WORKWEEK_REVIEW','OPEN_CLOCK_SESSION'].includes(f)))return null;
+  const evidence={time:timeSnapshot(w),sessions:w.overnight_sessions,workday_policy:w.workday_policy};
+  return {w,evidence,evidence_digest:digest(evidence)};
+ };
+ const latestOvernight=(s,week_start)=>s.overnight_reviews.filter(r=>r.week_start===week_start).at(-1)??null;
+ const previewFor=(s,week_start)=>{
+  const raw=rawPreview(s,week_start);
+  if(!raw.flags.includes('CROSS_MIDNIGHT_REVIEW'))return raw;
+  const candidate=overnightCandidate(s,week_start),prior=latestOvernight(s,week_start);
+  if(!candidate)return raw;
+  if(prior?.evidence_digest===candidate.evidence_digest)return {...candidate.w,overnight_review:{id:prior.id,evidence_digest:prior.evidence_digest,review_note:prior.review_note,reviewed_at:prior.reviewed_at}};
+  return {...raw,overnight_candidate:{evidence_digest:candidate.evidence_digest,expected_review_id:prior?.id??null,time:candidate.evidence.time,sessions:candidate.evidence.sessions,prior_review_stale:!!prior}};
+ };
+ async function reviewOvernight(actor,{staff_id,week_start,request_id,expected_review_id,evidence_digest,review_note,reviewed}={}){
+  guard(actor,true);
+  if(expected_review_id!==null&&!uuid.test(expected_review_id??'')||!/^[a-f0-9]{64}$/.test(evidence_digest??'')||!clean(review_note)||reviewed!==true)fail('VALIDATION','Explicit reviewed overnight evidence required');
+  return change(actor,staff_id,request_id,'overnight_review',{week_start,expected_review_id,evidence_digest,review_note,reviewed},(s,at)=>{
+   const candidate=overnightCandidate(s,week_start),prior=latestOvernight(s,week_start);
+   if(!candidate||candidate.evidence_digest!==evidence_digest||(prior?.id??null)!==expected_review_id||prior?.evidence_digest===evidence_digest)fail('CONFLICT','Overnight allocation unsupported, changed or already reviewed');
+   closedWeek(candidate.w);
+   const record={id:request_id,week_start,evidence_digest,supersedes_id:prior?.id??null,evidence:candidate.evidence,review_note,reviewed_at:at,reviewer_id:actor.user_id};
+   return {overnight_reviews:[...s.overnight_reviews,record],result:{id:request_id,week_start,evidence_digest,status:'reviewed'}};
+  });
+ }
  const closedWeek=w=>{
   const next=new Date(Date.parse(w.week_end+'T00:00:00Z')+86400000).toISOString().slice(0,10);
   if(now()<Date.parse(parseBusinessLocalTime(next+'T00:00')))fail('CONFLICT','Workweek is still open');
@@ -262,5 +288,5 @@ export function createLocalStaffTimekeeping({db,now=()=>Date.now()}={}){
    return {known_approved_gross_cents:known,current_approved_count:approved,stale_approved_count:stale,basis:'Current valid gross wage approvals by reviewed date; not paid payroll or workday accrual.',payroll_paid:false,profitability_complete:false};
   });
  }
- return Object.freeze({clock,requestCorrection,decideCorrection,rate,own,owner,preview,submit,decideSheet,sheets,exportWeek,reopenSheet,matchPayroll,payrollMatches,laborSummary,periodLabor});
+ return Object.freeze({clock,requestCorrection,decideCorrection,rate,reviewOvernight,own,owner,preview,submit,decideSheet,sheets,exportWeek,reopenSheet,matchPayroll,payrollMatches,laborSummary,periodLabor});
 }

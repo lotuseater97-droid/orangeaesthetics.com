@@ -1569,3 +1569,50 @@ test('persistent synthetic purchase approvals, partial receipts and reorder poli
  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
  for(const role of ['anon','authenticated'])for(const table of ['fixture_supplier_purchase_orders','fixture_supplier_purchase_reductions'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.'+table)),{code:'42501'});
 });
+
+test('reviewed ordinary overnight allocation keeps original punches and invalidates changed weekly wage evidence',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ let now=Date.parse('2026-12-14T06:00:00Z'); // Sunday Dec 13, 22:00 Pacific
+ const ownerToken=randomBytes(32).toString('base64url'),staffToken=randomBytes(32).toString('base64url'),managerToken=randomBytes(32).toString('base64url');
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true},staff={...owner,role:'ma',user_id:i.ma};
+ const config={db,now:()=>now,enableStaffTimekeepingForTests:true};
+ let auth=createLocalMemberAuth(config);
+ const sessions=[[ownerToken,i.owner],[staffToken,i.ma],[managerToken,i.manager]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:now+30*86400000}));
+ const start=async()=>{if(runtime)await runtime.close();runtime=await startLocalBackend({now:()=>now,memberAuth:auth,sessions});};await start();
+ const call=async(path,token,body)=>{const res=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,json:await res.json()};};
+ const clock=async(action,instant)=>{now=Date.parse(instant);await auth.staffTimekeeping.clock(staff,{action,request_id:randomUUID(),off_duty_reviewed:action==='break-start'});};
+ await auth.staffTimekeeping.rate(owner,{staff_id:i.ma,request_id:randomUUID(),effective_date:'2026-12-07',hourly_cents:2000,reason:'Invented rate'});
+ await clock('in','2026-12-14T06:00:00Z');await clock('break-start','2026-12-14T10:00:00Z');await clock('break-end','2026-12-14T10:30:00Z');await clock('out','2026-12-14T15:00:00Z');
+ now=Date.parse('2026-12-21T16:00:00Z');
+ const week=async(week_start)=>(await call('/api/staff/test-time/week?'+new URLSearchParams({staff_id:i.ma,week_start}),ownerToken)).json.week;
+ const reviewPath='/api/owner/test-time/overnight-review',submitPath='/api/staff/test-time/submit';
+ const original=(await auth.staffTimekeeping.own(staff)).clock.events;
+ const approve=async(start)=>{
+  const initial=await week(start);assert.ok(initial.flags.includes('CROSS_MIDNIGHT_REVIEW'));assert.ok(initial.overnight_candidate);
+  assert.equal((await call(submitPath,staffToken,{week_start:start,request_id:randomUUID()})).status,409);
+  const review={staff_id:i.ma,week_start:start,request_id:randomUUID(),expected_review_id:initial.overnight_candidate.expected_review_id,evidence_digest:initial.overnight_candidate.evidence_digest,review_note:'Reviewed invented full overnight shift and break evidence',reviewed:true};
+  assert.equal((await call(reviewPath,managerToken,review)).status,403);
+  assert.equal((await call(reviewPath,ownerToken,{...review,evidence_digest:'0'.repeat(64)})).status,409);
+  const saved=await call(reviewPath,ownerToken,review);assert.equal(saved.status,200,JSON.stringify(saved.json));assert.deepEqual((await call(reviewPath,ownerToken,review)).json,saved.json);
+  const reviewed=await week(start);assert.equal(reviewed.overnight_review.id,review.request_id);assert.ok(!reviewed.flags.includes('CROSS_MIDNIGHT_REVIEW'));
+  const sheet=await call(submitPath,staffToken,{week_start:start,request_id:randomUUID()});assert.equal(sheet.status,200,JSON.stringify(sheet.json));
+  const approved=await call('/api/owner/test-time/decide',ownerToken,{id:sheet.json.result.id,request_id:randomUUID(),decision:'approved',note:'Invented reviewed hours and premium decision',meal_premium_days:0,rest_premium_days:0,reviewed:true});assert.equal(approved.status,200,JSON.stringify(approved.json));
+  return reviewed;
+ };
+ const first=await approve('2026-12-07'),second=await approve('2026-12-14');
+ assert.equal(first.worked_minutes,120);assert.equal(second.worked_minutes,390);
+ assert.equal(first.base_and_overtime_cents,4000);assert.equal(second.base_and_overtime_cents,13000);
+ assert.deepEqual((await auth.staffTimekeeping.own(staff)).clock.events,original);
+ auth=createLocalMemberAuth(config);await start();
+ for(const [week_start,cents] of [['2026-12-07',4000],['2026-12-14',13000]]){
+  const exported=await call('/api/owner/test-time/export?week_start='+week_start,ownerToken);assert.equal(exported.status,200,JSON.stringify(exported.json));assert.equal(exported.json.export.gross_preparation_cents,cents);
+ }
+ const requested=await auth.staffTimekeeping.requestCorrection(staff,{request_id:randomUUID(),date:'2026-12-14',kind:'other',reason:'Invented end-time correction'});
+ await auth.staffTimekeeping.decideCorrection(owner,{staff_id:i.ma,request_id:randomUUID(),correction_id:requested.correction.id,decision:'accepted-for-correction',note:'Reviewed invented corrected end punch',operation:'replace-punch',original:'2026-12-14T15:00:00.000Z',replacement:'2026-12-14T15:30:00.000Z'});
+ const stale=await week('2026-12-14');assert.ok(stale.overnight_candidate?.prior_review_stale);assert.ok(stale.flags.includes('CROSS_MIDNIGHT_REVIEW'));
+ assert.equal((await call('/api/owner/test-time/export?week_start=2026-12-14',ownerToken)).status,409);
+ assert.equal((await call('/api/owner/test-time/export?week_start=2026-12-07',ownerToken)).status,409);
+ const records=await auth.staffTimekeeping.sheets(owner);assert.ok(records.records.filter(r=>r.staff_id===i.ma&&r.status==='approved').every(r=>r.stale));
+ assert.equal((await auth.staffTimekeeping.own(staff)).clock.overnight_reviews.length,2);
+});
