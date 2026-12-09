@@ -101,6 +101,7 @@ function renderPeriodReport(parent,r){
  table(parent,['Balance','Opening','Movement','Closing'],[['Collected less refunds',r.opening.gross-r.opening.refunds,r.movement.gross-r.movement.refunds,r.closing.gross-r.closing.refunds],['Reviewed earned',r.opening.earned,r.movement.earned,r.closing.earned],['Deferred',r.opening.deferred,r.movement.deferred,r.closing.deferred],['Unresolved refund allocation',r.opening.unresolved,r.movement.unresolved,r.closing.unresolved]].map(([label,a,b,c])=>[label,money(a),money(b),money(c)]));
  parent.append(el('h3','Expense classification'));
  table(parent,['Category','Paid by payment date','Approved/paid by incurred date'],Object.keys(r.paid_expense_breakdown).map(k=>[human(k),money(r.paid_expense_breakdown[k]),money(r.incurred_expense_breakdown[k])]));
+ if(r.merchant_coverage){const m=r.merchant_coverage;parent.append(el('h3','Current synthetic deposit coverage'));table(parent,['Evidence','Value'],[['Matched net',money(m.matched_net_cents)],['Unmatched eligible net',money(m.unmatched_eligible_net_cents)],['Unmatched payments',m.unmatched_payment_count],['Unsupported payments',m.unsupported_payment_count],['Stale batches',m.stale_batch_count]]);parent.append(el('p',m.basis,'fine'));}
  parent.append(el('h3','Current supplier evidence (not a historical balance)'));supplierCoverage(parent,r.supplier_coverage);costCoverage(parent,r.cost_coverage);if(r.payroll_coverage){parent.append(el('h3','Current payroll expense evidence'));payrollCoverage(parent,r.payroll_coverage);}
  parent.append(el('p','Undated paid expense records: '+money(r.undated_paid_expense_cents)+'; other refunded payment records without dated refund evidence: '+money(r.other_refunded_payment_cents)+'; paid orders without settlement link: '+r.unlinked_paid_orders+'. These require review and are excluded from unsupported period totals.','fine'),el('p',r.basis,'fine'));
 }
@@ -168,13 +169,42 @@ function renderAccountingExceptions(){
   }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
  }),result);
 }
+function renderMerchantEvidence(){
+ const p=panel('Synthetic merchant deposit reconciliation');
+ p.append(el('p','Match an invented statement to whole verified test settlements, less existing refunds and reviewed fee allocations. This is a current net-to-date rehearsal, not actual provider payout verification. No cash or profit posting.','fine'));
+ const result=el('div');p.append(action('Load deposit evidence',async()=>{
+  if(busy||pending)return;const stamp=epoch;lock(true);
+  try{const {options}=await api('/api/owner/test-merchant-evidence');if(stamp!==epoch)return;
+   result.replaceChildren(el('p','Matched net '+money(options.coverage.matched_net_cents)+'; unmatched eligible net '+money(options.coverage.unmatched_eligible_net_cents)+'; stale batches '+options.coverage.stale_batch_count+'; unsupported '+options.coverage.unsupported_payment_count));
+   const form=(prior=null)=>{
+    const d=el('details');d.dataset.depositBatch=prior?.id??'new';d.append(el('summary',prior?prior.statement_ref+' · '+money(prior.net_cents)+(prior.stale?' · stale':prior.released?' · released':' · reviewed'):'Review a new invented deposit'));
+    if(prior?.released){d.append(el('p','Original evidence retained; review released.'));return d;}
+    const reference=timeInput('text','Invented statement reference',prior?.statement_ref??'demo-'),date=timeInput('date','Recorded synthetic deposit date',prior?.deposited_on??''),amount=timeInput('number','Statement net USD',prior?(prior.net_cents/100).toFixed(2):'');reference.readOnly=!!prior;amount.min='0.01';amount.step='0.01';d.append(reference,date,amount);
+    const selection=[],preview=el('p');
+    const update=()=>{const chosen=selection.filter(x=>x.check.checked).map(x=>x.payment);preview.textContent='Selected gross '+money(chosen.reduce((n,x)=>n+x.gross_cents,0))+' − refunds '+money(chosen.reduce((n,x)=>n+x.refund_cents,0))+' − fees '+money(chosen.reduce((n,x)=>n+x.fee_cents,0))+' = net '+money(chosen.reduce((n,x)=>n+x.net_cents,0));};
+    for(const payment of options.payments.filter(x=>x.eligible&&(!x.batch_id||x.batch_id===prior?.id))){
+     const check=el('input'),label=el('label','Match settlement '+payment.payment_id.slice(-8)+' · net '+money(payment.net_cents));check.type='checkbox';check.checked=!!prior?.lines.some(l=>l.payment_id===payment.payment_id);check.addEventListener('change',update);label.append(check);selection.push({payment,check});d.append(label);
+    }
+    update();d.append(preview,el('p','Review actual synthetic fee evidence, including zero-fee cases. Missing, split, negative and later adjustment payouts are not assumed reconciled.','fine'));const f=financialReviewFields(d);
+    const save=operation=>{
+     const released=operation==='release',net=reviewCents(amount,false);
+     if(!f.check.checked||!f.note.value.trim()||!released&&(!date.value||net===null||!selection.some(x=>x.check.checked))){setStatus('Review the selected deposit and supporting evidence.');return;}
+     registerWrite('/api/owner/test-merchant-deposit-review',{operation,batch_id:prior?.id??null,expected_review_id:prior?.review_id??null,statement_ref:reference.value,deposited_on:released?null:date.value,net_cents:released?0:net,lines:released?[]:selection.filter(x=>x.check.checked).map(({payment:p})=>({payment_id:p.payment_id,evidence_digest:p.evidence_digest})),review_note:f.note.value,reviewed:true},'Synthetic deposit review retained.');
+    };
+    d.append(action('Save reviewed deposit evidence',()=>save('match')));if(prior)d.append(action('Release reviewed deposit match',()=>save('release')));return d;
+   };
+   result.append(form());for(const batch of options.batches)result.append(form(batch));
+   if(!options.complete)result.append(el('p','Showing bounded current records; full retained evidence remains in the database.','fine'));setStatus('Deposit evidence loaded.');
+  }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
+ }),result);
+}
 function overview(data){
  const d=data.overview,grid=el('div','','metrics');
  const entries=[['Gross cash receipts',money(d.gross_cents)],['Recorded refunds',money(d.refunds_cents??d.refund_cents)],['Paid expenses',money(d.expenses_cents)],['Net cash before other costs',money(d.net_cash_before_other_costs_cents)],['Outstanding receivables',money(d.receivables_cents)],['Pending appointment requests',d.pending_appointment_requests],['Open tasks',d.open_tasks],['Low-stock items',d.low_stock_count],['Draft expenses',d.draft_expenses],['Submitted expenses',d.submitted_expenses]];
  if(d.persistent)entries.push(['Confirmed appointments today',d.confirmed_appointments_today],['Pending service callbacks',d.pending_callbacks],['Member accounts',d.member_accounts],['Active verified memberships',d.active_verified_memberships],['Paid IV orders awaiting completion',d.paid_iv_review_pending]);
  for(const [label,value] of entries)metric(grid,label,value);
  content.append(grid,el('p',d.accounting_basis,'fine'));
- if(d.persistent){periodControls(d);renderClosePreparation(d.today);renderAccountingExceptions();}
+ if(d.persistent){periodControls(d);renderClosePreparation(d.today);renderAccountingExceptions();renderMerchantEvidence();}
  const p=panel('Daily workspaces');p.append(el('p','Use the menu to review local API records. Draft approval is not payment or posting. Financial figures are not complete profit, taxes or payroll.'));
 }
 function action(label,callback){const b=el('button',label);b.type='button';b.addEventListener('click',callback);return b;}
@@ -1012,6 +1042,7 @@ function renderCommerceReview(data,stock,reviews){
  for(const [name,amount] of [['Delivered sales gross',data.finance.delivered_gross_cents],['Known net earned sales',data.finance.earned_net_known_cents],['Known deferred collections',data.finance.deferred_net_known_cents],['Mixed refunds awaiting allocation',data.finance.unallocated_refund_net_cents],['Membership collections awaiting recognition',data.finance.membership_net_unrecognized_cents],['Known net FIFO skincare COGS',data.finance.known_cogs_cents],['Reviewed membership earned amount',data.finance.reviewed_membership_earned_cents],['Known completed IV direct cost',data.finance.known_iv_direct_cost_cents],['Known result after recorded costs (partial)',data.finance.known_result_after_recorded_costs_cents],['Known delivered margin before other costs',data.finance.known_delivered_margin_before_other_costs_cents]])metric(costGrid,name,money(amount));
  recognition.append(costGrid,el('p','Unknown or unallocated retail cost units: '+(data.finance.unknown_cost_units+data.finance.unallocated_fulfilled_units)+'; completed IV visits missing direct cost: '+data.finance.unknown_iv_cost_count+'; physical returns not linked to a refund: '+data.finance.unlinked_physical_return_count+'. Known result deducts allocated product/IV costs, approved or paid operating/employer/fee expenses and current approved gross wages once. Inventory purchases and gross payroll payment records are not deducted again. This is not complete profit.','fine'));
  if(data.finance.labor){const labor=data.finance.labor,laborGrid=el('div','','metrics');metric(laborGrid,'Current approved gross wage preparation',money(labor.known_approved_gross_cents));metric(laborGrid,'Pending weekly timesheets',labor.pending_count);metric(laborGrid,'Stale approved weeks',labor.stale_approved_count);finance.append(laborGrid,el('p','Approved wage preparation is not a payroll payment or paid operating expense. No double subtraction. '+(labor.history_complete?'Listed approval history only; unsubmitted work and employer costs are not included.':'Partial approval history; total is incomplete.'),'fine'));}
+ if(data.finance.manual_recognition){const m=data.finance.manual_recognition.closing;finance.append(el('h3','Separate manual receipt recognition'));table(finance,['Evidence','Amount'],Object.keys(m).map(k=>[human(k),money(m[k])]));}
  finance.append(el('h3','Current supplier purchase reconciliation'));supplierCoverage(finance,data.finance.supplier_coverage);costCoverage(finance,data.finance.cost_coverage);if(data.finance.payroll_coverage){finance.append(el('h3','Current payroll expense reconciliation'));payrollCoverage(finance,data.finance.payroll_coverage);}
  finance.append(el('h3','Recorded paid expense categories'));table(finance,['Category','Treatment','Records','Amount'],data.finance.paid_expense_categories.map(x=>[human(x.category),human(x.treatment),x.count,money(x.amount_cents)]));
  finance.append(el('p','Inventory purchases, gross payroll, employer costs, processing fees and capital-review expenses are kept separate from operating expense categories to avoid duplicate profit deductions.','fine'));

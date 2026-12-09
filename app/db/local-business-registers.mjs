@@ -1,5 +1,6 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
+import {merchantEvidence} from './local-merchant-evidence.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
 import {localCostCoverage,costTargetsSql,currentCostReviewsSql,currentCostLinesSql} from './local-cost-coverage.mjs';
 import {referenceCartCatalog} from '../lib/reference-member-cart-catalog.mjs';
@@ -214,6 +215,29 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    const prior=await latestReview(q,'expense_classification_review',p.expense_id),effective=prior?.result.category??e.category;
    if((prior?.request_id??null)!==p.expected_review_id||effective===p.category||prior&&Date.parse(prior.recorded_at)>Date.parse(at))fail('CONFLICT','Classification changed or is unchanged');
    return {id:p.expense_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,original_category:e.category,prior_category:effective,category:p.category,mode:'synthetic_test'};
+  });
+ }
+ async function merchantOptions(actor){
+  guard(actor,['owner']);const {payments,batches,coverage}=await merchantEvidence(db.query);
+  return {payments:payments.slice(-100),batches:batches.slice(0,100),coverage,complete:payments.length<=100&&batches.length<=100,mode:'synthetic_test'};
+ }
+ async function merchantDepositReview(actor,p){
+  guard(actor,['owner']);
+  const released=p.operation==='release';
+  if(!['match','release'].includes(p.operation)||!validExpected(p.batch_id)||!validExpected(p.expected_review_id)||typeof p.statement_ref!=='string'||!/^demo-[a-z0-9-]{3,48}$/.test(p.statement_ref)||!Array.isArray(p.lines)||p.lines.length>30||p.lines.some(l=>!l||Object.keys(l).sort().join('|')!=='evidence_digest|payment_id'||!uuid.test(l.payment_id??'')||!/^[a-f0-9]{64}$/.test(l.evidence_digest??''))||new Set(p.lines.map(l=>l.payment_id)).size!==p.lines.length||!Number.isSafeInteger(p.net_cents)||p.net_cents<0||p.net_cents>100000000||!note(p.review_note)||p.reviewed!==true||
+  (released?(!p.batch_id||!p.expected_review_id||p.lines.length!==0||p.net_cents!==0||p.deposited_on!==null):(!p.lines.length||p.net_cents<1||!validDate(p.deposited_on)||p.deposited_on>businessLocalTime(now()).slice(0,10)))||((p.batch_id===null)!==(p.expected_review_id===null)))fail('VALIDATION','Explicit reviewed synthetic deposit evidence required');
+  const lines=p.lines.slice().sort((a,b)=>a.payment_id.localeCompare(b.payment_id));
+  return action(actor,'merchant_deposit_review',{...p,lines},['owner'],async(q,at)=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-merchant-deposit:'+org]);
+   const {payments,batches}=await merchantEvidence(q),prior=p.batch_id?batches.find(b=>b.id===p.batch_id):null;
+   if(p.batch_id&&(!prior||prior.review_id!==p.expected_review_id||prior.released||prior.statement_ref!==p.statement_ref||Date.parse(prior.recorded_at)>Date.parse(at)))fail('CONFLICT','Current deposit review changed or released');
+   if(batches.some(b=>!b.released&&b.statement_ref===p.statement_ref&&b.id!==p.batch_id))fail('CONFLICT','Statement evidence already matched');
+   const selected=lines.map(l=>payments.find(x=>x.payment_id===l.payment_id));
+   if(!released&&selected.some((s,j)=>!s?.eligible||s.evidence_digest!==lines[j].evidence_digest||s.batch_id&&s.batch_id!==p.batch_id||s.last_source_on>p.deposited_on))fail('CONFLICT','Settlement evidence changed, unsupported, already assigned or later than deposit date');
+   const sum=k=>selected.reduce((n,x)=>n+x[k],0),gross_cents=sum('gross_cents'),refund_cents=sum('refund_cents'),fee_cents=sum('fee_cents'),net_cents=sum('net_cents');
+   if(net_cents!==p.net_cents||net_cents!==gross_cents-refund_cents-fee_cents)fail('CONFLICT','Statement net amount must match current recorded settlement less refunds and allocated fees');
+   if(!released&&prior?.current&&prior.net_cents===net_cents&&prior.deposited_on===p.deposited_on&&JSON.stringify(prior.lines)===JSON.stringify(lines))fail('CONFLICT','Deposit evidence already reviewed');
+   return {id:p.batch_id??p.request_id,revision:(prior?.revision??0)+1,supersedes_id:prior?.review_id??null,statement_ref:p.statement_ref,deposited_on:p.deposited_on,gross_cents,refund_cents,fee_cents,net_cents,lines,released,mode:'synthetic_test'};
   });
  }
  async function accountingOptions(actor){
@@ -519,5 +543,5 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    ) SELECT event_id,occurred_at,actor_id,category,record_id,operation,source FROM events ORDER BY occurred_at DESC,event_id,source LIMIT $3`,[org,staff.filter(r=>r!=='owner').map(r=>ids[r]),limit+1])).rows;
   return {...bounded(rows,limit),coverage:'Business audit, reviewed business actions, retained staff clock actions, timesheet submissions/decisions, payroll expense matches and financial close preparations. Not a complete security or provider audit.'};
  }
- return Object.freeze({teamOptions,teamUpdate,staffAccess,teamRevoke,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,taskReassign,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,manualReceiptReview,expenseDateReview,expenseClassificationReview,accountingOptions,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
+ return Object.freeze({teamOptions,teamUpdate,staffAccess,teamRevoke,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,taskReassign,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,manualReceiptReview,expenseDateReview,expenseClassificationReview,accountingOptions,merchantOptions,merchantDepositReview,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
 }
