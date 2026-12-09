@@ -76,6 +76,11 @@ def main():
         try:
             req = json.loads(line)
             result = handle_request(req, factories)
+            if sys.platform.startswith("linux"):
+                import resource
+                usage = resource.getrusage(resource.RUSAGE_SELF)
+                result["peakRssKiB"] = usage.ru_maxrss
+                result["cpuSeconds"] = round(usage.ru_utime + usage.ru_stime, 3)
             emit({"id": req["id"], "ok": True, "result": result})
         except Exception:
             emit({"id": req.get("id") if isinstance(req, dict) else None, "ok": False})

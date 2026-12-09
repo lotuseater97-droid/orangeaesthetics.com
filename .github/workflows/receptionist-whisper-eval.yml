@@ -7,6 +7,8 @@ on:
       - 'app/receptionist/whisper-benchmark.mjs'
       - 'app/receptionist/whisper-diagnostic.py'
       - 'app/receptionist/guided-v3-*.mjs'
+      - 'app/receptionist/piper_fixtures.py'
+      - 'app/receptionist/piper-pack-smoke.mjs'
       - '.github/workflows/receptionist-whisper-eval.yml'
   workflow_dispatch:
 permissions:
@@ -26,7 +28,7 @@ jobs:
           node-version: '22'
       - name: Install explicit benchmark-only dependencies
         run: |
-          python -m pip install 'faster-whisper==1.2.1' 'vosk==0.3.45'
+          python -m pip install 'faster-whisper==1.2.1' 'vosk==0.3.45' 'piper-tts==1.9.0'
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg
           python -m pip freeze
@@ -39,11 +41,6 @@ jobs:
           done
           echo 'd01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9  model.bin' | sha256sum -c -
           sha256sum config.json tokenizer.json vocabulary.txt
-      - name: Run CPU-only offline transcription candidate comparison
-        env:
-          HF_HUB_OFFLINE: '1'
-          HF_HUB_DISABLE_TELEMETRY: '1'
-        run: python app/receptionist/whisper-diagnostic.py --synthetic --model /tmp/oa-whisper-base
       - name: Fetch existing pinned Vosk comparison models
         run: |
           mkdir -p /tmp/oa-v3-vosk
@@ -57,8 +54,32 @@ jobs:
             echo "$hash  $model.zip" | sha256sum -c -
             unzip -q "$model.zip"
           done
-      - name: Evaluate frozen new bilingual v3 tasks on identical synthetic audio
+      - name: Fetch pinned public Piper voice models and model cards
+        run: |
+          mkdir -p /tmp/oa-piper
+          cd /tmp/oa-piper
+          fetch_voice() {
+            revision="$1"; folder="$2"; name="$3"; expected="$4"
+            for file in "$name.onnx" "$name.onnx.json" MODEL_CARD; do
+              output="$file"; [ "$file" != MODEL_CARD ] || output="$name.MODEL_CARD"
+              curl --fail --location --retry 2 --max-time 120 -o "$output" "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/$folder/$file"
+            done
+            echo "$expected  $name.onnx" | sha256sum -c -
+            sha256sum "$name.onnx.json" "$name.MODEL_CARD"
+          }
+          fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
+          fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
+      - name: Generate alternate neural synthetic audio for previously observed v3 text
+        run: |
+          node --input-type=module -e 'import {CASES} from "./app/receptionist/guided-v3-cases.mjs"; console.log(JSON.stringify(CASES))' > /tmp/oa-v3-cases.json
+          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-v3-cases.json --out /tmp/oa-piper-v3 --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
+      - name: Compare models on identical neural synthetic audio (acoustic diagnostic, not fresh text holdout)
         env:
           HF_HUB_OFFLINE: '1'
           HF_HUB_DISABLE_TELEMETRY: '1'
-        run: node app/receptionist/guided-v3-benchmark.mjs /tmp/oa-whisper-base /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42
+        run: node app/receptionist/guided-v3-benchmark.mjs /tmp/oa-whisper-base /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-piper-v3
+      - name: Verify neural fixed prompt pack through synthetic call
+        run: |
+          node app/receptionist/piper-pack-smoke.mjs --cases > /tmp/oa-piper-prompts.json
+          python app/receptionist/piper_fixtures.py --synthetic --mode prompts --cases /tmp/oa-piper-prompts.json --out /tmp/oa-piper-prompt-audio --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
+          node app/receptionist/piper-pack-smoke.mjs /tmp/oa-piper-prompt-audio
