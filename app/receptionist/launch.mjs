@@ -7,10 +7,13 @@ import {pathToFileURL} from "node:url";
 import {checkLocal} from "./local-doctor.mjs";
 import {startPreview} from "./local-preview.mjs";
 import {startRuntime} from "./local-runtime.mjs";
-const help="Orange Aesthetics synthetic receptionist\nDefault: local typed preview (Node.js 22.13+).\n--check : check prerequisites without starting\n--save-config <file> : verify and save one-time local settings (new file only)\n--config <file> : use saved synthetic settings\n--voice --model-root <folder> : optional offline voice test\n--python <path> : Python 3.11 executable\n--voice-pack <folder> : optional verified local prompt pack\n--piper-root <folder> : optional verified local neural reply voices\n--state-dir <folder> : optional persistent fictional workspace\n--port <port> : loopback port (default 8765)\n--help : show this message\nCtrl+C stops the local workspace. No live calls, SMS or patient data.";
+import {inspectSyntheticState} from "./local-state.mjs";
+import {loadPromptPack} from "./voice-pack.mjs";
+const help="Orange Aesthetics synthetic receptionist\nDefault: local typed preview (Node.js 22.13+).\n--check : check prerequisites without starting\n--save-config <file> : verify and save one-time local settings (new file only)\n--config <file> : use saved synthetic settings\n--preview : use memory-only typed mode, ignoring saved settings\n--voice --model-root <folder> : optional offline voice test\n--python <path> : Python 3.11 executable\n--voice-pack <folder> : optional verified local prompt pack\n--piper-root <folder> : optional verified local neural reply voices\n--state-dir <folder> : optional persistent fictional workspace\n--port <port> : loopback port (default 8765)\n--help : show this message\nCtrl+C stops the local workspace. No live calls, SMS or patient data.";
 export function configFromArgs(args){
- const {values}=parseArgs({args,strict:true,options:{help:{type:"boolean"},check:{type:"boolean"},config:{type:"string"},"save-config":{type:"string"},voice:{type:"boolean"},"model-root":{type:"string"},python:{type:"string"},"voice-pack":{type:"string"},"piper-root":{type:"string"},port:{type:"string"},"state-dir":{type:"string"}}});
+ const {values}=parseArgs({args,strict:true,options:{help:{type:"boolean"},check:{type:"boolean"},preview:{type:"boolean"},config:{type:"string"},"save-config":{type:"string"},voice:{type:"boolean"},"model-root":{type:"string"},python:{type:"string"},"voice-pack":{type:"string"},"piper-root":{type:"string"},port:{type:"string"},"state-dir":{type:"string"}}});
  if(values.help)return {help:true};
+ if(values.preview){if(Object.keys(values).some(k=>!["preview","check"].includes(k)))throw Error("Preview recovery cannot be combined with other settings");return {synthetic:true,voice:false,check:values.check===true,port:0}}
  if(values.config!==undefined){
   if(Object.keys(values).some(k=>!["config","check"].includes(k)))throw Error("Saved configuration cannot be combined with other launch settings");
   return {...loadConfig(values.config),check:values.check===true}
@@ -23,7 +26,7 @@ export function configFromArgs(args){
  if(values["state-dir"]!==undefined&&!values["state-dir"].trim())throw Error("Dedicated state directory required");
  for(const key of ["model-root","python","voice-pack","piper-root"])if(values[key]!==undefined&&!values[key].trim())throw Error("Empty local dependency path");
  const root=voice?resolve(values["model-root"]):null;
- return {synthetic:true,voice,check:values.check===true,port,...(values["save-config"]!==undefined?{saveConfig:resolve(values["save-config"])}:{}),...(values["state-dir"]!==undefined?{stateDir:resolve(values["state-dir"])}:{}),...(voice?{enModel:join(root,"vosk-model-small-en-us-0.15"),esModel:join(root,"vosk-model-small-es-0.42"),python:values.python,voicePack:values["voice-pack"],...(values["piper-root"]!==undefined?{piperRoot:resolve(values["piper-root"])}:{})}: {})}
+ return {synthetic:true,voice,check:values.check===true,port,...(values["save-config"]!==undefined?{saveConfig:resolve(values["save-config"])}:{}),...(values["state-dir"]!==undefined?{stateDir:resolve(values["state-dir"])}:{}),...(voice?{enModel:join(root,"vosk-model-small-en-us-0.15"),esModel:join(root,"vosk-model-small-es-0.42"),python:values.python===undefined?undefined:/[\\/]/.test(values.python)?resolve(values.python):values.python,voicePack:values["voice-pack"]===undefined?undefined:resolve(values["voice-pack"]),...(values["piper-root"]!==undefined?{piperRoot:resolve(values["piper-root"])}:{})}: {})}
 }
 function configFile(config){
  const data={version:1,synthetic:true,voice:config.voice,port:config.port};
@@ -49,6 +52,9 @@ export function saveConfig(file,config){
 export async function launch(config,{doctor=checkLocal,preview=startPreview,runtime=startRuntime}={}){
  if(config?.synthetic!==true||typeof config.voice!=="boolean")throw Error("Synthetic launcher configuration required");
  const ready=doctor({synthetic:true,previewOnly:!config.voice,enModel:config.enModel,esModel:config.esModel,python:config.python,piperRoot:config.piperRoot??null});
+ const preflight=(name,fn)=>{try{ready.checks.push({name,ok:true,detail:fn()})}catch{ready.ready=false;ready.checks.push({name,ok:false,detail:"Invalid or unavailable local input; review SETUP.md"})}};
+ if(config.stateDir!==undefined)preflight("Fictional workspace",()=>inspectSyntheticState(config.stateDir));
+ if(config.voicePack!==undefined)preflight("Fixed voice pack",()=>loadPromptPack({synthetic:true,directory:config.voicePack}).size+" verified announcements");
  if(config.check)return {check:ready};
  if(!ready.ready)throw Error("Missing prerequisites: "+ready.checks.filter(c=>!c.ok).map(c=>c.name).join(", "));
  if(config.saveConfig)return {saved:saveConfig(config.saveConfig,config)};
