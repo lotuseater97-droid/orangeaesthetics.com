@@ -43,7 +43,6 @@ export class DemoCall {
   else if(r.action==="emergency")message=prompts[this.lang].emergency;
   else if(["text","speech"].includes(type)&&text==="menu"||type==="text"&&text==="repeat"&&this.phase==="menu"&&r.action==="reply")message=prompts[this.lang].menu;
   if(type==="speech"&&!text&&r.action==="reply"&&message)message+=" "+guidedPrompt(this.lang,this.phase);
-  if(this.phase==="number")message=prompts[this.lang].digits;
   if(this.phase==="confirm"&&message&&type==="speech"&&!text)message=message+" "+prompts[this.lang].confirm;
   return this.say(message,r.action,r.requestId);
  }

@@ -1,3 +1,4 @@
+import {VOICE_PROMPTS} from "./voice-prompts.mjs";
 /* Synthetic-only deterministic receptionist. No carrier, LLM or network dependency. */
 const labels = {
   "en": {
@@ -124,8 +125,14 @@ function step(state,event,catalog={},approved=null){
  const reset=()=>{let stopped=s.stopped;s={...fresh(s.lang),stopped}};
  const good=()=>{s.retries=0;};
  const confirmReadback=()=>{const label=serviceLabel(s.service,s.lang);if(event.channel!=="call")return (s.lang==="es"?"Servicio: ":"Service: ")+label+". "+(s.lang==="es"?"Número: ":"Number: ")+s.phone+". "+l().confirm;const words=s.lang==="es"?["cero","uno","dos","tres","cuatro","cinco","seis","siete","ocho","nueve"]:["zero","one","two","three","four","five","six","seven","eight","nine"];const number=s.phone.slice(2).split("").map(d=>words[Number(d)]).join(", ");return s.lang==="es"?"Servicio: "+label+". Número de devolución de llamada: "+number+". Marque uno para enviar la solicitud, dos para corregir el número, o numeral para repetir. Esto no confirma una cita.":"Service: "+label+". Callback number: "+number+". Press one to submit the request, two to correct the number, or pound to repeat. This is not an appointment booking."};
- const unknown=()=>{s.retries++;if(s.retries>=3){reset();return reply(l().human,"handoff")}return reply(l().unknown)};
- const askPhone=(kind,service=null)=>{s.phase="number";s.kind=kind;s.service=service;s.phone=null;s.retries=0;return reply(l().number)};
+ const numberPrompt=()=>{
+  if(event.channel!=="call")return l().number;
+  const name=s.kind==="service"&&s.service?serviceLabel(s.service,s.lang):null;
+  const prefix=name?(s.lang==="es"?"Eligió ":"You selected ")+name+". ":"";
+  return prefix+VOICE_PROMPTS[s.lang].digits
+ };
+ const unknown=()=>{s.retries++;if(s.retries>=3){reset();return reply(l().human,"handoff")}return reply(s.phase==="number"&&event.channel==="call"?numberPrompt():l().unknown)};
+ const askPhone=(kind,service=null)=>{s.phase="number";s.kind=kind;s.service=service;s.phone=null;s.retries=0;return reply(numberPrompt())};
  const priceAnswer=(key)=>{const p=catalog[key],stale=approved!==null&&(approved.version===null||s.phase==="price_confirm"&&s.priceVersion!==approved.version);s.phase="menu";s.service=null;s.priceVersion=null;s.retries=0;const valid=!stale&&p?.approved===true&&typeof p[s.lang]==="string"&&p[s.lang].length<=250;return reply(valid?p[s.lang]:l().noquote,"reply",null,valid?approved?.version??null:null)};
  const priceConfirm=()=>approved!==null&&(approved.version===null||s.priceVersion!==approved.version)?priceAnswer(s.service):reply(s.lang==="es"?"¿Precio de "+serviceLabel(s.service,s.lang)+"? Marque 1 para confirmar o 2 para elegir otro servicio.":"Price for "+serviceLabel(s.service,s.lang)+"? Press 1 to confirm or 2 to choose another service.");
  const quote=(key)=>{if(approved!==null&&(!approved.version||!catalog[key]?.approved))return priceAnswer(key);if(event.channel==="call"&&event.type==="speech"){s.phase="price_confirm";s.service=key;s.priceVersion=approved?.version??null;s.retries=0;return priceConfirm()}return priceAnswer(key)};
@@ -151,7 +158,7 @@ function step(state,event,catalog={},approved=null){
  if(["menu","main menu","back","atras","inicio"].includes(t)){reset();return reply(l().menu)}
  if(["0","staff","human","operator","personal","persona","recepcionista","speak to staff","hablar con personal"].includes(t)){reset();return reply(l().human,"handoff")}
  if(["bye","goodbye","adios","exit"].includes(t)){reset();return reply(l().end,"end")}
- if(["repeat","repetir"].includes(t)){const k={number:"number",confirm:"confirm",service:"which",price:"pricing"}[s.phase]??"menu";if(s.phase==="price_confirm")return priceConfirm();if(s.phase==="confirm")return reply(confirmReadback());return ["service","price"].includes(s.phase)?chooseReply(k):reply(l()[k])}
+ if(["repeat","repetir"].includes(t)){const k={number:"number",confirm:"confirm",service:"which",price:"pricing"}[s.phase]??"menu";if(s.phase==="price_confirm")return priceConfirm();if(s.phase==="confirm")return reply(confirmReadback());if(s.phase==="number")return reply(numberPrompt());return ["service","price"].includes(s.phase)?chooseReply(k):reply(l()[k])}
  if(s.phase==="price_confirm"){
   if(event.type==="keypad"&&t==="1")return priceAnswer(s.service);
   if(event.type==="keypad"&&t==="2"){s.service=null;s.priceVersion=null;s.phase="price";good();return chooseReply("pricing")}return unknown()
@@ -164,7 +171,7 @@ function step(state,event,catalog={},approved=null){
  if(s.phase==="confirm"){
   if(event.channel==="call"&&event.type==="speech")return unknown();
   if(["yes","1","si","confirm","confirmar"].includes(t)){const req={kind:s.kind,service:s.service,phone:s.phone,lang:s.lang,source:event.channel,status:"NEW",synthetic:true};reset();return reply(l().saved,"create_request",req)}
-  if(["no","2","correct","corregir"].includes(t)){s.phase="number";s.phone=null;s.retries=0;return reply(l().number)}return unknown()
+  if(["no","2","correct","corregir"].includes(t)){s.phase="number";s.phone=null;s.retries=0;return reply(numberPrompt())}return unknown()
  }
  const key=(["keypad","speech"].includes(event.type)&&["service","price"].includes(s.phase)&&/^[1-9]$/.test(t))?keypadServices[Number(t)-1]:serviceOf(t);
  if(s.phase==="service"){if(key){if(approved!==null&&!approved.serviceKeys.includes(key)){reset();return reply(l().human,"handoff")}return askPhone("service",key)}if(phrase(t,["callback","call back","general","llamada"]))return askPhone("callback");return unknown()}

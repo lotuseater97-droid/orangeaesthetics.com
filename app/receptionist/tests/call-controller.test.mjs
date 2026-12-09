@@ -55,3 +55,17 @@ test("short bilingual welcome retains emergency, staff and language choices; pou
  assert.ok((await call.feed(frame("1")))[0].requestId)
  }finally{store.close()}
 });
+
+test("spoken selected service is acknowledged before collecting digits and star allows immediate correction",async()=>{
+ let spoken="option four";const {store,call}=make(async()=>({synthetic:true,text:spoken,confidence:.99}));
+ const say=async text=>{spoken=text;await call.feed(pcm);return await call.finishSpeech()};
+ try{
+  await call.feed(start);await say("option four");const selected=await say("option three");
+  assert.equal(call.phase,"number");assert.match(selected.message,/You selected Xeomin/);assert.match(selected.message,/Star returns to the menu/);assert.equal(store.inbox().length,0);
+  await call.feed(frame("*"));assert.equal(call.phase,"menu");await call.feed(frame("9"));await say("opción cuatro");
+  const corrected=await say("opción cinco");assert.equal(call.phase,"number");assert.match(corrected.message,/Eligió microagujas/);
+  const rejected=await say("uno");assert.match(rejected.message,/Eligió microagujas/);assert.equal(call.phase,"number");assert.equal(store.inbox().length,0);
+  const confirmation=await number(call);assert.match(confirmation.message,/microagujas/);assert.equal(store.inbox().length,0);
+  await say("sí");assert.equal(store.inbox().length,0);const sent=(await call.feed(frame("1")))[0];assert.ok(sent.requestId);assert.equal(store.inbox()[0].body.service,"microneedling")
+ }finally{store.close()}
+});
