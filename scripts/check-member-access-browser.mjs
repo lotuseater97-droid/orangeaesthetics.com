@@ -153,7 +153,7 @@ try{
  }
  // Separate explicitly enabled test-payment browser journey; default runtime remains disabled.
  await runtime.close();runtime=null;
- runtime=await startLocalBackend({sessions:[{token:ownerToken,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true})});
+ runtime=await startLocalBackend({sessions:[{token:ownerToken,user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true,expiresAt:Date.now()+600000}],memberAuth:createLocalMemberAuth({db,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex'),enableCheckoutSimulationForTests:true,enableRetailOperationsForTests:true})});
  for(const width of [1280,375]){
   const context=await browser.newContext({viewport:{width,height:900}});
   try{
@@ -161,6 +161,9 @@ try{
    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
    const wait=message=>page.waitForFunction(value=>document.getElementById('status').textContent===value,message);
    const go=async name=>{await page.locator('#workspace-nav').getByRole('button',{name,exact:true}).click();await wait('Synthetic records loaded.');};
+   await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(ownerToken);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');
+   await go('Orders & payments');
+   await page.getByRole('button',{name:'Receive Bio Serum Firm 30 mL',exact:true}).click();await wait('Test stock received.');
    const username='demo-'+randomBytes(8).toString('hex'),password=randomBytes(20).toString('base64url');
    await page.goto(runtime.origin+'/portal#checkout');await page.locator('#member-signup-username').fill(username);await page.locator('#member-signup-password').fill(password);
    const response=page.waitForResponse(r=>r.url().endsWith('/api/demo-member/login')&&r.status()===200);
@@ -199,12 +202,27 @@ try{
    await page.goto(runtime.origin+'/portal');await page.locator('#fixture-token').fill(ownerToken);await page.getByRole('button',{name:'Open workspace'}).click();await wait('Synthetic records loaded.');
    await go('Orders & payments');
    const commerce=(await call('/api/owner/test-commerce',undefined,ownerToken)).data.commerce;
-   assert.equal(commerce.totals.net_cents,47100*(width===1280?1:2));assert.equal(commerce.totals.pending_cents,0);
+   assert.equal(commerce.totals.net_cents,47100*(width===1280?1:2)-(width===1280?0:1000));assert.equal(commerce.totals.pending_cents,0);
    assert.match(await page.locator('#content').innerText(),/Open test quotes/);
    assert.match(await page.locator('#content').innerText(),new RegExp(username));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+   const purchaseRow=()=>page.locator('tbody tr').filter({hasText:username}).filter({hasText:'purchase'}).first();
+   await purchaseRow().locator('summary').click();
+   await purchaseRow().getByRole('button',{name:'Record simulated skincare handoff',exact:true}).click();await wait('Simulated skincare handoff recorded.');
+   let stock=(await call('/api/owner/test-retail',undefined,ownerToken)).data.stock.records.find(r=>r.sku==='neocutis_bio_serum_firm_30ml');
+   assert.equal(stock.on_hand,0);assert.equal(stock.reserved,0);
+   await purchaseRow().locator('summary').click();
+   assert.match(await purchaseRow().innerText(),/IV clinical review pending/);
+   await purchaseRow().getByRole('spinbutton',{name:'Refund amount in dollars'}).fill('10.00');
+   await purchaseRow().getByRole('button',{name:'Review simulated refund',exact:true}).click();
+   await purchaseRow().getByRole('button',{name:'Confirm simulated refund',exact:true}).click();await wait('Simulated refund recorded.');
+   const refunded=(await call('/api/owner/test-commerce',undefined,ownerToken)).data.commerce;
+   assert.equal(refunded.totals.refund_cents,1000*(width===1280?1:2));
+   assert.equal(refunded.records.find(o=>o.id===purchase.id).retail_status,'fulfilled');
+   stock=(await call('/api/owner/test-retail',undefined,ownerToken)).data.stock.records.find(r=>r.sku==='neocutis_bio_serum_firm_30ml');assert.equal(stock.on_hand,0);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
    await page.screenshot({path:join(output,'owner-test-commerce-'+width+'.png'),fullPage:true});
-   results.push({width,checkoutSimulation:true,splitCart:true,discount:true,confirmedTestPayment:true,ownerAccounting:true});
+   results.push({width,checkoutSimulation:true,splitCart:true,discount:true,confirmedTestPayment:true,ownerAccounting:true,stockReceipt:true,retailHandoff:true,ownerRefund:true});
   }finally{await context.close();}
  }
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
