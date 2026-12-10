@@ -30,7 +30,7 @@ test("paced bridge discards playback audio, interrupts menus and rejects early c
   client.write(Buffer.concat(Array(5).fill(pcm())));await until(()=>bridge.stats().ignoredPlaybackAudio===5);
   client.write(digit("5"));await until(()=>events.length===2);assert.equal(events[1].phase,"number");assert.ok(bridge.stats().interrupted>=1);assert.equal(recognition,0);
   client.write(Buffer.concat(Array.from("2025550101#1",digit)));await until(()=>events.length===3&&bridge.stats().earlyConfirmations===1);assert.equal(store.inbox().length,0);
-  await delay(450);client.write(digit("1"));await until(()=>events.length===4);assert.ok(events[3].requestId);assert.equal(store.inbox().length,1);
+  await until(()=>!bridge.stats().playbackActive);client.write(digit("1"));await until(()=>events.length===4);assert.ok(events[3].requestId);assert.equal(store.inbox().length,1);
   const closed=once(client,"close");client.write(encodeFrame(0));await closed;assert.equal(bridge.stats().completed,1);
  }finally{client?.destroy();await bridge.close();store.close()}
 });

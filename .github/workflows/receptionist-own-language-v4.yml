@@ -1,0 +1,60 @@
+name: Receptionist own dialogue V4 continued training
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_language_v4*'
+      - 'app/receptionist/tests/own-dialogue-v4.test.mjs'
+      - '.github/workflows/receptionist-own-language-v4.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test app/receptionist/tests/own-dialogue-v4.test.mjs app/receptionist/tests/own-dialogue-v3.test.mjs app/receptionist/tests/own-dialogue-contracts.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v3-data
+          run-id: 48515227755
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v3-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v3-model
+          run-id: 48515227755
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v3-model
+      - name: Append disjoint broader report and unrelated-statement families
+        run: node app/receptionist/oa_language_v4_data.mjs --synthetic /tmp/oa-v3-data /tmp/oa-v3-model /tmp/oa-v4-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-language-v4-data
+          path: /tmp/oa-v4-data
+          retention-days: 14
+      - name: Install CPU-only numeric training libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Continue the exact own V3 learned weights and save optimizer
+        run: python app/receptionist/oa_language_v4_train.py --synthetic --initial /tmp/oa-v3-model/model.json --data /tmp/oa-v4-data --out /tmp/oa-v4-model
+      - name: Compare prior V3, isolated new guard and new trained model
+        run: node app/receptionist/oa_language_v4_eval.mjs --synthetic /tmp/oa-v3-model /tmp/oa-v4-data /tmp/oa-v4-model
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-language-v4-model
+          path: /tmp/oa-v4-model
+          retention-days: 14
+          if-no-files-found: warn

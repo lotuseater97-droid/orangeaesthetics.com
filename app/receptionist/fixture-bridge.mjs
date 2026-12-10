@@ -85,5 +85,5 @@ export async function startFixtureBridge({synthetic,store,recognize,synthesize,o
  await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(port,"127.0.0.1",resolve)});
  const address=server.address();
  if(!address||address.address!=="127.0.0.1"){server.close();throw Error("Unexpected bind address")}
- return {host:"127.0.0.1",port:address.port,ticket:Buffer.from(ticket),stats:()=>({...stats}),async close(){closing=true;for(const s of sockets)s.destroy();await new Promise(resolve=>server.close(()=>resolve()));await Promise.allSettled([...jobs]);await Promise.allSettled([...writers].map(w=>w.stop()))}};
+ return {host:"127.0.0.1",port:address.port,ticket:Buffer.from(ticket),stats:()=>({...stats,playbackActive:[...writers].some(w=>w.active)}),async close(){closing=true;for(const s of sockets)s.destroy();await new Promise(resolve=>server.close(()=>resolve()));await Promise.allSettled([...jobs]);await Promise.allSettled([...writers].map(w=>w.stop()))}};
 }
