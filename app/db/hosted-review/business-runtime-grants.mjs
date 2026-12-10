@@ -21,3 +21,44 @@ export function hostedBusinessReadGrantPlan({roleName,organizationId}={}){
  `CREATE POLICY oa_business_read ON public.oa_payments FOR SELECT TO ${role} USING (${scope});`
  ];
 }
+
+// Explicit disposable-only grants for the existing transactional draft/review adapters.
+// Keep these column lists shared with startup privilege validation. No payment, catalog, payroll,
+// appointment, vendor or customer writes. No invoice status changes in this slice.
+export const businessDraftInsertColumns=Object.freeze({
+ oa_expenses:['organization_id','vendor_id','category','amount_cents','incurred_on','status'],
+ oa_invoices:['organization_id','contact_id','status','currency','total_cents','balance_cents','due_at'],
+ oa_invoice_lines:['organization_id','invoice_id','line_number','service_code','description','quantity','unit_price_cents','total_cents'],
+ oa_idempotency_keys:['organization_id','key','request_hash','status'],
+ oa_audit_events:['organization_id','actor_id','entity_type','entity_id','action']
+});
+export const businessDraftUpdateColumns=Object.freeze({oa_expenses:['status'],oa_idempotency_keys:['status','result_ref','result_json']});
+export function hostedBusinessDraftGrantPlan({roleName,organizationId}={}){
+ if(typeof roleName!=='string'||!/^oa_fixture_businesswrite_[a-f0-9]{24}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Explicit disposable draft login and clinic required');
+ const role='"'+roleName+'"',org="'"+organizationId+"'::uuid",scope='organization_id='+org;
+ const insertChecks={
+  oa_expenses:scope+" AND status='draft'",
+  oa_invoices:scope+" AND status='draft' AND balance_cents=total_cents",
+  oa_invoice_lines:scope+" AND EXISTS(SELECT 1 FROM public.oa_invoices i WHERE i.organization_id=oa_invoice_lines.organization_id AND i.id=oa_invoice_lines.invoice_id AND i.status='draft')",
+  oa_idempotency_keys:scope+" AND status='pending'",
+  oa_audit_events:scope+" AND ((entity_type='invoice' AND action='create') OR (entity_type='expense' AND action IN ('create','transition')))"
+ };
+ return [
+ `DO $review$ BEGIN
+ IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${roleName}' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit) OR EXISTS (SELECT 1 FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.member WHERE r.rolname='${roleName}') THEN RAISE EXCEPTION 'Disposable unprivileged draft login required'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.oa_organizations WHERE id=${org}) THEN RAISE EXCEPTION 'Unknown clinic'; END IF;
+ END $review$;`,
+ `GRANT USAGE ON SCHEMA public TO ${role};`,
+ ...['oa_expenses','oa_invoices','oa_invoice_lines','oa_service_prices','oa_idempotency_keys','oa_audit_events'].flatMap(table=>[
+ `GRANT SELECT ON public.${table} TO ${role};`,
+ `CREATE POLICY oa_business_draft_read ON public.${table} FOR SELECT TO ${role} USING (${scope});`
+ ]),
+ ...Object.entries(businessDraftInsertColumns).flatMap(([table,columns])=>[
+ `GRANT INSERT (${columns.join(',')}) ON public.${table} TO ${role};`,
+ `CREATE POLICY oa_business_draft_insert ON public.${table} FOR INSERT TO ${role} WITH CHECK (${insertChecks[table]});`
+ ]),
+ ...Object.entries(businessDraftUpdateColumns).map(([table,columns])=>`GRANT UPDATE (${columns.join(',')}) ON public.${table} TO ${role};`),
+ `CREATE POLICY oa_business_draft_expense_update ON public.oa_expenses FOR UPDATE TO ${role} USING (${scope} AND status IN ('draft','submitted','rejected')) WITH CHECK (${scope} AND status IN ('draft','submitted','approved','rejected'));`,
+ `CREATE POLICY oa_business_draft_idempotency_finish ON public.oa_idempotency_keys FOR UPDATE TO ${role} USING (${scope} AND status='pending') WITH CHECK (${scope} AND status='committed');`
+ ];
+}

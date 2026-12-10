@@ -30,7 +30,7 @@ export function createHostedWorkforceVerifier({issuer,audience,jwksUrl,organizat
   return {user_id:row.user_id,organization_id:row.organization_id,active:true,role:row.role};
  };
 }
-export function createHostedBusinessCore({pool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet}={}){
+export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet}={}){
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function')throw TypeError('Trusted server database pool required');
  const origin=new URL(allowedOrigin);
  if(origin.protocol!=='https:'||origin.origin!==allowedOrigin||origin.username||origin.password)throw Error('Explicit HTTPS origin required');
@@ -41,6 +41,9 @@ export function createHostedBusinessCore({pool,issuer,audience,jwksUrl,organizat
  const ownerRead=createOwnerReadStack({verifySession:verifyOwner,extractVerifiedToken:bearer,query,allowedOrigin});
  const handleRead=request=>{let collection;try{collection=new URL(request.url).searchParams.get('collection');}catch{}return (['invoices','expenses'].includes(collection)?ownerRead:read)(request);};
  const write=createPostgresBusinessWriteStack({pool,verifySession:verifyOwner,queryMembership:query});
+ // The disposable review catalog is read-only to this writer; snapshot prices, not client totals.
+ if(reviewWritePool!==undefined&&(reviewWritePool===pool||typeof reviewWritePool.connect!=='function'||typeof reviewWritePool.query!=='function'))throw TypeError('Separate restricted draft write pool required');
+ const reviewedWrite=reviewWritePool?createPostgresBusinessWriteStack({pool:reviewWritePool,verifySession:verifyOwner,queryMembership:query,readOnlyCatalogSnapshot:true}):null;
  // Explicit protected business register read surface. Keep the earlier read stack and draft service contracts.
  async function handleRegisters(request){
   const reply=(status,error)=>registerResponse(status,{error});
@@ -61,6 +64,48 @@ export function createHostedBusinessCore({pool,issuer,audience,jwksUrl,organizat
    return registerResponse(200,{collection:c,records:rows});
   }catch{return reply(500,'INTERNAL');}
  }
- // Existing approved draft-only internal service methods. No transition/payment route or HTTP write transport.
- return Object.freeze({handleRead,handleRegisters,createExpenseDraft:write.createExpense,createInvoiceDraft:write.createInvoice});
+ // Only draft creation and explicitly reviewed non-paid expense transitions.
+ async function handleReviewedWrite(request,rawBody){
+  const reply=(status,error)=>registerResponse(status,{error});
+  if(!reviewedWrite)return reply(404,'NOT_FOUND');
+  try{
+   const url=new URL(request.url),h=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
+   const match=/^\/api\/business\/expenses\/([0-9a-f-]+)\/transition$/i.exec(url.pathname);
+   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match)return reply(404,'NOT_FOUND');
+   if(request.method!=='POST')return reply(405,'METHOD_NOT_ALLOWED');
+   if(url.origin!==allowedOrigin||h('origin')!==allowedOrigin||(h('sec-fetch-site')!==null&&h('sec-fetch-site')!=='same-origin'&&h('sec-fetch-site')!=='none'))return reply(403,'FORBIDDEN');
+   if(url.search)return reply(400,'VALIDATION');
+   if(!/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?\s*$/i.test(h('content-type')??''))return reply(415,'VALIDATION');
+   const key=h('idempotency-key');if(typeof key!=='string'||!/^[-_a-zA-Z0-9]{12,128}$/.test(key))return reply(400,'VALIDATION');
+   if(typeof rawBody!=='string'||Buffer.byteLength(rawBody,'utf8')>4096)return reply(400,'VALIDATION');
+   const token=bearer(request),actor=token?await verifySession(token):null;
+   if(!actor)return reply(401,'UNAUTHENTICATED');
+   if(actor.role!=='owner')return reply(403,'FORBIDDEN');
+   let body;try{body=JSON.parse(rawBody);}catch{return reply(400,'VALIDATION');}
+   if(!body||typeof body!=='object'||Array.isArray(body)||body.reviewed!==true)return reply(400,'VALIDATION');
+   const {reviewed,...payload}=body;
+   const exact=(value,keys,optional=[])=>value&&typeof value==='object'&&!Array.isArray(value)&&keys.every(k=>Object.hasOwn(value,k))&&Object.keys(value).every(k=>keys.includes(k)||optional.includes(k));
+   const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+   let result;
+   if(match){
+    if(!uuid.test(match[1])||!exact(payload,['to'])||!['submitted','approved','rejected','draft'].includes(payload.to))return reply(400,'VALIDATION');
+    result=await reviewedWrite.transition({token,kind:'expense',id:match[1],to:payload.to,idempotency_key:key});
+   }else if(url.pathname.endsWith('/expenses')){
+    if(!exact(payload,['vendor_id','category','amount_cents','incurred_on'])||!uuid.test(payload.vendor_id??'')||typeof payload.category!=='string'||!/^[a-z][a-z0-9_]{0,63}$/.test(payload.category)||!Number.isSafeInteger(payload.amount_cents)||payload.amount_cents<1||payload.amount_cents>10000000||!date(payload.incurred_on))return reply(400,'VALIDATION');
+    result=await reviewedWrite.createExpense({token,payload,idempotency_key:key});
+   }else{
+    if(!exact(payload,['customer_id','currency','line_items'],['due_on'])||!uuid.test(payload.customer_id??'')||payload.currency!=='USD'||!Array.isArray(payload.line_items)||payload.line_items.length<1||payload.line_items.length>50||payload.line_items.some(item=>!exact(item,['code','quantity'])||typeof item.code!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(item.code)||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>100)||Object.hasOwn(payload,'due_on')&&!date(payload.due_on))return reply(400,'VALIDATION');
+    result=await reviewedWrite.createInvoice({token,payload,idempotency_key:key});
+   }
+   return registerResponse(200,{record:result});
+  }catch(error){
+   const known={UNAUTHENTICATED:401,FORBIDDEN:403,NOT_FOUND:404,VALIDATION:400,CONFLICT:409};
+   if(error instanceof BusinessError&&Object.hasOwn(known,error.code))return reply(known[error.code],error.code);
+   if(error instanceof RangeError&&error.message==='Transition not permitted')return reply(409,'CONFLICT');
+   if(['23503','23514','22007','22008'].includes(error?.code))return reply(400,'VALIDATION');
+   return reply(500,'INTERNAL');
+  }
+ }
+ // The older internal draft methods retain their original contract.
+ return Object.freeze({handleRead,handleRegisters,handleReviewedWrite,createExpenseDraft:write.createExpense,createInvoiceDraft:write.createInvoice});
 }

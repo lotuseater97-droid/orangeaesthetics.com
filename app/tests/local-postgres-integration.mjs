@@ -893,3 +893,72 @@ test('optional protected business registers use canonical scoped read-only recor
  assert.equal((await call('/api/owner/records?collection=contacts','owner-fixture')).status,401);
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,2);
 });
+
+test('protected reviewed invoice and expense drafts reuse canonical transactions without payment access',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',businessRecords:true,businessDrafts:true});
+ const q=db.query,org=f.ids.org,other=f.ids.other,origin=f.configuration.allowedOrigin;
+ await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Other clinic contact')",[i.otherContact,other]);
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Demo draft supplier'),($3,$4,'Other draft supplier')",[i.vendor,org,i.otherVendor,other]);
+ await q("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-draft','Demo draft service',5000,true),($1,'demo-inactive','Inactive',6000,false),($2,'other-draft','Other service',9000,true)",[org,other]);
+ const app=await createHostedOperationalApplication(f.configuration),owner=await f.issue('owner'),manager=await f.issue('manager'),clinician=await f.issue('clinician'),member=await f.issue('member','member',false,'session-a');
+ const {businessWrite,...readOnly}=f.databases,disabled=await createHostedOperationalApplication({...f.configuration,databases:readOnly});
+ async function post(path,body,key=randomUUID(),token=owner,extra={},target=app){
+  const res=await target.handle(new Request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json','idempotency-key':key,...(token?{authorization:'Bearer '+token}:{}),...extra},body:JSON.stringify(body)}));return {status:res.status,json:await res.json(),cache:res.headers.get('cache-control')};
+ }
+ const expense={vendor_id:i.vendor,category:'supplies',amount_cents:1234,incurred_on:'2026-12-10',reviewed:true};
+ const invoice={customer_id:f.ids.contact,currency:'USD',line_items:[{code:'demo-draft',quantity:2}],reviewed:true};
+ const epath='/api/business/expenses',ipath='/api/business/invoices';
+ assert.equal((await post(epath,expense,randomUUID(),owner,{},disabled)).status,404);
+ for(const token of [manager,clinician])assert.equal((await post(epath,expense,randomUUID(),token)).status,403);
+ for(const token of [member,null])assert.equal((await post(epath,expense,randomUUID(),token)).status,401);
+ assert.equal((await post(epath,expense,randomUUID(),owner,{origin:'https://other.example.invalid'})).status,403);
+ assert.equal((await post(epath,{...expense,reviewed:false})).status,400);
+ assert.equal((await post(epath,{...expense,incurred_on:'2026-02-30'})).status,400);
+ assert.equal((await post(epath,{...expense,vendor_id:i.otherVendor})).status,400);
+ assert.equal((await post(ipath,{...invoice,customer_id:i.otherContact})).status,400);
+ assert.equal((await post(ipath,{...invoice,line_items:[{code:'demo-inactive',quantity:1}]})).status,400);
+ assert.equal((await post(ipath,{...invoice,line_items:[{code:'other-draft',quantity:1}]})).status,400);
+ assert.equal((await post(ipath,{...invoice,line_items:[{code:'demo-draft',quantity:1,unit_price_cents:1}]})).status,400);
+ const ekey=randomUUID(),attempts=await Promise.all([post(epath,expense,ekey),post(epath,expense,ekey)]);
+ assert.deepEqual(attempts[0],attempts[1]);assert.equal(attempts[0].status,200);assert.equal(attempts[0].cache,'no-store');
+ const e=attempts[0].json.record;assert.equal(e.status,'draft');
+ assert.equal((await post(epath,{...expense,amount_cents:1235},ekey)).status,409);
+ const transition=epath+'/'+e.id+'/transition';
+ assert.equal((await post(transition,{to:'paid',reviewed:true})).status,400);
+ assert.equal((await post(transition,{to:'approved',reviewed:true})).status,409);
+ const submitKey=randomUUID(),submit=await post(transition,{to:'submitted',reviewed:true},submitKey);assert.equal(submit.status,200);
+ assert.deepEqual(await post(transition,{to:'submitted',reviewed:true},submitKey),submit);
+ assert.equal((await post(transition,{to:'rejected',reviewed:true})).json.record.status,'rejected');
+ assert.equal((await post(transition,{to:'draft',reviewed:true})).json.record.status,'draft');
+ assert.equal((await post(transition,{to:'submitted',reviewed:true})).json.record.status,'submitted');
+ assert.equal((await post(transition,{to:'approved',reviewed:true})).json.record.status,'approved');
+ const ikey=randomUUID(),draft=await post(ipath,invoice,ikey);assert.equal(draft.status,200);assert.equal(draft.json.record.total_cents,10000);assert.deepEqual(await post(ipath,invoice,ikey),draft);
+ const id=draft.json.record.id;assert.equal((await post(ipath+'/'+id+'/transition',{to:'issued',reviewed:true})).status,404);
+ const lines=(await q('SELECT quantity,unit_price_cents,total_cents FROM public.oa_invoice_lines WHERE invoice_id=$1',[id])).rows;
+ assert.equal(lines.length,1);assert.equal(lines[0].quantity,2);assert.equal(Number(lines[0].unit_price_cents),5000);assert.equal(Number(lines[0].total_cents),10000);
+ const records=await app.handle(new Request(origin+'/api/owner/records?collection=expenses',{headers:{authorization:'Bearer '+owner}}));assert.equal(records.status,200);assert.equal((await records.json()).records[0].status,'approved');
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,1);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_invoices')).rows[0].n,1);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_audit_events WHERE entity_type IN (\'expense\',\'invoice\')')).rows[0].n,7);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_idempotency_keys')).rows[0].n,7);
+ for(const sql of ["INSERT INTO public.oa_payments(organization_id,invoice_id,amount_cents,method,status) VALUES(gen_random_uuid(),gen_random_uuid(),1,'cash','succeeded')","UPDATE public.oa_service_prices SET unit_price_cents=1","UPDATE public.oa_invoices SET status='paid'","DELETE FROM public.oa_expenses"])await assert.rejects(()=>db.businessWritePool.query(sql),e=>e.code==='42501');
+ assert.match(db.businessWriteRole,/^oa_fixture_businesswrite_[a-f0-9]{24}$/);
+ const grant='INSERT (organization_id,actor_id,entity_type,entity_id,action) ON public.oa_audit_events';
+ await q('REVOKE '+grant+' FROM "'+db.businessWriteRole+'"');
+ try{assert.equal((await post(epath,{...expense,amount_cents:999})).status,500);}finally{await q('GRANT '+grant+' TO "'+db.businessWriteRole+'"');}
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,1);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_idempotency_keys')).rows[0].n,7);
+ const sessions=new Map([['owner-fixture',owner],['manager-fixture',manager]]);
+ const portal=await createHostedPortalApplication({mode:'review_candidate',application:app,allowedOrigin:origin,resolveSession:async req=>sessions.get(req.headers.get('cookie')),endSession:async req=>sessions.delete(req.headers.get('cookie'))});
+ const ppost=async(cookie,body)=>portal.handle(new Request(origin+epath,{method:'POST',headers:{origin,'content-type':'application/json','idempotency-key':randomUUID(),...(cookie?{cookie}:{})},body:JSON.stringify(body)}));
+ assert.equal((await ppost(null,expense)).status,401);assert.equal((await ppost('manager-fixture',expense)).status,403);
+ const ownerSession=await (await portal.handle(new Request(origin+'/api/private/session',{headers:{cookie:'owner-fixture'}}))).json();
+ assert.equal(ownerSession.businessDraftsEnabled,true);
+ assert.equal((await ppost('owner-fixture',{...expense,amount_cents:222})).status,200);
+ await q('GRANT UPDATE (unit_price_cents) ON public.oa_service_prices TO "'+db.businessWriteRole+'"');
+ try{await assert.rejects(()=>createHostedOperationalApplication(f.configuration),/excessive mutation/);}finally{await q('REVOKE UPDATE (unit_price_cents) ON public.oa_service_prices FROM "'+db.businessWriteRole+'"');}
+ await q('UPDATE oa_private.workforce_identities SET active=false WHERE id=$1',[f.ids.owner]);assert.equal((await post(epath,expense)).status,401);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+ assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
+});

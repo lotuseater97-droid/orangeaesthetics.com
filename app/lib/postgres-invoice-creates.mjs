@@ -2,9 +2,9 @@
 import {BusinessError} from "./business-api.mjs";
 import {createInvoicePricing} from "./invoice-pricing.mjs";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function createPostgresInvoiceCreateAdapter({query}){
+export function createPostgresInvoiceCreateAdapter({query,readOnlyCatalogSnapshot=false}){
  if(typeof query!=="function")throw new TypeError("Transaction-scoped query required");
- const price=createInvoicePricing({query});
+ const price=createInvoicePricing({query,readOnlyCatalogSnapshot});
  return Object.freeze({async createInvoice(prepared){
   if(prepared?.operation!=="create"||prepared.kind!=="invoice")throw new BusinessError("VALIDATION","Invalid invoice operation");
   const org=prepared.identity?.organization_id,data=prepared.data;
