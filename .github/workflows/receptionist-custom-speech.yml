@@ -5,15 +5,17 @@ on:
     paths:
       - 'app/receptionist/custom_speech*.py'
       - 'app/receptionist/custom-task-eval.mjs'
+      - 'app/receptionist/custom_speech_v2_voices.json'
       - '.github/workflows/receptionist-custom-speech.yml'
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   train:
     if: github.ref == 'refs/heads/feature/receptionist'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,33 +30,44 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg
           python -m pip freeze
-      - name: Verify classifier contracts then train actual custom weights
+      - name: Verify classifier and training-data safeguards
         run: |
           python app/receptionist/custom_speech_tests.py
-          python app/receptionist/custom_speech_train.py --synthetic --out /tmp/oa-custom-model
-      - name: Fetch pinned alternate synthesizer evaluation voices (never training)
-        run: |
-          mkdir -p /tmp/oa-custom-piper
-          cd /tmp/oa-custom-piper
-          fetch_voice() {
-            revision="$1"; folder="$2"; name="$3"; expected="$4"
-            for file in "$name.onnx" "$name.onnx.json" MODEL_CARD; do
-              output="$file"; [ "$file" != MODEL_CARD ] || output="$name.MODEL_CARD"
-              curl --fail --location --retry 2 --max-time 120 -o "$output" "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/$folder/$file"
-            done
-            echo "$expected  $name.onnx" | sha256sum -c -
-            sha256sum "$name.onnx.json" "$name.MODEL_CARD"
-          }
-          fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
-          fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
-      - name: Exercise trained model without Vosk through actual synthetic receptionist
-        run: |
-          node app/receptionist/custom-task-eval.mjs --cases > /tmp/oa-custom-cases.json
-          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-custom-cases.json --out /tmp/oa-custom-pcm --en-voice /tmp/oa-custom-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-custom-piper/es_MX-ald-medium.onnx
-          node app/receptionist/custom-task-eval.mjs --synthetic /tmp/oa-custom-model /tmp/oa-custom-pcm
+          python app/receptionist/custom_speech_v2_tests.py
+      - name: Fetch pinned mixed-speaker training and development assets
+        run: python app/receptionist/custom_speech_v2_assets.py --synthetic --out /tmp/oa-custom-v2-voices
+      - name: Train v2 custom weights on CPU (no Vosk, no GPU)
+        run: python app/receptionist/custom_speech_v2_train.py --synthetic --voices /tmp/oa-custom-v2-voices --out /tmp/oa-custom-v2-model
       - uses: actions/upload-artifact@v4
         with:
-          name: oa-custom-speech-v1-diagnostic
-          path: /tmp/oa-custom-model/
+          name: oa-custom-speech-v2-diagnostic
+          path: /tmp/oa-custom-v2-model/
           retention-days: 14
           if-no-files-found: error
+      - name: Retrieve previously trained v1 weights for paired comparison, not retraining
+        uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-speech-v1-diagnostic
+          run-id: 48456083492
+          github-token: ${{ github.token }}
+          path: /tmp/oa-custom-v1-model
+      - name: Verify exact v1 baseline identity
+        run: |
+          cd /tmp/oa-custom-v1-model
+          echo '916c43a77320e410f3339dafa70aa36152082b7e958942b4ab0cbcd7f2cef29a  en.npz' | sha256sum -c -
+          echo 'e7a347fab489a5cbd167682946b4df1988eaca61f2ea16eea6fda02e57678b17  es.npz' | sha256sum -c -
+      - name: Compare actual v1 and v2 controller task performance on identical PCM
+        run: |
+          node app/receptionist/custom-task-eval.mjs --cases > /tmp/oa-custom-cases.json
+          voices=/tmp/oa-custom-v2-voices
+          # Known v8 voices now occur in v2 training: regression only.
+          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-custom-cases.json --out /tmp/oa-custom-regression-pcm --en-voice "$voices/en_US-ljspeech-medium.onnx" --es-voice "$voices/es_MX-ald-medium.onnx"
+          # Joe/Davefx are excluded from v2 training; known vocabulary, development voices, NOT final holdout.
+          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-custom-cases.json --out /tmp/oa-custom-development-pcm --en-voice "$voices/en_US-joe-medium.onnx" --es-voice "$voices/es_ES-davefx-medium.onnx"
+          for version in v1 v2; do
+            for profile in regression development-speaker; do
+              fixture=regression
+              [ "$profile" != development-speaker ] || fixture=development
+              node app/receptionist/custom-task-eval.mjs --synthetic "/tmp/oa-custom-$version-model" "/tmp/oa-custom-$fixture-pcm" "$version-v8-$profile"
+            done
+          done

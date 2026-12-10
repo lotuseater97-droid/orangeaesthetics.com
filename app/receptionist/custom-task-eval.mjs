@@ -14,8 +14,8 @@ import {muLawRoundTrip} from "./telephone-codec.mjs";
 import {withNoise} from "./holdout-evaluate.mjs";
 const cases=[...TASKS.flatMap(t=>t.turns.map(x=>({lang:t.lang,phrase:x.phrase}))),...NEGATIVES.map(({lang,phrase})=>({lang,phrase}))];
 if(process.argv[2]==="--cases"){console.log(JSON.stringify(cases));process.exit(0)}
-const [flag,modelDir,fixtureDir]=process.argv.slice(2);
-if(flag!=="--synthetic"||!modelDir||!fixtureDir)throw Error("Explicit synthetic model and PCM paths required");
+const [flag,modelDir,fixtureDir,profile="v1-distinct-synthesizer"]=process.argv.slice(2);
+if(flag!=="--synthetic"||!modelDir||!fixtureDir||!["v1-distinct-synthesizer","v1-v8-regression","v2-v8-regression","v1-v8-development-speaker","v2-v8-development-speaker"].includes(profile))throw Error("Explicit synthetic model and PCM paths required");
 const audio=cases.map((_,i)=>{const b=readFileSync(join(fixtureDir,i+".pcm"));assert.ok(b.length>0&&b.length<=128000&&b.length%2===0);return b});
 const manifest=JSON.parse(readFileSync(join(fixtureDir,"manifest.json"),"utf8"));
 assert.equal(manifest.synthetic,true);assert.equal(manifest.mode,"recognition");assert.equal(manifest.records.length,audio.length);
@@ -99,6 +99,6 @@ try{
   stats[condition+":"+lang]={tasks:pos.length,speechSuccess:pos.filter(x=>x.speechSuccess).length,completed:pos.filter(x=>x.completed).length,brandTasks:brands.length,exactBrandViaSpeech:brands.filter(x=>x.speechSuccess).length,wrongSelection:pos.filter(x=>x.wrongSelection).length,negatives:neg.length,falseAccept:neg.filter(x=>x.falseAccept).length}
  }
  const lat=timings.map(x=>x.ms).sort((a,b)=>a-b),inf=timings.map(x=>x.inferenceMs).filter(Number.isFinite).sort((a,b)=>a-b);
- console.log("CUSTOM_TASK_RESULT "+JSON.stringify({dataset:"v8-known-phrases-distinct-synthesizer",stats,workerTurns:timings.length,workerFailures:failures,startupMs,workerP95Ms:lat[Math.ceil(lat.length*.95)-1],inferenceP95Ms:inf[Math.ceil(inf.length*.95)-1],peakRssKiB,cpuSeconds,timings}));
+ console.log("CUSTOM_TASK_RESULT "+JSON.stringify({dataset:"v8-known-phrases",profile,stats,workerTurns:timings.length,workerFailures:failures,startupMs,workerP95Ms:lat[Math.ceil(lat.length*.95)-1],inferenceP95Ms:inf[Math.ceil(inf.length*.95)-1],peakRssKiB,cpuSeconds,timings}));
  assert.equal(failures,0);assert.ok(timings.length>0,"No actual custom inference");
 }finally{worker.close()}

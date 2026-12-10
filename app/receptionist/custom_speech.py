@@ -132,9 +132,11 @@ def forward(x, weights):
     h = np.maximum(x @ w1 + b1,0)
     return softmax(h @ w2 + b2)
 
-def train(x,y,n,seed,epochs=70):
+def train(x,y,n,seed,epochs=70,unknown_weight=1,max_per_class=96):
     if x.ndim != 2 or x.shape[1] != DIM or len(x)!=len(y) or not len(y) or set(y.tolist())!=set(range(n)):
         raise ValueError("Training requires every class")
+    if type(unknown_weight) is not int or not 1<=unknown_weight<=8 or type(max_per_class) is not int or not 24<=max_per_class<=192:
+        raise ValueError("Invalid bounded training balance")
     rng = np.random.default_rng(seed)
     w1 = (rng.standard_normal((DIM,HIDDEN))*np.sqrt(2/DIM)).astype(np.float32)
     w2 = (rng.standard_normal((HIDDEN,n))*np.sqrt(2/HIDDEN)).astype(np.float32)
@@ -144,9 +146,10 @@ def train(x,y,n,seed,epochs=70):
     groups = [np.flatnonzero(y==i) for i in range(n)]
     # Class-balanced sampling, including an explicit unknown class.
     step = 0
-    count = min(96,max(24,max(len(g) for g in groups)))
+    count = min(max_per_class,max(24,max(len(g) for g in groups)))
     for epoch in range(epochs):
-        indices = np.concatenate([rng.choice(g,count,replace=len(g)<count) for g in groups])
+        counts = [count*unknown_weight] + [count]*(n-1)
+        indices = np.concatenate([rng.choice(g,k,replace=len(g)<k) for g,k in zip(groups,counts)])
         rng.shuffle(indices)
         for i in range(0,len(indices),64):
             ids = indices[i:i+64]
