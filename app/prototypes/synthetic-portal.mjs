@@ -102,6 +102,7 @@ function renderPeriodReport(parent,r){
  parent.append(el('h3','Expense classification'));
  table(parent,['Category','Paid by payment date','Approved/paid by incurred date'],Object.keys(r.paid_expense_breakdown).map(k=>[human(k),money(r.paid_expense_breakdown[k]),money(r.incurred_expense_breakdown[k])]));
  if(r.merchant_coverage){const m=r.merchant_coverage;parent.append(el('h3','Current synthetic deposit coverage'));table(parent,['Evidence','Value'],[['Matched net',money(m.matched_net_cents)],['Unmatched eligible net',money(m.unmatched_eligible_net_cents)],['Unmatched payments',m.unmatched_payment_count],['Unsupported payments',m.unsupported_payment_count],['Stale batches',m.stale_batch_count]]);parent.append(el('p',m.basis,'fine'));}
+ if(r.cash_deposit_coverage){const m=r.cash_deposit_coverage;parent.append(el('h3','Current gross cash/check deposit coverage'));table(parent,['Evidence','Value'],[['Matched gross',money(m.matched_gross_cents)],['Unmatched cash',money(m.unmatched_cash_cents)],['Unmatched checks',money(m.unmatched_check_cents)],['Unsupported receipts',m.unsupported_receipt_count],['Stale batches',m.stale_batch_count]]);parent.append(el('p',m.basis,'fine'));}
  parent.append(el('h3','Current supplier evidence (not a historical balance)'));supplierCoverage(parent,r.supplier_coverage);costCoverage(parent,r.cost_coverage);if(r.payroll_coverage){parent.append(el('h3','Current payroll expense evidence'));payrollCoverage(parent,r.payroll_coverage);}
  parent.append(el('p','Undated paid expense records: '+money(r.undated_paid_expense_cents)+'; other refunded payment records without dated refund evidence: '+money(r.other_refunded_payment_cents)+'; paid orders without settlement link: '+r.unlinked_paid_orders+'. These require review and are excluded from unsupported period totals.','fine'),el('p',r.basis,'fine'));
 }
@@ -206,13 +207,42 @@ function renderMerchantEvidence(){
   }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
  }),result);
 }
+function renderCashDeposits(){
+ const p=panel('Synthetic cash and check deposits');
+ p.append(el('p','Review gross receipts against an invented deposit slip. Refunds are separate recorded outflows; this does not prove actual funds on hand, create another sale, or send money.','fine'));
+ const result=el('div');p.append(action('Load cash/check deposit evidence',async()=>{
+  if(busy||pending)return;const stamp=epoch;lock(true);
+  try{const {options}=await api('/api/owner/test-cash-deposit-evidence');if(stamp!==epoch)return;
+   const c=options.coverage;result.replaceChildren(el('p','Matched gross '+money(c.matched_gross_cents)+'; unmatched cash '+money(c.unmatched_cash_cents)+'; unmatched checks '+money(c.unmatched_check_cents)+'; stale '+c.stale_batch_count+'; unsupported '+c.unsupported_receipt_count));
+   const form=(prior=null)=>{
+    const d=el('details');d.dataset.cashDepositBatch=prior?.id??'new';d.append(el('summary',prior?prior.statement_ref+' · '+money(prior.gross_cents)+(prior.stale?' · stale':prior.released?' · released':' · reviewed'):'Review new gross cash/check deposit'));
+    if(prior?.released)return d;
+    const reference=timeInput('text','Invented deposit slip reference',prior?.statement_ref??'demo-cash-'),date=timeInput('date','Gross deposit date',prior?.deposited_on??''),cash=timeInput('number','Deposit cash USD',((prior?.cash_cents??0)/100).toFixed(2)),checks=timeInput('number','Deposit checks USD',((prior?.check_cents??0)/100).toFixed(2));reference.readOnly=!!prior;for(const v of [cash,checks]){v.min='0';v.step='0.01';}d.append(reference,date,cash,checks);
+    const choices=[],preview=el('p'),update=()=>{const total=method=>choices.filter(x=>x.check.checked&&x.payment.method===method).reduce((n,x)=>n+x.payment.gross_cents,0);preview.textContent='Selected cash '+money(total('cash'))+'; selected checks '+money(total('check'));};
+    for(const payment of options.payments.filter(x=>x.eligible&&(!x.batch_id||x.batch_id===prior?.id))){
+     const check=el('input'),label=el('label','Match '+payment.method+' receipt '+payment.payment_id.slice(-8)+' · '+money(payment.gross_cents));check.type='checkbox';check.checked=!!prior?.lines.some(l=>l.payment_id===payment.payment_id);check.addEventListener('change',update);label.append(check);choices.push({payment,check});d.append(label);
+    }
+    update();d.append(preview);
+    const confirmed=el('input'),label=el('label','I reviewed the invented gross deposit slip separately from any refund outflows. ');confirmed.type='checkbox';label.append(confirmed);d.append(label);const f=financialReviewFields(d);
+    const save=operation=>{const release=operation==='release',cash_cents=reviewCents(cash,true),check_cents=reviewCents(checks,true);
+     if(!confirmed.checked||!f.check.checked||!f.note.value.trim()||!release&&(!date.value||cash_cents===null||check_cents===null||cash_cents+check_cents<1||!choices.some(x=>x.check.checked))){setStatus('Review the exact gross deposit slip and selected receipts.');return;}
+     registerWrite('/api/owner/test-cash-deposit-review',{operation,batch_id:prior?.id??null,expected_review_id:prior?.review_id??null,statement_ref:reference.value,deposited_on:release?null:date.value,cash_cents:release?0:cash_cents,check_cents:release?0:check_cents,lines:release?[]:choices.filter(x=>x.check.checked).map(({payment})=>({payment_id:payment.payment_id,evidence_digest:payment.evidence_digest})),review_note:f.note.value,reviewed:true,gross_deposit_confirmed:true},'Gross cash/check deposit review retained.');
+    };
+    d.append(action('Save reviewed gross deposit',()=>save('match')));if(prior)d.append(action('Release gross deposit match',()=>save('release')));return d;
+   };
+   result.append(form());for(const batch of options.batches)result.append(form(batch));
+   result.append(el('h3','Retained cash/check deposit revisions'));table(result,['Slip','Revision','Deposit date','Cash','Checks','Gross','Review'],options.history.map(h=>[h.result.statement_ref,h.result.revision,h.result.deposited_on??'Released',money(h.result.cash_cents),money(h.result.check_cents),money(h.result.gross_cents),h.evidence.review_note]));
+   if(!options.complete)result.append(el('p','Showing bounded records; original evidence retained.','fine'));setStatus('Cash/check deposit evidence loaded.');
+  }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
+ }),result);
+}
 function overview(data){
  const d=data.overview,grid=el('div','','metrics');
  const entries=[['Gross cash receipts',money(d.gross_cents)],['Recorded refunds',money(d.refunds_cents??d.refund_cents)],['Paid expenses',money(d.expenses_cents)],['Net cash before other costs',money(d.net_cash_before_other_costs_cents)],['Outstanding receivables',money(d.receivables_cents)],['Pending appointment requests',d.pending_appointment_requests],['Open tasks',d.open_tasks],['Low-stock items',d.low_stock_count],['Draft expenses',d.draft_expenses],['Submitted expenses',d.submitted_expenses]];
  if(d.persistent)entries.push(['Confirmed appointments today',d.confirmed_appointments_today],['Pending service callbacks',d.pending_callbacks],['Member accounts',d.member_accounts],['Active verified memberships',d.active_verified_memberships],['Paid IV orders awaiting completion',d.paid_iv_review_pending]);
  for(const [label,value] of entries)metric(grid,label,value);
  content.append(grid,el('p',d.accounting_basis,'fine'));
- if(d.persistent){periodControls(d);renderClosePreparation(d.today);renderAccountingExceptions();renderMerchantEvidence();}
+ if(d.persistent){periodControls(d);renderClosePreparation(d.today);renderAccountingExceptions();renderMerchantEvidence();renderCashDeposits();}
  const p=panel('Daily workspaces');p.append(el('p','Use the menu to review local API records. Draft approval is not payment or posting. Financial figures are not complete profit, taxes or payroll.'));
 }
 function action(label,callback){const b=el('button',label);b.type='button';b.addEventListener('click',callback);return b;}
@@ -432,7 +462,7 @@ function collection(name,data){const p=panel(labels[name]),r=data.records;
  if(name==='tasks'){if(data.persistent)table(p,['Task','Assigned','Due','Status','Action'],r.map(x=>[x.title,x.assigned_to?staffLabel(x.assigned_to):'Unassigned',textDate(x.due_at),chip(x.status),taskControls(x)]));else table(p,['Task','Due','Status'],r.map(x=>[x.title,textDate(x.due_at),chip(x.status)]));}
  if(name==='inventory'){if(data.persistent)table(p,['SKU','Item','On hand','Reserved','Available','Reorder at','Stock'],r.map(x=>[x.sku,x.description,x.on_hand,x.reserved,x.available,x.reorder_threshold,chip(x.discrepancy?'Review discrepancy':x.available<=x.reorder_threshold?'Low stock':'Available')]));else table(p,['SKU','Item','On hand','Reorder at','Stock'],r.map(x=>[x.sku,x.description,x.on_hand,x.reorder_threshold,chip(x.on_hand<=x.reorder_threshold?'Low stock':'Available')]));}
  if(name==='invoices'){if(data.persistent)table(p,['Invoice','Source','Status','Due','Total','Outstanding','Review'],r.map(x=>[x.id.slice(-8),human(x.source),chip(x.overdue?'Overdue · '+human(x.status):x.status),textDate(x.due_at),money(x.total_cents),money(['issued','partially_paid'].includes(x.status)?x.balance_cents:0),invoiceControls(x)]));else table(p,['Invoice','Status','Total','Balance'],r.map(x=>[x.id.slice(-8),chip(x.status),money(x.total_cents),money(x.balance_cents)]));}
- if(name==='payments')table(p,['Receipt','Invoice','Date','Source','Method','Status','Recorded amount','Verified refunds'],r.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),human(x.source),human(x.method),chip(x.status),money(x.amount_cents),x.refund_cents===null?'Not established':money(x.refund_cents)]));
+ if(name==='payments')table(p,['Receipt','Invoice','Date','Source','Method','Status','Recorded amount','Verified refunds','Reviewed gross deposit'],r.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),human(x.source),human(x.method),chip(x.status),money(x.amount_cents),x.refund_cents===null?'Not established':money(x.refund_cents),x.reviewed_deposited_on??'—']));
  if(name==='expenses'){if(persistentExpenses)table(p,['Incurred','Vendor','Category','Treatment','Amount','Status','Paid on','Review'],r.map(x=>[x.incurred_on,x.vendor??'Unspecified',human(x.category),human(x.treatment),money(x.amount_cents),chip(x.status),x.paid_on??'—',expenseControls(x)]));else table(p,['Date','Category','Amount','Status','Review'],r.map(x=>[textDate(x.incurred_on),human(x.category),money(x.amount_cents),chip(x.status),expenseControls(x)]));}
  p.append(el('p',data.persistent?(data.complete?'All records within this persistent register limit.':'Showing latest records only; summary may include additional records.'):'Example preview records; not the persistent register.','fine'));
 }

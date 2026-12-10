@@ -3,6 +3,7 @@
 // not a locked accounting close. Recognition movements are calculated at two actual evidence cutoffs.
 import {createHash} from 'node:crypto';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
+import {cashDepositEvidence} from './local-cash-deposit-evidence.mjs';
 import {merchantEvidence} from './local-merchant-evidence.mjs';
 import {manualRecognition} from './local-manual-recognition.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
@@ -108,10 +109,10 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   const supplier_coverage=await localSupplierCoverage(query),cost_coverage=await localCostCoverage(query);
   const payrollMatch=staffTimekeeping?await staffTimekeeping.payrollMatches(actor,snapshotQuery):null;
   const payroll_coverage=payrollMatch?{matched_gross_cents:payrollMatch.matched_gross_cents,unmatched_gross_expense_cents:payrollMatch.unmatched_gross_expense_cents,stale_match_count:payrollMatch.stale_match_count,basis:payrollMatch.basis}:null;
-  const merchant_coverage=(await merchantEvidence(query)).coverage;
+  const merchant_coverage=(await merchantEvidence(query)).coverage,cash_deposit_coverage=(await cashDepositEvidence(query)).coverage;
   const result=cents(movement.earned+manual_recognition.movement.earned_cents-movement.retail_cost-movement.iv_cost-incurred.operating-incurred.employer_cost-incurred.fee-(labor?.known_approved_gross_cents??0));
   return {...range,opening,closing,movement,cash,paid_expense_categories:row.paid_categories.map(r=>({...r,amount_cents:positive(r.amount_cents),treatment:expenseTreatment(r.category)})),paid_expense_breakdown:paid,incurred_expense_breakdown:incurred,
-   manual_recognition,merchant_coverage,other_recorded_receipts_cents:other,undated_paid_expense_cents:positive(row.undated_expense_cents),other_refunded_payment_cents:positive(row.other.other_refunded_cents),unlinked_paid_orders:positive(row.unlinked_paid_orders),
+   manual_recognition,merchant_coverage,cash_deposit_coverage,other_recorded_receipts_cents:other,undated_paid_expense_cents:positive(row.undated_expense_cents),other_refunded_payment_cents:positive(row.other.other_refunded_cents),unlinked_paid_orders:positive(row.unlinked_paid_orders),
    current_receivables:{...row.receivables,as_of:new Date(now()).toISOString()},supplier_coverage,cost_coverage,payroll_coverage,labor,known_result_after_recorded_costs_cents:result,profitability_available:false,
    basis:'Pacific calendar dates; commerce uses recorded settlement, refund, delivery and review evidence through each boundary. Expenses use current approved/paid records by incurred date and paid evidence by payment date. Other receipts use record date for cash and reviewed recognition evidence for earned movements. Reviewed expense date and ordinary classification corrections use current evidence, not historical period locking. Current valid payroll is booked by approval date, not allocated to individual workdays. Receivables are current, not historical. This is not a locked accounting close or actual profit.',mode:'synthetic_test'};
  }
@@ -181,6 +182,9 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   add('deposit_unmatched','Verified test settlements without current deposit evidence',r.merchant_coverage.unmatched_payment_count,'count');
   add('deposit_unsupported','Settlements requiring unsupported payout adjustment review',r.merchant_coverage.unsupported_payment_count,'count');
   add('deposit_stale','Stale synthetic deposit reviews',r.merchant_coverage.stale_batch_count,'count');
+  add('cash_deposit_unmatched','Cash/check receipts without current gross deposit evidence',r.cash_deposit_coverage.unmatched_receipt_count,'count');
+  add('cash_deposit_unsupported','Cash/check records requiring other deposit evidence review',r.cash_deposit_coverage.unsupported_receipt_count,'count');
+  add('cash_deposit_stale','Stale cash/check deposit matches',r.cash_deposit_coverage.stale_batch_count,'count');
   add('supplier_receipts','Known supplier receipts missing expense link',r.supplier_coverage.unmatched_known_receipt_cents,'cents');
   add('supplier_units','Supplier units missing receipt cost',r.supplier_coverage.unknown_receipt_units,'count');
   add('supplier_expenses','Inventory expenses missing receipt link',r.supplier_coverage.unmatched_inventory_expense_cents,'cents');
