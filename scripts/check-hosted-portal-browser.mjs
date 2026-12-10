@@ -18,6 +18,11 @@ const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-hosted-browser-review';
 await mkdir(output,{recursive:true});
 const temp=await mkdtemp(join(tmpdir(),'oa-hosted-browser-'));
 const results=[],errors=[],external=[];
+// Exact public assets, explicitly allowlisted for this disposable HTTPS review only.
+const publicAssets=new Map(await Promise.all([
+ ['/appointment-request.html','text/html; charset=utf-8'],['/appointment-request-client.js','text/javascript; charset=utf-8'],['/site-search.js','text/javascript; charset=utf-8'],['/styles.css','text/css; charset=utf-8']
+].map(async ([path,type])=>[path,{type,body:await readFile(new URL('..'+path,import.meta.url))}])));
+const publicCsp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'";
 let browser;
 try{
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(temp,'key.pem'),'-out',join(temp,'cert.pem'),'-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore'});
@@ -25,27 +30,34 @@ try{
  browser=await chromium.launch({headless:true});
  for(const width of [1280,375]){
   const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'}),contexts=[];
-  let portal,origin;
+  let portal,application,origin,clock;
   const server=createServer({...tls,requestTimeout:15000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
    try{
     if(!portal||req.headers.host!==new URL(origin).host||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(403);res.end();return;}
     const chunks=[];let size=0;
     for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413);res.end();return;}chunks.push(chunk);}
     const body=size?Buffer.concat(chunks):undefined;
-    const result=await portal.handle(new Request(origin+req.url,{method:req.method,headers:req.headers,...(body===undefined?{}:{body})}));
+    const path=new URL(origin+req.url).pathname,asset=publicAssets.get(path);
+    if(asset&&req.method==='GET'){
+     res.writeHead(200,{'content-type':asset.type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':publicCsp});res.end(asset.body);return;
+    }
+    const request=new Request(origin+req.url,{method:req.method,headers:req.headers,...(body===undefined?{}:{body})});
+    const result=await (path==='/api/appointment-request'?application:portal).handle(request);
     res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));
    }catch{if(!res.headersSent)res.writeHead(503,{'cache-control':'no-store'});res.end();}
   });
   try{
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    origin='https://127.0.0.1:'+server.address().port;
-   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true});
-   const application=await createHostedOperationalApplication(f.configuration);
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true});
+   clock=f.at;
+   application=await createHostedOperationalApplication({...f.configuration,now:()=>clock});
    const credentials={owner:await f.issue('owner'),manager:await f.issue('manager'),clinician:await f.issue('clinician'),ma:await f.issue('ma'),member:await f.issue('member','member',false,'session-a')};
    const sessions=new Map(),pages={},cookies={};
    const cookieId=req=>{const matches=(req.headers.get('cookie')??'').split(';').map(v=>v.trim()).filter(v=>v.startsWith('__Host-oa-review='));return matches.length===1?matches[0].slice('__Host-oa-review='.length):null;};
    portal=await createHostedPortalApplication({mode:'review_candidate',application,allowedOrigin:origin,resolveSession:async req=>sessions.get(cookieId(req)),endSession:async req=>sessions.delete(cookieId(req))});
-   const anonymous=await browser.newContext({ignoreHTTPSErrors:true});contexts.push(anonymous);
+   const anonymous=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(anonymous);
+   await anonymous.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
    assert.equal((await anonymous.request.get(origin+'/portal')).status(),401);
    const wait=(page,value)=>page.waitForFunction(v=>document.getElementById('status').textContent===v,value,{timeout:15000});
    const go=async(page,view)=>{await page.locator('#workspace-nav button[data-view="'+view+'"]').click();await wait(page,'Hosted review records loaded.');assert.ok(await page.locator('#content h2').count()>0);};
@@ -123,17 +135,65 @@ try{
    await qRevokeMember(db,f);
    await member.locator('#refresh').click();await wait(member,'Session expired or invalid. Sign in again.');assert.equal(await member.locator('#workspace').isVisible(),false);
    assert.equal((await member.reload()).status(),401);
+   // Exercise the exact public form, not a synthetic HTML substitute or direct API-only request.
+   const publicPage=await anonymous.newPage();
+   publicPage.on('pageerror',e=>errors.push('public: '+e.message));
+   publicPage.on('request',req=>{if(req.headers().authorization)errors.push('Public browser sent authorization header');});
+   assert.equal((await publicPage.goto(origin+'/appointment-request.html?service=laser')).status(),200);
+   assert.equal(await publicPage.locator('#service').inputValue(),'Laser');
+   assert.equal(await publicPage.locator('input[type="date"],input[type="time"]').count(),0);
+   const beforeAppointments=(await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n;
+   async function submitGuest(){
+    await publicPage.locator('#full-name').fill('Demo Customer Hosted');
+    await publicPage.locator('#email').fill('demo-hosted@example.invalid');
+    await publicPage.locator('#phone').fill('202-555-0104');
+    await publicPage.locator('#service').selectOption('Laser');
+    const receipt=publicPage.waitForResponse(r=>new URL(r.url()).pathname==='/api/appointment-request'&&r.request().method()==='POST');
+    await publicPage.getByRole('button',{name:'Request a callback',exact:true}).click();
+    const response=await receipt;assert.equal(response.status(),200);assert.deepEqual(await response.json(),{message:'Received'});
+    await publicPage.waitForFunction(()=>document.getElementById('appointment-message').textContent.includes('No appointment has been booked.'));
+   }
+   await submitGuest();await submitGuest();
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,beforeAppointments);
+   const guest=(await db.query("SELECT r.id,r.guest_contact_id,c.email FROM oa_private.service_requests r JOIN public.oa_contacts c ON c.organization_id=r.organization_id AND c.id=r.guest_contact_id WHERE r.is_guest")).rows;
+   assert.equal(guest.length,1);assert.equal(guest[0].email,'demo-hosted@example.invalid');
+   const notice=(await db.query('SELECT service_request_id,status FROM oa_private.callback_notification_outbox')).rows;
+   assert.deepEqual(notice,[{service_request_id:guest[0].id,status:'held'}]);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_contacts')).rows[0].n,2);
+   await go(manager,'callbacks');
+   const guestRow=manager.locator('tbody tr').filter({hasText:'Demo Customer Hosted'});assert.equal(await guestRow.count(),1);
+   await guestRow.getByRole('button',{name:'Mark contacted',exact:true}).click();await wait(manager,'Demo callback queue updated.');
+   await guestRow.getByRole('button',{name:'Arrange appointment',exact:true}).click();
+   await manager.locator('#callback-booking-date').fill(f.bookDate);
+   await manager.getByRole('button',{name:'Find staff appointment times',exact:true}).click();await wait(manager,'Staff appointment times loaded.');
+   await manager.locator('#callback-booking-time').selectOption('0');await manager.locator('#callback-booking-agreed').check();
+   await manager.getByRole('button',{name:'Confirm staff appointment',exact:true}).click();await wait(manager,'Demo appointment confirmed by staff.');
+   const booked=(await db.query('SELECT a.id,a.contact_id,a.requested_at FROM oa_private.appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id WHERE f.guest_service_request_id=$1',[guest[0].id])).rows;
+   assert.equal(booked.length,1);assert.equal(booked[0].contact_id,guest[0].guest_contact_id);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_contacts')).rows[0].n,2);
+   // Advance only the disposable server's clinical-local clock to the booked day.
+   clock=booked[0].requested_at.getTime();
+   await go(manager,'reception');
+   const arrivalRow=manager.locator('tbody tr').filter({hasText:'Demo Customer Hosted'});assert.equal(await arrivalRow.count(),1);
+   await arrivalRow.getByLabel('I have reviewed the person present and selected the correct appointment.').check();
+   await arrivalRow.getByRole('button',{name:'Record guest arrival',exact:true}).click();await wait(manager,'Demo appointment arrival recorded.');
+   assert.match(await arrivalRow.innerText(),/Recorded · Staff guest/);
+   await manager.reload();await wait(manager,'Hosted review records loaded.');await go(manager,'reception');
+   assert.match(await manager.locator('tbody tr').filter({hasText:'Demo Customer Hosted'}).innerText(),/Recorded · Staff guest/);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.appointment_arrivals WHERE appointment_id=$1',[booked[0].id])).rows[0].n,1);
+   assert.deepEqual((await db.query('SELECT service_request_id,status FROM oa_private.callback_notification_outbox')).rows,notice);
+   await layout(publicPage);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,noPaymentsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,noPaymentsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival and held notification.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

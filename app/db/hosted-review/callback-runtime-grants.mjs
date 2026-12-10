@@ -37,7 +37,9 @@ export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduli
   `GRANT INSERT (email,phone) ON public.oa_contacts TO ${role};`,
   `GRANT INSERT (guest_name,guest_email,guest_contact_id) ON oa_private.service_requests TO ${role};`,
   `CREATE POLICY oa_callback_guest_insert ON oa_private.service_requests FOR INSERT TO ${role} WITH CHECK (${scope} AND member_id IS NULL AND guest_contact_id IS NOT NULL AND status='new');`,
-  `CREATE POLICY oa_callback_guest_event_insert ON oa_private.service_request_events FOR INSERT TO ${role} WITH CHECK (${scope} AND actor_type='guest' AND actor_id=service_request_id AND from_status IS NULL AND to_status='new');`
+  `CREATE POLICY oa_callback_guest_event_insert ON oa_private.service_request_events FOR INSERT TO ${role} WITH CHECK (${scope} AND actor_type='guest' AND actor_id=service_request_id AND from_status IS NULL AND to_status='new');`,
+  `GRANT INSERT (organization_id,service_request_id,created_at) ON oa_private.callback_notification_outbox TO ${role};`,
+  `CREATE POLICY oa_callback_held_notice_insert ON oa_private.callback_notification_outbox FOR INSERT TO ${role} WITH CHECK (${scope} AND status='held' AND notification_type='appointment_review_needed' AND EXISTS (SELECT 1 FROM oa_private.service_requests r WHERE r.organization_id=callback_notification_outbox.organization_id AND r.id=callback_notification_outbox.service_request_id AND r.is_guest AND r.guest_contact_id IS NOT NULL AND r.status='new'));`
  ]:[]),
  ...(includeScheduling?[
   `CREATE VIEW oa_private.schedule_member_directory WITH (security_barrier=true) AS SELECT l.organization_id,l.member_id,l.contact_id,l.active,m.status,m.display_name FROM oa_private.member_business_links l JOIN orange_app.members m ON m.id=l.member_id WHERE l.organization_id=${org};`,

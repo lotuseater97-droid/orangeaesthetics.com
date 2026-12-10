@@ -58,6 +58,16 @@ CREATE TABLE oa_private.service_request_events (
         (from_status IS NOT NULL AND actor_type='staff' AND ((from_status='new' AND to_status IN ('contacted','closed')) OR (from_status='contacted' AND to_status='closed')))),
  FOREIGN KEY(organization_id,service_request_id) REFERENCES oa_private.service_requests(organization_id,id)
 );
+-- Held staff notification intent only. No destination, payload, send/dispatch state or delivery capability.
+CREATE TABLE oa_private.callback_notification_outbox (
+ organization_id uuid NOT NULL,
+ service_request_id uuid NOT NULL,
+ notification_type text NOT NULL DEFAULT 'appointment_review_needed' CHECK(notification_type='appointment_review_needed'),
+ status text NOT NULL DEFAULT 'held' CHECK(status='held'),
+ created_at timestamptz NOT NULL,
+ PRIMARY KEY(organization_id,service_request_id,notification_type),
+ FOREIGN KEY(organization_id,service_request_id) REFERENCES oa_private.service_requests(organization_id,id)
+);
 -- Staff-arranged appointment links only; no public or member slot allocation.
 CREATE TABLE oa_private.appointment_requests (
  organization_id uuid NOT NULL,
@@ -102,7 +112,7 @@ CREATE TABLE oa_private.appointment_events (
 DO $review$
 DECLARE t text; r text;
 BEGIN
- FOREACH t IN ARRAY ARRAY['member_business_links','service_requests','service_request_events','appointment_requests','callback_appointments','appointment_events'] LOOP
+ FOREACH t IN ARRAY ARRAY['member_business_links','service_requests','service_request_events','callback_notification_outbox','appointment_requests','callback_appointments','appointment_events'] LOOP
   EXECUTE format('ALTER TABLE oa_private.%I ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('REVOKE ALL ON oa_private.%I FROM PUBLIC',t);
   FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated') LOOP

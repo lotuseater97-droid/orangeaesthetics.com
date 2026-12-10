@@ -791,6 +791,19 @@ test('explicit disposable hosted public intake persists one canonical contact an
  assert.equal((await call(intake,{...form,medical_notes:'invented'})).status,400);
  assert.equal((await call(intake,{...form,name:'Not Synthetic'})).status,400);
  assert.equal((await call(intake,{...form,website:'bot'})).status,200);
+ const held='oa_private.callback_notification_outbox';
+ assert.equal((await q('SELECT count(*)::int AS n FROM '+held)).rows[0].n,0);
+ // Simulate an outbox write failure after contact/request/event writes. The entire intake must roll back.
+ assert.match(db.runtimeRole,/^oa_fixture_runtime_[a-f0-9]{24}$/);
+ const grant='INSERT (organization_id,service_request_id,created_at) ON '+held;
+ await q('REVOKE '+grant+' FROM "'+db.runtimeRole+'"');
+ try{
+  assert.equal((await call(intake,form)).status,500);
+  assert.equal((await q('SELECT count(*)::int AS n FROM '+held)).rows[0].n,0);
+  assert.equal((await q('SELECT count(*)::int AS n FROM oa_private.service_requests')).rows[0].n,0);
+  assert.equal((await q('SELECT count(*)::int AS n FROM oa_private.service_request_events')).rows[0].n,0);
+  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_contacts')).rows[0].n,1);
+ }finally{await q('GRANT '+grant+' TO "'+db.runtimeRole+'"');}
  const attempts=await Promise.all([call(intake,form),call(intake,form)]);
  for(const attempt of attempts)assert.deepEqual(attempt,{status:200,json:{message:'Received'},cache:'no-store'});
  const saved=(await q("SELECT r.id,r.guest_contact_id,c.display_name,c.email,c.phone FROM oa_private.service_requests r JOIN public.oa_contacts c ON c.organization_id=r.organization_id AND c.id=r.guest_contact_id WHERE r.organization_id=$1 AND r.member_id IS NULL",[f.ids.org])).rows;
@@ -803,6 +816,11 @@ test('explicit disposable hosted public intake persists one canonical contact an
  const queue=await call('/api/staff/service-requests',undefined,manager);
  assert.equal(queue.status,200);assert.equal(queue.json.requests.records.find(r=>r.id===saved[0].id)?.source,'public_guest');
  const id=saved[0].id;
+ const notices=(await q('SELECT organization_id,service_request_id,notification_type,status FROM '+held)).rows;
+ assert.deepEqual(notices,[{organization_id:f.ids.org,service_request_id:id,notification_type:'appointment_review_needed',status:'held'}]);
+ await assert.rejects(()=>db.runtimePool.query('SELECT * FROM '+held),e=>e.code==='42501');
+ await assert.rejects(()=>db.runtimePool.query('UPDATE '+held+" SET status='sent'"),e=>e.code==='42501');
+ await assert.rejects(()=>db.runtimePool.query('INSERT INTO '+held+'(organization_id,service_request_id,created_at) VALUES($1,$2,now())',[f.ids.other,id]),e=>e.code==='42501');
  assert.equal((await call('/api/staff/service-requests/change',{id,from_status:'new',to_status:'contacted'},manager)).status,200);
  const slots=await call('/api/staff/service-requests/slots?id='+id+'&date='+f.bookDate,undefined,manager);
  assert.equal(slots.status,200);assert.ok(slots.json.options.slots.length>0);
@@ -815,6 +833,7 @@ test('explicit disposable hosted public intake persists one canonical contact an
  clock=Date.parse(slot.start_at);
  assert.equal((await call('/api/staff/reception/arrive',{appointment_id:appointment,scan_id:null,reviewed:true},manager)).status,200);
  assert.equal((await q("SELECT count(*)::int AS n FROM oa_private.appointment_arrivals WHERE appointment_id=$1",[appointment])).rows[0].n,1);
+ assert.deepEqual((await q('SELECT organization_id,service_request_id,notification_type,status FROM '+held)).rows,notices);
  assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_payments")).rows[0].n,0);
  assert.equal((await q("SELECT count(*)::int AS n FROM orange_app.payment_events")).rows[0].n,0);
 });

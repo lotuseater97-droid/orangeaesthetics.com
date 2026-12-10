@@ -74,6 +74,8 @@ export function createServiceRequestWorkflow({db,organizationId:org,mode,now=()=
     row=(await q(`INSERT INTO ${tables.requests}(organization_id,member_id,guest_name,guest_email,guest_contact_id,request_id,service_code,callback_phone,created_at) VALUES($1,NULL,$2,$3,$4,gen_random_uuid(),$5,$6,$7) RETURNING id`,[org,name,email,contact.id,serviceCode,phone,stamp()])).rows[0];
    }
    await event(q,row.id,row.id,'guest',null,'new');
+   // Durable held intent for the existing staff-review template; no recipient or send path.
+   if(!local)await q('INSERT INTO oa_private.callback_notification_outbox(organization_id,service_request_id,created_at) VALUES($1,$2,$3)',[org,row.id,stamp()]);
   });
  }
  async function own(actor){
