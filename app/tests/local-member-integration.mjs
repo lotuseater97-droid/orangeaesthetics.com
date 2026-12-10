@@ -2069,7 +2069,7 @@ test('staff-only reviewed callback rescheduling retains original booking identit
  let auth=createLocalMemberAuth({db,now:()=>now});
  const restart=async()=>{if(runtime)await runtime.close();runtime=await startLocalBackend({now:()=>now,memberAuth:auth,sessions});};await restart();
  const api=async(path,token=tokens.manager,body)=>{const r=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,json:await r.json()};};
- const member=async username=>{await auth.register({username,password:'invented-test-password',plan_interest:'undecided'});const token=(await auth.login({username,password:'invented-test-password'})).token;return {token,actor:await auth.verify(token)};};
+ const member=async username=>{await auth.register({username,password:'invented-test-password',plan_interest:'undecided'});const token=(await auth.login({username,password:'invented-test-password'})).token;return {token,actor:{...await auth.verify(token),role:'member'}};};
  const customer=await member('demo-reschedule-member'),other=await member('demo-reschedule-other');
  const callback=async(m,service_code)=>{const r=await auth.serviceRequests.request(m.actor,{service_code,callback_phone:'202-555-0108',request_id:randomUUID()});await auth.serviceRequests.change(manager,{id:r.id,from_status:'new',to_status:'contacted'});return r;};
  const date='2026-12-09',next='2026-12-10',originalTime='2026-12-09T17:00:00.000Z',blockedTime='2026-12-10T17:00:00.000Z',sameCustomerTime='2026-12-10T18:00:00.000Z',newTime='2026-12-10T19:00:00.000Z';
