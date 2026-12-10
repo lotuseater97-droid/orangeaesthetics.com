@@ -1,0 +1,174 @@
+name: Receptionist own alignment-supervised listener and full questions
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_align*.py'
+      - 'app/receptionist/oa_complete_corpus.py'
+      - 'app/receptionist/oa_question_dialogue_eval.mjs'
+      - '.github/workflows/receptionist-own-alignment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install CPU training and numeric inference
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_align_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-more-shards
+          run-id: 48511275792
+          github-token: ${{ github.token }}
+          path: /tmp/oa-extension
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-more-weights
+          run-id: 48511275792
+          github-token: ${{ github.token }}
+          path: /tmp/oa-initial
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-more-comparison
+          run-id: 48511275792
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-eval
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - name: Score saved continued results without repeating inference
+        run: |
+          node app/receptionist/oa-sequence-cases.mjs > /tmp/oa-cases.json
+          python app/receptionist/oa_phone_metrics.py --synthetic --base /tmp/oa-base/manifest.json --results /tmp/oa-prior-eval --cases /tmp/oa-cases.json --out /tmp/oa-prior-phones
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-continued-phone-metrics
+          path: /tmp/oa-prior-phones
+          retention-days: 14
+      - name: Train weak-alignment curriculum and full-question semantics
+        timeout-minutes: 29
+        run: python app/receptionist/oa_align_train.py --synthetic --base /tmp/oa-base --extension /tmp/oa-extension --phrase /tmp/oa-phrases --plan /tmp/oa-plan --initial /tmp/oa-initial --out /tmp/oa-align
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-align-checkpoint
+          path: |
+            /tmp/oa-align/checkpoint.pt
+            /tmp/oa-align/checkpoint.json
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: warn
+      - name: Evaluate full decoded question to exact V4 dialogue
+        run: node app/receptionist/oa_question_dialogue_eval.mjs --synthetic /tmp/oa-v4/model.json /tmp/oa-align/before.json /tmp/oa-align/after.json /tmp/oa-align/dialogue.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-align-weights
+          path: |
+            /tmp/oa-align/weights.pt
+            /tmp/oa-align/semantic.pt
+            /tmp/oa-align/manifest.json
+            /tmp/oa-align/before.json
+            /tmp/oa-align/after.json
+            /tmp/oa-align/dialogue.json
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: warn
+  evaluate:
+    needs: train
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install CPU training and numeric inference
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-align-weights
+          path: /tmp/oa-align
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-v8-paired-controller-pcm
+          run-id: 48501230386
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v8-pcm
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - name: Export and evaluate unchanged acceptance on fixed PCM
+        run: |
+          python app/receptionist/oa_sequence_export.py --synthetic export --training /tmp/oa-align --out /tmp/oa-export
+          node app/receptionist/oa-sequence-cases.mjs > /tmp/oa-cases.json
+          mkdir -p /tmp/oa-eval
+          for profile in regression development; do
+            for fmt in fp32 int8; do
+              python app/receptionist/oa_sequence_export.py --synthetic evaluate --bundle /tmp/oa-export --pcm-root "/tmp/oa-v8-pcm/$profile" --cases /tmp/oa-cases.json --profile "$profile" --format "$fmt" --out "/tmp/oa-eval/$profile-$fmt.json"
+            done
+          done
+          python app/receptionist/oa_phone_metrics.py --synthetic --base /tmp/oa-base/manifest.json --results /tmp/oa-eval --cases /tmp/oa-cases.json --out /tmp/oa-phone
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-align-evaluation
+          path: |
+            /tmp/oa-eval/
+            /tmp/oa-phone/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-align-int8
+          path: |
+            /tmp/oa-export/sequence-int8.onnx
+            /tmp/oa-export/manifest.json
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: warn
