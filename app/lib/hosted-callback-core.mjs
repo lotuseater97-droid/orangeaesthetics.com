@@ -33,7 +33,9 @@ const routes=Object.freeze({
  '/api/owner/retail/receive':{method:'POST',kind:'staff',retail:true,owner:true,action:'receive',fields:['sku','quantity','request_id','unit_cost_cents'],response:'receipt'},
  '/api/owner/retail/admit':{method:'POST',kind:'staff',retail:true,owner:true,action:'admit',fields:['invoice_id','order_id','reviewed'],response:'pickup'},
  '/api/staff/retail/pickups':{method:'GET',kind:'staff',retail:true,action:'pickups',query:['invoice_id','offset'],optionalQuery:true,response:'pickups'},
- '/api/staff/retail/handoff':{method:'POST',kind:'staff',retail:true,action:'handoff',fields:['invoice_id','reviewed'],response:'fulfillment'}
+ '/api/staff/retail/handoff':{method:'POST',kind:'staff',retail:true,action:'handoff',fields:['invoice_id','reviewed'],response:'fulfillment'},
+ '/api/owner/retail/release':{method:'POST',kind:'staff',retail:true,owner:true,action:'release',fields:['invoice_id','reviewed'],response:'release'},
+ '/api/owner/retail/return':{method:'POST',kind:'staff',retail:true,owner:true,action:'recordReturn',fields:['invoice_id','sku','quantity','disposition','reason','request_id','reviewed'],response:'return'}
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};

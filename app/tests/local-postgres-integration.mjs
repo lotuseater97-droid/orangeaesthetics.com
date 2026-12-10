@@ -538,4 +538,41 @@ test('hosted retail canonical paid invoice/order linkage, guest pickup and restr
  for(const sql of ['SELECT * FROM public.oa_payments','SELECT * FROM orange_app.orders','SELECT * FROM oa_private.checkin_credentials','DELETE FROM oa_private.retail_pickups','UPDATE public.oa_inventory_movements SET quantity_delta=100','UPDATE oa_private.retail_handoffs SET fulfilled_at=now()'])await assert.rejects(()=>db.retailPool.query(sql),{code:'42501'});
  assert.equal((await db.retailPool.query('SELECT oa_private.lock_retail_settlement($1,NULL) AS e',[i.otherInvoice])).rows[0].e,null);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.retail_pickups')),{code:'42501'});
+
+ // Release requires recorded complete refund evidence, not just invoice status.
+ const release={invoice_id:refundInvoice,reviewed:true};
+ assert.equal((await call(o+'release',manager,release)).status,403);
+ assert.equal((await call(o+'release',owner,release)).status,409);
+ assert.equal((await call(o+'release',owner,{invoice_id:i.invoice,reviewed:true})).status,409);
+ await q("UPDATE public.oa_payments SET status='refunded' WHERE invoice_id=$1",[refundInvoice]);
+ const releases=await Promise.all([call(o+'release',owner,release),call(o+'release',owner,release)]);
+ assert.deepEqual(releases.map(x=>x.status),[200,200]);
+ assert.equal((await call(s+'handoff',manager,release)).status,409);
+ assert.equal((await call(s+'pickups?invoice_id='+refundInvoice,manager)).json.pickups.records[0].status,'released');
+ assert.equal((await call(o+'stock',owner)).json.stock.records[0].available,1);
+ assert.equal(await scalar('SELECT count(*)::int FROM oa_private.retail_releases'),1);
+ assert.equal(await scalar('SELECT count(*)::int FROM public.oa_inventory_movements'),3);
+ const returned={invoice_id:i.invoice,sku,quantity:1,disposition:'resellable',reason:'customer_return',request_id:randomUUID(),reviewed:true};
+ assert.equal((await call(o+'return',manager,returned)).status,403);
+ assert.equal((await call(o+'return',owner,{...returned,reason:'damaged'})).status,400);
+ const ret=await call(o+'return',owner,returned);assert.equal(ret.status,200);
+ assert.deepEqual((await call(o+'return',owner,returned)).json,ret.json);
+ assert.equal((await call(o+'return',owner,{...returned,quantity:2})).status,409);
+ const damaged={...returned,request_id:randomUUID(),disposition:'not_resellable',reason:'damaged'};
+ const damage=await call(o+'return',owner,damaged);assert.equal(damage.status,200);assert.equal(damage.json.return.movement_id,null);
+ assert.equal((await call(o+'return',owner,{...returned,request_id:randomUUID()})).status,409);
+ assert.equal((await call(o+'stock',owner)).json.stock.records[0].on_hand,2);
+ assert.equal(await scalar('SELECT count(*)::int FROM oa_private.retail_returns'),2);
+ assert.equal(await scalar('SELECT sum(quantity)::int FROM oa_private.retail_return_allocations'),2);
+ assert.equal((await call(o+'receive',owner,{...receipt,request_id:randomUUID(),quantity:2,unit_cost_cents:null})).status,200);
+ assert.equal((await call(o+'admit',owner,{invoice_id:shortInvoice,order_id:null,reviewed:true})).status,200);
+ assert.equal((await call(s+'handoff',manager,{invoice_id:shortInvoice,reviewed:true})).status,200);
+ const costs=(await q('SELECT unit_cost_cents,sum(quantity)::int AS quantity FROM oa_private.retail_cost_allocations WHERE invoice_id=$1 GROUP BY unit_cost_cents ORDER BY unit_cost_cents NULLS LAST',[shortInvoice])).rows;
+ assert.deepEqual(costs,[{unit_cost_cents:10000,quantity:2},{unit_cost_cents:null,quantity:1}]);
+ assert.equal((await call(o+'stock',owner)).json.stock.records[0].on_hand,1);
+ assert.equal(await scalar('SELECT count(*)::int FROM public.oa_inventory_movements'),6);
+ assert.equal(await scalar('SELECT count(*)::int FROM orange_app.payment_events'),1);
+ for(const sql of ['DELETE FROM oa_private.retail_releases','UPDATE oa_private.retail_returns SET quantity=99','UPDATE oa_private.retail_cost_allocations SET unit_cost_cents=0','DELETE FROM oa_private.retail_return_allocations'])await assert.rejects(()=>db.retailPool.query(sql),{code:'42501'});
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.retail_cost_allocations')),{code:'42501'});
+
 });

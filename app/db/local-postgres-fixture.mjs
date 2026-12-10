@@ -15,7 +15,7 @@ const hostedCandidatePaths=Object.freeze(['db/hosted-review/orange-app-forward-b
 const hostedCallbackPaths=Object.freeze([...hostedCandidatePaths,'db/hosted-review/business-callbacks.sql']);
 const hostedSchedulePaths=Object.freeze([...hostedCallbackPaths,'db/hosted-review/business-scheduling.sql']);
 const hostedCheckinPaths=Object.freeze([...hostedSchedulePaths,'db/hosted-review/business-checkin.sql']);
-const hostedRetailPaths=Object.freeze([...hostedCheckinPaths,'db/hosted-review/business-retail.sql']);
+const hostedRetailPaths=Object.freeze([...hostedCheckinPaths,'db/hosted-review/business-retail.sql','db/hosted-review/business-retail-returns.sql']);
 export function requireDisposableConfig(env=process.env){
  if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');
  if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');

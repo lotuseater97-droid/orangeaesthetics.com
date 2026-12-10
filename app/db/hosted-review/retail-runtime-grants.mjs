@@ -3,7 +3,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 export function hostedRetailGrantPlan({roleName,organizationId}={}){
  if(typeof roleName!=='string'||!/^oa_[a-z0-9_]{3,59}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Dedicated retail login and clinic required');
  const role='"'+roleName+'"',org="'"+organizationId+"'::uuid",scope='organization_id='+org;
- const names=['retail_pickups','retail_reserved_items','retail_stock_receipts','retail_handoffs','retail_handoff_items'];
+ const names=['retail_pickups','retail_reserved_items','retail_stock_receipts','retail_handoffs','retail_handoff_items','retail_releases','retail_returns','retail_cost_allocations','retail_return_allocations'];
  return [
  `DO $review$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='${roleName}' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit)
@@ -16,14 +16,14 @@ export function hostedRetailGrantPlan({roleName,organizationId}={}){
  THEN RAISE EXCEPTION 'Unsafe retail runtime role'; END IF;
  END $review$;`,
  `CREATE VIEW oa_private.retail_catalog WITH (security_barrier=true) AS SELECT sku,name FROM orange_app.catalog_items WHERE kind='retail' AND active;`,
- `CREATE VIEW oa_private.retail_pickup_status WITH (security_barrier=true) AS SELECT p.organization_id,p.invoice_id,p.order_id,p.member_id,p.admitted_at,c.display_name AS customer_label,h.fulfilled_at,
+ `CREATE VIEW oa_private.retail_pickup_status WITH (security_barrier=true) AS SELECT p.organization_id,p.invoice_id,p.order_id,p.member_id,p.admitted_at,c.display_name AS customer_label,h.fulfilled_at,z.released_at,
   (i.status='paid' AND i.balance_cents=0 AND i.total_cents>0 AND
    (SELECT COALESCE(sum(y.amount_cents),0) FROM public.oa_payments y WHERE y.organization_id=p.organization_id AND y.invoice_id=p.invoice_id AND y.status='succeeded')=i.total_cents
    AND NOT EXISTS(SELECT 1 FROM public.oa_payments y WHERE y.organization_id=p.organization_id AND y.invoice_id=p.invoice_id AND y.status IN ('pending','refunded'))
    AND (p.order_id IS NULL OR (o.status='paid' AND EXISTS(SELECT 1 FROM orange_app.payment_events e WHERE e.order_id=o.id AND e.processor='stripe' AND e.event_type='checkout.session.completed')))) AS settlement_recorded
  FROM oa_private.retail_pickups p JOIN public.oa_contacts c ON c.organization_id=p.organization_id AND c.id=p.contact_id
  JOIN public.oa_invoices i ON i.organization_id=p.organization_id AND i.id=p.invoice_id
- LEFT JOIN orange_app.orders o ON o.id=p.order_id LEFT JOIN oa_private.retail_handoffs h ON h.organization_id=p.organization_id AND h.invoice_id=p.invoice_id WHERE p.organization_id=${org};`,
+ LEFT JOIN orange_app.orders o ON o.id=p.order_id LEFT JOIN oa_private.retail_handoffs h ON h.organization_id=p.organization_id AND h.invoice_id=p.invoice_id LEFT JOIN oa_private.retail_releases z ON z.organization_id=p.organization_id AND z.invoice_id=p.invoice_id WHERE p.organization_id=${org};`,
  // The only privileged read/lock function: fixed clinic, safe search path, exact invoice and
  // optional already-recorded canonical order. No finance writes or arbitrary SQL.
  `CREATE FUNCTION oa_private.lock_retail_settlement(p_invoice uuid,p_order uuid) RETURNS jsonb
@@ -72,6 +72,26 @@ export function hostedRetailGrantPlan({roleName,organizationId}={}){
   RETURN jsonb_build_object('contact_id',inv.contact_id,'member_id',v_member,'items',v_lines);
  END $settlement$;`,
  'REVOKE ALL ON FUNCTION oa_private.lock_retail_settlement(uuid,uuid) FROM PUBLIC;',
+ `CREATE FUNCTION oa_private.lock_retail_refund(p_invoice uuid) RETURNS boolean
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $refund$
+ DECLARE v_org constant uuid:=${org}; inv public.oa_invoices%ROWTYPE; p oa_private.retail_pickups%ROWTYPE; refunded numeric;
+ BEGIN
+  SELECT * INTO p FROM oa_private.retail_pickups WHERE organization_id=v_org AND invoice_id=p_invoice;
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT * INTO inv FROM public.oa_invoices WHERE organization_id=v_org AND id=p_invoice FOR UPDATE;
+  IF NOT FOUND OR inv.status<>'refunded' OR inv.contact_id<>p.contact_id OR inv.balance_cents<>0 OR inv.total_cents<=0 THEN RETURN false; END IF;
+  PERFORM 1 FROM public.oa_payments WHERE organization_id=v_org AND invoice_id=p_invoice FOR UPDATE;
+  SELECT COALESCE(sum(amount_cents),0) INTO refunded FROM public.oa_payments WHERE organization_id=v_org AND invoice_id=p_invoice AND status='refunded';
+  IF refunded<>inv.total_cents OR EXISTS(SELECT 1 FROM public.oa_payments WHERE organization_id=v_org AND invoice_id=p_invoice AND status IN ('succeeded','pending')) THEN RETURN false; END IF;
+  IF p.order_id IS NOT NULL THEN
+   PERFORM 1 FROM orange_app.orders WHERE id=p.order_id AND member_id=p.member_id AND status='refunded' AND total_cents=inv.total_cents FOR UPDATE;
+   IF NOT FOUND THEN RETURN false; END IF;
+  END IF;
+  RETURN true;
+ END $refund$;`,
+ 'REVOKE ALL ON FUNCTION oa_private.lock_retail_refund(uuid) FROM PUBLIC;',
+ `GRANT EXECUTE ON FUNCTION oa_private.lock_retail_refund(uuid) TO ${role};`,
+
  'REVOKE ALL ON oa_private.retail_catalog,oa_private.retail_pickup_status FROM PUBLIC;',
  `GRANT USAGE ON SCHEMA oa_private,public TO ${role};`,
  `GRANT SELECT ON oa_private.callback_staff_directory,oa_private.retail_catalog,oa_private.retail_pickup_status TO ${role};`,
@@ -87,6 +107,6 @@ export function hostedRetailGrantPlan({roleName,organizationId}={}){
  `CREATE POLICY oa_retail_select ON public.oa_inventory_items FOR SELECT TO ${role} USING (${scope});`,
  `CREATE POLICY oa_retail_insert ON public.oa_inventory_items FOR INSERT TO ${role} WITH CHECK (${scope} AND EXISTS(SELECT 1 FROM oa_private.retail_catalog c WHERE c.sku=oa_inventory_items.sku));`,
  `CREATE POLICY oa_retail_select ON public.oa_inventory_movements FOR SELECT TO ${role} USING (${scope});`,
- `CREATE POLICY oa_retail_insert ON public.oa_inventory_movements FOR INSERT TO ${role} WITH CHECK (${scope} AND ((reason='retail_receipt' AND quantity_delta>0) OR (reason='retail_handoff' AND quantity_delta<0)));`
+ `CREATE POLICY oa_retail_insert ON public.oa_inventory_movements FOR INSERT TO ${role} WITH CHECK (${scope} AND ((reason='retail_receipt' AND quantity_delta>0) OR (reason='retail_handoff' AND quantity_delta<0) OR (reason='retail_return' AND quantity_delta>0)));`
  ];
 }
