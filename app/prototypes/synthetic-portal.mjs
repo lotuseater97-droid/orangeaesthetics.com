@@ -2,7 +2,7 @@
 import {pendingRetail,clearImportedRetail} from '/cart-handoff.mjs';
 import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const hostedReview=document.documentElement.dataset.mode==='hosted-review';
-let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false;
+let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false,hostedInvoiceReview=false;
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
@@ -44,7 +44,7 @@ function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
  if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;procurementEnabled=false;paidIvFulfillment=false;staffTimekeeping=false;persistentExpenses=false;persistentRegisters=false;
- guestSearch=accountSearch=pickupOrder=callbackSearch=businessContactSearch='';guestOffset=accountOffset=pickupOffset=callbackOffset=0;callbackFilter='all';guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=hostedReview;hostedViews=[];hostedDrafts=false;hostedRegisterWrites=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
+ guestSearch=accountSearch=pickupOrder=callbackSearch=businessContactSearch='';guestOffset=accountOffset=pickupOffset=callbackOffset=0;callbackFilter='all';guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=hostedReview;hostedViews=[];hostedDrafts=false;hostedRegisterWrites=false;hostedInvoiceReview=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
 function stopReceptionPolling(){
@@ -1344,7 +1344,7 @@ function renderHostedDraftForm(name,options){
   p.append(action('Save reviewed expense draft',()=>{const cents=reviewCents(amount,false);if(!check.checked||!vendor.value||!date.value||cents===null||cents>10000000){setStatus('Choose a supplier, valid date and amount, and review the evidence.');return;}beginWrite('/api/business/expenses',{vendor_id:vendor.value,category:category.value,amount_cents:cents,incurred_on:date.value,reviewed:true});}));
  }else if(name==='invoices'){
   const p=panel('Prepare reviewed invoice draft'),customer=timeSelect('Draft invoice customer',[['','Choose customer'],...options.contacts.map(x=>[x.id,x.display_name])]),item=timeSelect('Draft invoice service',[['','Choose recorded active service'],...options.catalog.filter(x=>x.active).map(x=>[x.code,x.description+' · '+recordedMoney(x.unit_price_cents)])]),quantity=timeInput('number','Draft invoice quantity','1'),date=timeInput('date','Draft invoice due date');
-  quantity.min='1';quantity.max='100';quantity.step='1';p.append(customer,item,quantity,date,el('p','Price is calculated on the server; this draft cannot be issued or paid.','fine'));
+  quantity.min='1';quantity.max='100';quantity.step='1';p.append(customer,item,quantity,date,el('p',hostedInvoiceReview?'Price is calculated on the server. Issue only after reviewed synthetic evidence; never collect money here.':'Price is calculated on the server; this draft cannot be issued or paid.','fine'));
   const check=hostedReviewCheck(p,'I reviewed the invented customer and service evidence.');
   p.append(action('Save reviewed invoice draft',()=>{const n=Number(quantity.value);if(!check.checked||!customer.value||!item.value||!Number.isSafeInteger(n)||n<1||n>100){setStatus('Choose a customer and service, validate quantity and review evidence.');return;}beginWrite('/api/business/invoices',{customer_id:customer.value,currency:'USD',line_items:[{code:item.value,quantity:n}],...(date.value?{due_on:date.value}:{}),reviewed:true});}));
  }
@@ -1380,15 +1380,30 @@ function hostedTaskReview(record,options){
  detail.append(action('Save reviewed task handoff',()=>{if(!f.check.checked||!f.note.value.trim()||(target.value||null)===record.assigned_to){setStatus('Choose a different assignee and review handoff evidence.');return;}beginWrite('/api/business/tasks/'+record.id+'/reassign',{expected_assigned_to:record.assigned_to??null,assignee_id:target.value||null,review_note:f.note.value,reviewed:true});}));p.append(detail);
  return p;
 }
+function hostedInvoiceReviewControls(record){
+ if(!hostedInvoiceReview||!['draft','issued','partially_paid'].includes(record.status))return '—';
+ const p=el('details');p.append(el('summary','Review invoice lifecycle'),el('p','Invented records only. Record evidence of an already received receipt, never collect or return money. Unreviewed historical or commerce-linked invoices are blocked.','fine'));
+ const f=financialReviewFields(p),base='/api/business/invoices/'+record.id;
+ const ready=()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Review the invented invoice evidence first.');return false;}return true;};
+ if(['draft','issued'].includes(record.status)){
+  const changes=record.status==='draft'?[['issued','Issue reviewed synthetic invoice'],['void','Void reviewed synthetic invoice']]:[['void','Void reviewed synthetic invoice']];
+  for(const [to,label] of changes)p.append(action(label,()=>{if(ready())beginWrite(base+'/transition',{expected_status:record.status,to,review_note:f.note.value,reviewed:true});}));
+ }
+ if(['issued','partially_paid'].includes(record.status)){
+  const amount=timeInput('text','Already received synthetic amount USD'),method=timeSelect('Recorded receipt method',[['cash','Cash'],['check','Check'],['other','Other']]);amount.inputMode='decimal';p.append(amount,method);
+  p.append(action('Save reviewed receipt evidence',()=>{const cents=reviewCents(amount,false),balance=Number(record.balance_cents);if(!ready())return;if(cents===null||!Number.isSafeInteger(balance)||cents>balance||cents>10000000){setStatus('Enter a valid invented amount within the recorded balance.');return;}beginWrite(base+'/receipt',{expected_balance_cents:balance,amount_cents:cents,method:method.value,review_note:f.note.value,reviewed:true});}));
+ }
+ return p;
+}
 function renderHostedRegister(name,data,options){
  const p=panel(name==='vendors'?'Recorded suppliers':labels[name]),r=data.records;
- p.append(el('p',(hostedDrafts&&['expenses','invoices'].includes(name)?'Canonical records and reviewed synthetic drafts. No payment, invoice issuance, booking or price activation.':hostedRegisterWrites&&['tasks','vendors'].includes(name)?'Canonical records and reviewed operational actions. No payment or booking.':'Canonical records, read-only review. No payment, booking, price activation or financial posting.')+' Showing up to 100 matching records.','fine'));
+ p.append(el('p',(hostedDrafts&&['expenses','invoices'].includes(name)?(hostedInvoiceReview&&name==='invoices'?'Canonical synthetic invoice review and already-received receipt evidence. No collection, refund execution, booking or price activation.':'Canonical records and reviewed synthetic drafts. No payment, invoice issuance, booking or price activation.'):hostedRegisterWrites&&['tasks','vendors'].includes(name)?'Canonical records and reviewed operational actions. No payment or booking.':'Canonical records, read-only review. No payment, booking, price activation or financial posting.')+' Showing up to 100 matching records.','fine'));
  if(name==='businessContacts'){
   const input=timeInput('search','Find customer contact',businessContactSearch);input.maxLength=80;
   p.append(input,action('Search contacts',()=>{businessContactSearch=input.value.trim();show(name);}),action('Clear search',()=>{businessContactSearch='';show(name);}));
   table(p,['Reference','Customer','Email','Phone'],r.map(x=>[x.id,x.display_name,x.email,x.phone]));
  }else if(name==='businessCatalog')table(p,['Service code','Description','Recorded price','Register state'],r.map(x=>[x.code,x.description,recordedMoney(x.unit_price_cents),x.active?'Active record':'Inactive record']));
- else if(name==='invoices')table(p,['Invoice reference','Status','Recorded total','Recorded balance'],r.map(x=>[x.id,chip(x.status),recordedMoney(x.total_cents),recordedMoney(x.balance_cents)]));
+ else if(name==='invoices')table(p,['Invoice reference','Status','Recorded total','Recorded balance',...(hostedInvoiceReview?['Review']:[])],r.map(x=>[x.id,chip(x.status),recordedMoney(x.total_cents),recordedMoney(x.balance_cents),...(hostedInvoiceReview?[hostedInvoiceReviewControls(x)]:[])]));
  else if(name==='payments'){
   p.append(el('p','Recorded payment evidence only. Status and deposit date are not independent proof of settlement or dated refund allocation. No aggregate revenue is calculated here.','fine'));
   table(p,['Payment reference','Invoice reference','Method','Status','Amount','Recorded date','Deposit date'],r.map(x=>[x.id,x.invoice_id,human(x.method),chip(x.status),recordedMoney(x.amount_cents),textDate(x.created_at),textDate(x.deposited_at)]));
@@ -1486,7 +1501,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;checkoutIntent=false;planIntent=null;}
+ if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;procurementEnabled=session.procurementEnabled===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;persistentRegisters=session.persistentRegisters===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+(hostedReview?' · protected review session':' · synthetic session');nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}

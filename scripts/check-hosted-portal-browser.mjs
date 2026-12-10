@@ -49,7 +49,7 @@ try{
   try{
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    origin='https://127.0.0.1:'+server.address().port;
-   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true});
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true});
    await db.query("INSERT INTO public.oa_vendors(organization_id,name) VALUES($1,'Demo supplier')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_tasks(organization_id,title) VALUES($1,'Demo review task')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-draft','Demo draft service',5000,true)",[f.ids.org]);
@@ -185,6 +185,19 @@ try{
    assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_invoices WHERE status='draft' AND total_cents=10000")).rows[0].n,1);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
    await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'invoices');assert.match(await owner.locator('#content').innerText(),/\$100\.00/);
+   const manualInvoice=(await db.query("SELECT id FROM public.oa_invoices WHERE status='draft' AND total_cents=10000")).rows[0].id;
+   const invoiceRow=owner.locator('tbody tr').filter({hasText:manualInvoice});assert.equal(await invoiceRow.count(),1);
+   async function reviewInvoice(note){await invoiceRow.getByText('Review invoice lifecycle',{exact:true}).click();await invoiceRow.getByLabel('Invented accounting review note').fill(note);await invoiceRow.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();}
+   await reviewInvoice('Invented invoice review');
+   await invoiceRow.getByRole('button',{name:'Issue reviewed synthetic invoice',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   assert.match(await invoiceRow.innerText(),/issued/);
+   await reviewInvoice('Invented already received cash evidence');
+   await invoiceRow.getByLabel('Already received synthetic amount USD').fill('40.00');
+   await invoiceRow.getByRole('button',{name:'Save reviewed receipt evidence',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   assert.match(await invoiceRow.innerText(),/partially paid|partially_paid/);assert.match(await invoiceRow.innerText(),/\$60\.00/);
+   await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'invoices');assert.match(await invoiceRow.innerText(),/\$60\.00/);
+   const evidence=(await db.query("SELECT amount_cents,method,status FROM public.oa_payments WHERE invoice_id=$1",[manualInvoice])).rows;assert.equal(evidence.length,1);assert.equal(Number(evidence[0].amount_cents),4000);assert.equal(evidence[0].method,'cash');assert.equal(evidence[0].status,'succeeded');
+   await go(owner,'payments');assert.match(await owner.locator('#content').innerText(),/\$40\.00/);
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);
@@ -238,17 +251,17 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.appointment_arrivals WHERE appointment_id=$1',[booked[0].id])).rows[0].n,1);
    assert.deepEqual((await db.query('SELECT service_request_id,status FROM oa_private.callback_notification_outbox')).rows,notice);
    await layout(publicPage);
-   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,1); // exactly the deliberate synthetic receipt; public callback creates none
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,noPaymentsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival and held notification.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification and reviewed synthetic invoice/receipt evidence.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

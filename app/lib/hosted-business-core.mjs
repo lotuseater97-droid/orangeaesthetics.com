@@ -5,6 +5,7 @@ import {createOwnerReadStack} from './owner-read-stack.mjs';
 import {createPostgresBusinessWriteStack} from './postgres-business-write-stack.mjs';
 import {BusinessError} from './business-api.mjs';
 import {createHostedBusinessRegisterWrites} from './hosted-business-register-writes.mjs';
+import {createHostedManualInvoiceReview} from './hosted-manual-invoice-review.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const registerResponse=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const registerPlans=Object.freeze({
@@ -34,7 +35,8 @@ export function createHostedWorkforceVerifier({issuer,audience,jwksUrl,organizat
   return {user_id:row.user_id,organization_id:row.organization_id,active:true,role:row.role};
  };
 }
-export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet}={}){
+export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet,allowSyntheticInvoiceReview=false}={}){
+ if(typeof allowSyntheticInvoiceReview!=='boolean'||allowSyntheticInvoiceReview&&!reviewWritePool)throw TypeError('Explicit manual invoice review writer required');
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function')throw TypeError('Trusted server database pool required');
  const origin=new URL(allowedOrigin);
  if(origin.protocol!=='https:'||origin.origin!==allowedOrigin||origin.username||origin.password)throw Error('Explicit HTTPS origin required');
@@ -49,6 +51,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
  if(reviewWritePool!==undefined&&(reviewWritePool===pool||typeof reviewWritePool.connect!=='function'||typeof reviewWritePool.query!=='function'))throw TypeError('Separate restricted draft write pool required');
  const reviewedWrite=reviewWritePool?createPostgresBusinessWriteStack({pool:reviewWritePool,verifySession:verifyOwner,queryMembership:query,readOnlyCatalogSnapshot:true}):null;
  const registerWrite=reviewWritePool?createHostedBusinessRegisterWrites({pool:reviewWritePool,organizationId}):null;
+ const invoiceReview=allowSyntheticInvoiceReview?createHostedManualInvoiceReview({pool:reviewWritePool,organizationId}):null;
  // Explicit protected business register read surface. Keep the earlier read stack and draft service contracts.
  async function handleRegisters(request){
   const reply=(status,error)=>registerResponse(status,{error});
@@ -77,8 +80,10 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    const url=new URL(request.url),h=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const match=/^\/api\/business\/expenses\/([0-9a-f-]+)\/transition$/i.exec(url.pathname);
    const taskMatch=/^\/api\/business\/tasks\/([0-9a-f-]+)\/(transition|reassign)$/i.exec(url.pathname);
+   const invoiceMatch=/^\/api\/business\/invoices\/([0-9a-f-]+)\/(transition|receipt)$/i.exec(url.pathname);
+   if(invoiceMatch&&!invoiceReview)return reply(404,'NOT_FOUND');
    const taskRoute=url.pathname==='/api/business/tasks'||!!taskMatch,vendorRoute=url.pathname==='/api/business/vendors';
-   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match&&!taskRoute&&!vendorRoute)return reply(404,'NOT_FOUND');
+   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match&&!taskRoute&&!vendorRoute&&!invoiceMatch)return reply(404,'NOT_FOUND');
    if(request.method!=='POST')return reply(405,'METHOD_NOT_ALLOWED');
    if(url.origin!==allowedOrigin||h('origin')!==allowedOrigin||(h('sec-fetch-site')!==null&&h('sec-fetch-site')!=='same-origin'&&h('sec-fetch-site')!=='none'))return reply(403,'FORBIDDEN');
    if(url.search)return reply(400,'VALIDATION');
@@ -94,7 +99,9 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    const exact=(value,keys,optional=[])=>value&&typeof value==='object'&&!Array.isArray(value)&&keys.every(k=>Object.hasOwn(value,k))&&Object.keys(value).every(k=>keys.includes(k)||optional.includes(k));
    const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
    let result;
-   if(taskRoute||vendorRoute){
+   if(invoiceMatch){
+    result=await invoiceReview({actor,action:invoiceMatch[2]==='transition'?'invoice_change':'invoice_receipt',id:invoiceMatch[1],payload,key});
+   }else if(taskRoute||vendorRoute){
     const action=vendorRoute?'vendor_create':!taskMatch?'task_create':taskMatch[2]==='transition'?'task_change':'task_reassign';
     result=await registerWrite({actor,action,id:taskMatch?.[1]??null,payload,key});
    }else if(match){

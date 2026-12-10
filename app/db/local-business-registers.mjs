@@ -1,6 +1,6 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
-import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed} from '../lib/business-register-policy.mjs';
+import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed,manualInvoiceTransitionAllowed,manualReceiptMethods} from '../lib/business-register-policy.mjs';
 import {cashDepositEvidence} from './local-cash-deposit-evidence.mjs';
 import {merchantEvidence} from './local-merchant-evidence.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
@@ -24,7 +24,7 @@ const guard=(a,roles=staff)=>{if(a?.organization_id!==org||a.active!==true||a.mf
 const note=isReviewNote;
 const number=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid recorded quantity or money');return n;};
 const dueDate=v=>{if(v===null)return null;try{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))throw Error();return parseBusinessLocalTime(v+'T23:59');}catch{fail('VALIDATION','Valid Pacific due date required');}};
-const paymentMethods=['cash','check','other'];
+const paymentMethods=manualReceiptMethods;
 const ordinaryExpenseCategories=['supplies','rent','utilities','marketing','insurance','professional_services','software','other','equipment'];
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const skincare=new Map(referenceCartCatalog.filter(x=>x.kind==='retail').map(x=>[x.sku,x]));
@@ -164,7 +164,7 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
  }
  async function invoiceChange(actor,p){
   guard(actor,['owner']);
-  if(!uuid.test(p.id??'')||!['draft','issued'].includes(p.expected_status)||!['issued','void'].includes(p.to)||p.expected_status==='issued'&&p.to!=='void'||p.reviewed!==true||!note(p.review_note))fail('VALIDATION','Reviewed invoice status change required');
+  if(!uuid.test(p.id??'')||!manualInvoiceTransitionAllowed(p.expected_status,p.to)||p.reviewed!==true||!note(p.review_note))fail('VALIDATION','Reviewed invoice status change required');
   return action(actor,'invoice_change',p,['owner'],async q=>{
    const {row,recon}=await lockedManualInvoice(q,p.id);
    if(row.status!==p.expected_status||recon.observed_succeeded_cents!==0||recon.observed_refunded_cents!==0)fail('CONFLICT','Invoice changed or has payment history');
