@@ -1,0 +1,59 @@
+name: Receptionist own combined CPU runtime resource probe
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_runtime_probe.py'
+      - 'app/receptionist/oa_voice_runtime.py'
+      - '.github/workflows/receptionist-own-runtime-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install only numeric runtime dependencies, no training packages
+        run: python -m pip install 'numpy==2.2.6' 'onnxruntime==1.21.0' 'psutil==6.1.1'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-int8-diagnostic
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: .oa-runtime/asr
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-voice-export
+          run-id: 48511275912
+          github-token: ${{ github.token }}
+          path: .oa-runtime/voice
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-v8-paired-controller-pcm
+          run-id: 48501230386
+          github-token: ${{ github.token }}
+          path: .oa-runtime/pcm
+      - name: Prepare exact saved synthetic case mapping
+        shell: bash
+        run: node app/receptionist/oa-sequence-cases.mjs > .oa-runtime/cases.json
+      - name: Measure actual own listening and speaking inference together
+        run: python app/receptionist/oa_runtime_probe.py --synthetic --asr .oa-runtime/asr --voice .oa-runtime/voice --pcm-root .oa-runtime/pcm --cases .oa-runtime/cases.json --out .oa-runtime/measure.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-own-combined-resource-${{ matrix.os }}
+          path: .oa-runtime/measure.json
+          retention-days: 14
