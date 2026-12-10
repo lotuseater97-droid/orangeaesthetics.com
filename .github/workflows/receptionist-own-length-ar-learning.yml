@@ -1,0 +1,80 @@
+name: Receptionist own count-guided AR EOS listener
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_length_ar*.py'
+      - '.github/workflows/receptionist-own-length-ar-learning.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  learn:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install CPU-only numeric libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_length_ar_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-more-shards
+          run-id: 48511275792
+          github-token: ${{ github.token }}
+          path: /tmp/oa-extension
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-segment-training
+          run-id: 48524953762
+          github-token: ${{ github.token }}
+          path: /tmp/oa-split
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-slot-training
+          run-id: 48525693430
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - name: Resume exact learned-length weights and optimizer; train count-guided AR and EOS
+        timeout-minutes: 18
+        run: python app/receptionist/oa_length_ar_train.py --synthetic --base /tmp/oa-base --extension /tmp/oa-extension --prior /tmp/oa-prior --split /tmp/oa-split --out /tmp/oa-length-ar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-length-ar-training
+          path: /tmp/oa-length-ar/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-v8-paired-controller-pcm
+          run-id: 48501230386
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v8-pcm
+      - name: Compare count-guided free-running decoding on exact unchanged development recordings
+        run: |
+          node app/receptionist/oa-sequence-cases.mjs > /tmp/oa-cases.json
+          python app/receptionist/oa_length_ar_eval.py --synthetic --training /tmp/oa-length-ar --base /tmp/oa-base/manifest.json --pcm /tmp/oa-v8-pcm --cases /tmp/oa-cases.json --out /tmp/oa-length-ar-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-length-ar-fixed-evaluation
+          path: /tmp/oa-length-ar-eval/
+          retention-days: 14
+          if-no-files-found: warn
