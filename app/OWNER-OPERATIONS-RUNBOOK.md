@@ -36,3 +36,9 @@ Daily workflow:
 6. Review procurement, staffing, financial and membership workspaces using invented data. Reconcile original evidence rather than creating replacement ledgers. Final profit, actual payroll compliance and lawful credit forfeiture are not established by the rehearsal.
 
 Before authorized staging, obtain the approvals in governance/HUMAN-GATES.md, confirm exact candidate SHA and completed regression results, verify dedicated identity/hosting/database and backup/rollback, and rehearse staff operations with fake records. Actual QR hardware, external notification delivery, merchant test-mode acceptance and clinical/commercial policies need separate approved tests. Do not deploy the disposable fixture or enter actual customer records.
+
+### Standalone workforce rehearsal entrypoint (candidate)
+
+The existing member-demo launcher now supports explicit four-role rehearsal: OA_DEMO_WORKFORCE_REHEARSAL=1 with four distinct generated fixture tokens (owner, manager, clinician and MA) and the existing disposable flags. See [server README](server/README.md#standalone-four-workforce-role-operational-rehearsal) for launch commands. Register the member separately using a fictional demo- username; do not share owner credentials among roles.
+
+In one running session, rehearse member callback -> manager contact and agreed booking -> reception arrival -> assigned clinician review and permitted simulated completion, and separately owner stock receipt -> simulated retail purchase -> manager pickup. Exercise staff clock/break and owner gross-pay preparation if explicitly enabled. Verify owner-only accounting and customer access are denied to other roles, and member self-scheduling remains disabled. Existing browser evidence is not human operational acceptance; record actual observations against the candidate SHA. On stop the generated database is discarded. Never start the fixture with real credentials or records.

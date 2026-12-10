@@ -125,3 +125,27 @@ Refund accounting reviews retain revisions and require the current review ID for
 ### Persistent business registers and expense evidence
 
 Primary disposable workforce reads persistent appointment, task, inventory, invoice and receipt lists. Owner/manager create invented tasks; assigned clinician updates remain scoped. Owner invoice drafts use a fixed invented administrative price for test rehearsal only. Reviewed manual receipts record fictional already-received amounts against outstanding non-commerce invoices; linked checkout payments/refunds remain governed by the original ledger. Inventory receives stock through existing controls and links exact approved/paid supplier expenses to known-cost receipts without duplicate movements or deductions. Staff payroll retains and reopens premium approvals, revalidates current export identity and matches exact whole-workweek gross expenses. Corrected match evidence retained. Supplier/payroll coverage is current evidence, not complete profit or historical balances. No production payments, payroll or clinical authorization.
+
+### Standalone four-workforce-role operational rehearsal
+
+Use the existing isolated PostgreSQL 16 service (loopback 55432, the documented disposable fixture configuration), Node 22 and the checked-in lockfile. Never use a hosted or business database. The same persistent demo database is shared by the separate owner, manager, clinician and medical-assistant browser sessions and newly registered fake members. No production changes; simulated MFA is not real workforce authentication.
+
+In a private PowerShell session from the repository root, after the disposable PostgreSQL service is running:
+
+```powershell
+npm ci --prefix app --ignore-scripts --no-audit --no-fund
+$env:OA_SYNTHETIC_BACKEND = '1'
+$env:OA_DISPOSABLE_POSTGRES = '1'
+$env:OA_DEMO_WORKFORCE_REHEARSAL = '1'
+$env:OA_SYNTHETIC_OWNER_TOKEN = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))"
+$env:OA_SYNTHETIC_MANAGER_TOKEN = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))"
+$env:OA_SYNTHETIC_CLINICIAN_TOKEN = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))"
+$env:OA_SYNTHETIC_MA_TOKEN = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))"
+$env:OA_DEMO_CHECKOUT_SIMULATION = '1'
+$env:OA_DEMO_RETAIL_OPERATIONS = '1'
+$env:OA_DEMO_STAFF_TIMEKEEPING = '1'
+$env:OA_DEMO_EXPENSE_OPERATIONS = '1'
+npm run start:member-demo --prefix app/server
+```
+
+Generate fresh independent tokens, not actual passwords or provider credentials. To enter each role, copy its local environment value privately before starting the server and enter it into the existing fixture-token field at the printed /portal URL, then choose Open workspace. Use separate browser profiles or private windows as needed; create a new demo- member account through the existing member form. Never put tokens in GitHub, screenshots, shared messages, URLs or log files. Sessions expire after eight hours; the browser retains a token only in memory. Closing the server destroys the disposable data and roles; do not use this as durable business storage. Without the workforce flag, the existing owner-only or member-only behavior remains. Without the individual feature flags, simulated checkout/stock, timekeeping and expense workflows remain off. Member self-scheduling stays disabled. Follow the [owner operations runbook](../OWNER-OPERATIONS-RUNBOOK.md). No Stripe or hosted database credentials are needed or accepted.

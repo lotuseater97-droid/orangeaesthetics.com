@@ -7,6 +7,7 @@ import {createLocalMemberAuth} from '../db/local-member-auth.mjs';
 import {createLocalStripeMembershipBridge} from '../db/local-stripe-membership-bridge.mjs';
 import {createStripeTestMembershipSessionAdapter} from '../lib/stripe-test-session.mjs';
 import {startLocalBackend} from '../server/local-backend.mjs';
+import {startMemberDemo} from '../server/member-demo.mjs';
 import {syntheticIds as i} from '../lib/synthetic-business-store.mjs';
 import worker from '../../worker.mjs';
 import {seedMemberDashboard} from './fixtures/member-dashboard-fixture.mjs';
@@ -2107,4 +2108,33 @@ test('staff-only reviewed callback rescheduling retains original booking identit
  const q='/api/staff/service-requests?',page1=(await api(q+new URLSearchParams({status:'closed',search:'demo-page-'}))).json.requests,page2=(await api(q+new URLSearchParams({status:'closed',search:'demo-page-',offset:100}))).json.requests;
  assert.equal(page1.records.length,100);assert.equal(page1.next_offset,100);assert.equal(page2.records.length,1);assert.equal(page2.next_offset,null);assert.ok(!page1.records.some(r=>r.id===page2.records[0].id));assert.deepEqual(page1.summary,await auth.serviceRequests.summary(manager));
  assert.equal((await api(q+'status=bad')).status,400);assert.equal((await api(q+'status=closed',tokens.ma)).status,403);
+});
+
+test('standalone member-demo entrypoint supports actual independent workforce sessions and registered members',async t=>{
+ const keys=['OA_SYNTHETIC_OWNER_TOKEN','OA_SYNTHETIC_MANAGER_TOKEN','OA_SYNTHETIC_CLINICIAN_TOKEN','OA_SYNTHETIC_MA_TOKEN'];
+ const tokens=Object.fromEntries(keys.map(k=>[k,randomBytes(32).toString('base64url')]));
+ const runtime=await startMemberDemo({env:{...process.env,...tokens,OA_SYNTHETIC_BACKEND:'1',OA_DISPOSABLE_POSTGRES:'1',OA_SYNTHETIC_PORT:'0',OA_DEMO_WORKFORCE_REHEARSAL:'1',OA_DEMO_CHECKOUT_SIMULATION:'1',OA_DEMO_RETAIL_OPERATIONS:'1',OA_DEMO_STAFF_TIMEKEEPING:'1',OA_DEMO_EXPENSE_OPERATIONS:'1'}});
+ t.after(()=>runtime.close());
+ const call=async(path,token,body)=>{
+  const res=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
+  return {status:res.status,json:await res.json()};
+ };
+ assert.match(runtime.origin,/^http:\/\/127\.0\.0\.1:\d+$/);
+ const health=await call('/api/health');
+ assert.equal(health.json.production,false);assert.equal(health.json.memberRegistration,true);assert.equal(health.json.guestPurchaseSimulation,true);
+ const roles=['owner','manager','clinician','ma'];
+ for(let index=0;index<keys.length;index++){
+  const token=tokens[keys[index]],session=await call('/api/private/session',token);
+  assert.equal(session.status,200);assert.equal(session.json.role,roles[index]);assert.equal(session.json.persistentRegisters,true);
+  assert.equal((await call('/api/owner/overview',token)).status,index===0?200:403);
+ }
+ assert.equal((await call('/api/private/session',randomBytes(32).toString('base64url'))).status,401);
+ const username=name(),password=fakePassword();
+ assert.equal((await call('/api/demo-member/signup',null,{username,password,plan_interest:'undecided'})).status,200);
+ const login=await call('/api/demo-member/login',null,{username,password});
+ assert.equal(login.status,200);
+ assert.equal((await call('/api/private/session',login.json.token)).json.role,'member');
+ assert.equal((await call('/api/owner/overview',login.json.token)).status,403);
+ assert.equal((await call('/api/member/appointment-options',login.json.token)).status,403);
+ assert.equal((await call('/api/checkout',tokens[keys[0]])).status,404);
 });
