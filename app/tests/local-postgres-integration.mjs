@@ -2,9 +2,11 @@
 // No opt-out/skip; requires a disposable service, never a hosted account.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {generateKeyPair,SignJWT} from 'jose';
 import {createHostedBusinessCore} from '../lib/hosted-business-core.mjs';
+import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
+import {hostedCallbackGrantPlan} from '../db/hosted-review/callback-runtime-grants.mjs';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
 import {createPostgresBusinessWriteStack} from '../lib/postgres-business-write-stack.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
@@ -154,7 +156,7 @@ test('schema-only recovered baseline and hosted business core compose under sign
  const {publicKey,privateKey}=await generateKeyPair('RS256');
  const issue=({subject='demo-owner',mfa=true,expires='5m',tokenIssuer=issuer,tokenAudience=audience,extras={}}={})=>new SignJWT({...extras,amr:mfa?['pwd','mfa']:['pwd']}).setProtectedHeader({alg:'RS256'}).setSubject(subject).setIssuer(tokenIssuer).setAudience(tokenAudience).setIssuedAt().setExpirationTime(expires).sign(privateKey);
  await q("INSERT INTO public.oa_organizations(id,name) VALUES ($1,'Demo A'),($2,'Demo B')",[i.org,i.other]);
- for(const [user,org,role,subject] of [[i.owner,i.org,'owner','demo-owner'],[i.clinician,i.org,'clinician','demo-clinician'],[i.otherOwner,i.other,'owner','demo-other']]){
+ for(const [user,org,role,subject] of [[i.owner,i.org,'owner','demo-owner'],[i.clinician,i.org,'clinician','demo-clinician'],[i.otherOwner,i.other,'owner','demo-other'],[i.ma,i.org,'manager','demo-manager']]){
   await q('INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES ($1,$2,$3,true)',[user,issuer,subject]);
   await q('INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES ($1,$2,$3)',[org,user,role]);
  }
@@ -177,6 +179,10 @@ test('schema-only recovered baseline and hosted business core compose under sign
  assert.deepEqual(new Set(owned.json.records.map(x=>x.id)),new Set([i.a1,i.a2]));
  assert.deepEqual((await read(clinician)).json.records.map(x=>x.id),[i.a1]);
  assert.equal((await read(clinician,'invoices')).status,403);
+ const manager=await issue({subject:'demo-manager'});
+ assert.equal((await read(manager)).status,200);
+ assert.equal((await read(manager,'invoices')).status,403);
+ await assert.rejects(()=>core.createExpenseDraft({token:manager,payload:{vendor_id:i.vendor,category:'supplies',amount_cents:10,incurred_on:'2026-12-09'},idempotency_key:'hosted_manager_forbidden_001'}),{code:'FORBIDDEN'});
  const expense=await core.createExpenseDraft({token:owner,payload:{vendor_id:i.vendor,category:'supplies',amount_cents:1234,incurred_on:'2026-12-09'},idempotency_key:'hosted_core_expense_001'});
  assert.equal(expense.status,'draft');
  assert.equal((await core.createExpenseDraft({token:owner,payload:{vendor_id:i.vendor,category:'supplies',amount_cents:1234,incurred_on:'2026-12-09'},idempotency_key:'hosted_core_expense_001'})).id,expense.id);
@@ -190,4 +196,72 @@ test('schema-only recovered baseline and hosted business core compose under sign
  await assert.rejects(()=>db.migrate(),{code:'42P06'});
  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_expenses'),1);
  assert.equal(await scalar('SELECT count(*)::int FROM public.oa_invoices'),1);
+});
+
+test('hosted callback workflow reuses canonical member identities and restricted clinic runtime',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-callback-candidate'});t.after(()=>db.close());
+ const q=db.query,scalar=async(sql,params=[])=>Object.values((await q(sql,params)).rows[0])[0];
+ const issuer='https://identity.example.invalid',allowedOrigin='https://clinic.example.invalid';
+ const {publicKey,privateKey}=await generateKeyPair('RS256');
+ const issue=(subject,audience,mfa=false)=>new SignJWT({amr:mfa?['pwd','mfa']:['pwd'],role:'owner',organization_id:i.other}).setProtectedHeader({alg:'RS256'}).setSubject(subject).setIssuer(issuer).setAudience(audience).setIssuedAt().setExpirationTime('5m').sign(privateKey);
+ const memberA=u(100),memberB=u(101),memberOther=u(102),contactB=u(103),unmapped=u(104),guest=u(105),guestBooking=u(106);
+ await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Demo A'),($2,'Demo B')",[i.org,i.other]);
+ await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Member A'),($3,$2,'Member B'),($4,$5,'Other member')",[i.contact,i.org,contactB,i.otherContact,i.other]);
+ for(const [id,subject,org,contact] of [[memberA,'member-a',i.org,i.contact],[memberB,'member-b',i.org,contactB],[memberOther,'member-other',i.other,i.otherContact]]){
+  await q("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,$2,$2,'active')",[id,subject]);
+  await q("INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)",[org,id,contact,issuer]);
+ }
+ await q("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,'unmapped','Unmapped','active')",[unmapped]);
+ for(const [id,subject,org,role] of [[i.owner,'owner',i.org,'owner'],[i.ma,'manager',i.org,'manager'],[i.clinician,'clinician',i.org,'clinician'],[i.otherOwner,'other-owner',i.other,'owner']]){
+  await q("INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,$3,true)",[id,issuer,subject]);
+  await q("INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES($1,$2,$3)",[org,id,role]);
+ }
+ await q("INSERT INTO oa_private.service_requests(id,organization_id,guest_name,guest_email,request_id,service_code,callback_phone,created_at,status) VALUES($1,$2,'Demo Guest','demo@example.invalid',gen_random_uuid(),'laser','202-555-0103',now(),'closed')",[guest,i.org]);
+ await q("INSERT INTO public.oa_appointments(id,organization_id,contact_id,service_code,requested_at,status) VALUES($1,$2,$3,'laser',now(),'confirmed')",[guestBooking,i.org,i.contact]);
+ await q("INSERT INTO oa_private.appointment_requests(organization_id,appointment_id,guest_service_request_id,request_id) VALUES($1,$2,$3,gen_random_uuid())",[i.org,guestBooking,guest]);
+ await q("INSERT INTO oa_private.service_requests(organization_id,member_id,request_id,service_code,callback_phone,created_at) VALUES($1,$2,gen_random_uuid(),'laser','202-555-0199',now())",[i.other,memberOther]);
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org}))await query(sql);});
+ const pool=db.runtimePool,run=(sql,params=[])=>pool.query(sql,params);
+ assert.equal((await run('SELECT current_user AS role')).rows[0].role,db.runtimeRole);
+ assert.equal((await run('SELECT count(*)::int AS n FROM oa_private.service_requests WHERE organization_id=$1',[i.other])).rows[0].n,0);
+ assert.equal((await run('SELECT count(*)::int AS n FROM oa_private.callback_member_directory')).rows[0].n,2);
+ for(const sql of ['SELECT * FROM orange_app.members','SELECT * FROM orange_app.orders','SELECT * FROM oa_private.member_business_links','SELECT * FROM oa_private.workforce_identities','SELECT * FROM public.oa_payments','SELECT * FROM public.oa_expenses','DELETE FROM oa_private.service_requests','UPDATE oa_private.service_requests SET callback_phone=\'202-555-0199\'','UPDATE oa_private.service_request_events SET to_status=\'closed\''])await assert.rejects(()=>run(sql),{code:'42501'});
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.service_requests')),{code:'42501'});
+ const core=createHostedCallbackCore({pool,organizationId:i.org,allowedOrigin,workforce:{issuer,audience:'workforce',jwksUrl:issuer+'/jwks',keySet:publicKey},member:{issuer,audience:'member',jwksUrl:issuer+'/jwks',keySet:publicKey}});
+ const call=async(path,token,body,extra={})=>{const result=await core.handle({method:body===undefined?'GET':'POST',url:allowedOrigin+path,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:allowedOrigin,'content-type':'application/json'}),...extra},...(body===undefined?{}:{rawBody:JSON.stringify(body)})});return {status:result.status,headers:result.headers,json:JSON.parse(result.body)};};
+ const memberPath='/api/member/service-requests',staffPath='/api/staff/service-requests';
+ const a=await issue('member-a','member'),b=await issue('member-b','member'),staff=await issue('manager','workforce',true);
+ assert.equal((await call(memberPath)).status,401);
+ assert.equal((await call(staffPath,a)).status,401);
+ assert.equal((await call(staffPath,await issue('manager','workforce'))).status,401);
+ assert.equal((await call(staffPath,await issue('clinician','workforce',true))).status,403);
+ assert.equal((await call(staffPath,await issue('other-owner','workforce',true))).status,401);
+ assert.equal((await call(memberPath,await issue('member-other','member'))).status,401);
+ assert.equal((await call(memberPath,await issue('unmapped','member'))).status,401);
+ const input={service_code:'iv_wellness',callback_phone:'202-555-0101',request_id:randomUUID()};
+ const [one,two]=await Promise.all([call(memberPath+'/create',a,input),call(memberPath+'/create',a,input)]);
+ assert.equal(one.status,200);assert.equal(two.status,200);const id=one.json.request.id;assert.equal(two.json.request.id,id);
+ assert.equal((await call(memberPath+'/create',a,{...input,callback_phone:'202-555-0102'})).status,409);
+ assert.equal((await call(memberPath+'/create',a,{...input,member_id:memberB})).status,400);
+ assert.equal((await call(memberPath+'/create',a,input,{origin:'https://wrong.example.invalid'})).status,403);
+ assert.equal((await call(memberPath+'/create',a,input,{'content-type':'text/plain'})).status,415);
+ assert.equal((await call(memberPath,a)).json.requests.booking,'disabled');
+ assert.equal((await call(memberPath,b)).json.requests.records.length,0);
+ const queue=await call(staffPath+'?search=member-a',staff);assert.equal(queue.status,200);assert.equal(queue.headers['cache-control'],'no-store');assert.deepEqual(queue.json.requests.records.map(r=>r.id),[id]);
+ assert.equal((await call(staffPath+'?status=closed',staff)).json.requests.records[0].appointment_id,guestBooking);
+ assert.equal((await call(staffPath+'/summary',staff)).json.summary.awaiting,1);
+ assert.equal((await call(staffPath+'/change',staff,{id,from_status:'new',to_status:'contacted'})).status,200);
+ assert.equal((await call(staffPath+'/change',staff,{id,from_status:'new',to_status:'closed'})).status,409);
+ assert.equal((await call(staffPath+'/summary',staff)).json.summary.contacted,1);
+ assert.equal((await call(staffPath+'/book',staff,{})).status,404);
+ assert.equal((await call('/api/member/appointment-options',a)).status,404);
+ assert.equal((await call('/api/appointment-request',null,{})).status,404);
+ assert.equal(await scalar("SELECT count(*)::int FROM oa_private.service_request_events WHERE service_request_id=$1",[id]),2);
+ assert.equal(await scalar("SELECT count(*)::int FROM public.oa_appointments"),1);
+ assert.equal(await scalar("SELECT count(*)::int FROM orange_app.payment_events"),0);
+ await q("UPDATE oa_private.member_business_links SET active=false WHERE member_id=$1",[memberA]);
+ assert.equal((await call(memberPath,a)).status,401);
+ await q("UPDATE public.oa_team_members SET active=false WHERE organization_id=$1 AND user_id=$2",[i.org,i.ma]);
+ assert.equal((await call(staffPath,staff)).status,401);
+ assert.equal(await scalar("SELECT count(*)::int FROM oa_private.service_requests"),3);
 });
