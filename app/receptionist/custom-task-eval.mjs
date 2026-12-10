@@ -15,7 +15,7 @@ import {withNoise} from "./holdout-evaluate.mjs";
 const cases=[...TASKS.flatMap(t=>t.turns.map(x=>({lang:t.lang,phrase:x.phrase}))),...NEGATIVES.map(({lang,phrase})=>({lang,phrase}))];
 if(process.argv[2]==="--cases"){console.log(JSON.stringify(cases));process.exit(0)}
 const [flag,modelDir,fixtureDir,profile="v1-distinct-synthesizer"]=process.argv.slice(2);
-if(flag!=="--synthetic"||!modelDir||!fixtureDir||!["v1-distinct-synthesizer","v1-v8-regression","v2-v8-regression","v1-v8-development-speaker","v2-v8-development-speaker"].includes(profile))throw Error("Explicit synthetic model and PCM paths required");
+if(flag!=="--synthetic"||!modelDir||!fixtureDir||!["v1-distinct-synthesizer","v1-v8-regression","v2-v8-regression","v1-v8-development-speaker","v2-v8-development-speaker","v3-v8-regression","v3-v8-development-speaker"].includes(profile))throw Error("Explicit synthetic model and PCM paths required");
 const audio=cases.map((_,i)=>{const b=readFileSync(join(fixtureDir,i+".pcm"));assert.ok(b.length>0&&b.length<=128000&&b.length%2===0);return b});
 const manifest=JSON.parse(readFileSync(join(fixtureDir,"manifest.json"),"utf8"));
 assert.equal(manifest.synthetic,true);assert.equal(manifest.mode,"recognition");assert.equal(manifest.records.length,audio.length);
@@ -27,15 +27,16 @@ const startupMs=Math.round(performance.now()-startup);
 const now=Date.now(),names=["botox","dysport","xeomin","fillers","microneedling","prp","laser","iv","nad"];
 const catalog=new ApprovedCatalog({synthetic:true,snapshot:{synthetic:true,approved:true,approvedBy:"demo-staff-manager",version:1,validFrom:now-1000,expiresAt:now+86400000,services:names.map((key,i)=>({key,info:{en:"Example service",es:"Servicio de ejemplo"},price:{amountCents:1000+i*100,currency:"USD",unit:"treatment"}}))}});
 const digit=d=>encodeFrame(3,Buffer.from(d)),state=(store,call)=>JSON.parse(store.db.prepare("SELECT state FROM sessions WHERE id=?").get("call:"+call.id).state);
-const rows=[],timings=[];let failures=0,peakRssKiB=0,cpuSeconds=0;
+const rows=[],timings=[];let failures=0,peakRssKiB=0,cpuSeconds=0,activeFixture=null;
 async function start(store,lang){
  const call=new DemoCall({synthetic:true,store,autoTurns:true,synthesize:async()=>Buffer.alloc(320),recognize:async req=>{
   const t=performance.now();
-  try{const r=await worker.recognize(req);timings.push({lang:req.lang,context:req.context,ms:Math.round(performance.now()-t),inferenceMs:r.inferenceMs,decision:r.decision,classId:r.classId,score:r.modelScore,margin:r.margin});peakRssKiB=Math.max(peakRssKiB,r.peakRssKiB??0);cpuSeconds=Math.max(cpuSeconds,r.cpuSeconds??0);return r}catch(e){failures++;throw e}
+  try{const r=await worker.recognize(req);timings.push({fixture:activeFixture,lang:req.lang,context:req.context,ms:Math.round(performance.now()-t),inferenceMs:r.inferenceMs,decision:r.decision,classId:r.classId,score:r.modelScore,margin:r.margin});peakRssKiB=Math.max(peakRssKiB,r.peakRssKiB??0);cpuSeconds=Math.max(cpuSeconds,r.cpuSeconds??0);return r}catch(e){failures++;throw e}
  }});
  await call.feed(encodeFrame(1,Buffer.alloc(16,1)));if(lang==="es")await call.feed(digit("9"));return call
 }
 async function speak(call,index,condition){
+ activeFixture={index,condition,phrase:cases[index].phrase};
  let buf=condition==="clean"?audio[index]:muLawRoundTrip(withNoise(audio[index],12,24117+index));
  const out=[];
  for(let offset=0;offset<buf.length&&!call.closed;offset+=320)out.push(...await call.feed(encodeFrame(16,buf.subarray(offset,offset+320))));
@@ -88,7 +89,7 @@ try{
     const r=await speak(c,offset+i,condition),after=state(store,c);
     assert.ok(!r?.requestId&&!r?.message?.includes("USD")&&!store.inbox().length,"Negative unconfirmed result");
     const falseAccept=!!r&&(r.action!=="reply"||after.phase!==before.phase||after.service!==before.service||after.kind!==before.kind||after.retries<=before.retries);
-    const row={condition,lang:item.lang,negative:true,phase:item.phase,falseAccept};rows.push(row);console.log("CUSTOM_NEGATIVE "+JSON.stringify(row));
+    const row={condition,lang:item.lang,negative:true,phase:item.phase,phrase:item.phrase,falseAccept};rows.push(row);console.log("CUSTOM_NEGATIVE "+JSON.stringify(row));
     if(!c.closed)await c.feed(encodeFrame(0))
    }finally{store.close()}
   }

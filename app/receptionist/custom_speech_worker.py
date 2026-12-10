@@ -6,6 +6,7 @@ import sys
 import time
 from pathlib import Path
 from custom_speech import LANGS, load_model, recognize
+from custom_speech_cnn import ARCH, load_cnn, recognize_cnn
 from whisper_worker import decode, emit, MAX_LINE
 
 def main():
@@ -24,8 +25,15 @@ def main():
     for lang,path in paths.items():
         if path.stat().st_size>25*1024*1024 or hashlib.sha256(path.read_bytes()).hexdigest()!=manifest["languages"][lang]["weightsSha256"]:
             p.error("Model bundle checksum mismatch")
-    models={lang:load_model(path,lang) for lang,path in paths.items()}
-    emit({"ready":True,"synthetic":True,"missing":{},"model":"oa-custom-v1-diagnostic"})
+    architecture=manifest.get("architecture")
+    if architecture==ARCH:
+        loader,infer=load_cnn,recognize_cnn
+    elif architecture=="OA-v1 log-mel 128-hidden MLP":
+        loader,infer=load_model,recognize
+    else:
+        p.error("Unsupported custom recognition architecture")
+    models={lang:loader(path,lang) for lang,path in paths.items()}
+    emit({"ready":True,"synthetic":True,"missing":{},"model":architecture})
     while True:
         line=sys.stdin.buffer.readline(MAX_LINE+1)
         if not line or len(line)>MAX_LINE or not line.endswith(b"\n"):
@@ -37,7 +45,7 @@ def main():
             if req.get("conditioning","raw")!="raw" or req.get("decoding","guided")!="guided":
                 raise ValueError("Unsupported custom diagnostic mode")
             start=time.perf_counter()
-            result=recognize(pcm,rate,req["lang"],req["context"],models[req["lang"]])
+            result=infer(pcm,rate,req["lang"],req["context"],models[req["lang"]])
             result["inferenceMs"]=round((time.perf_counter()-start)*1000,3)
             if sys.platform.startswith("linux"):
                 import resource

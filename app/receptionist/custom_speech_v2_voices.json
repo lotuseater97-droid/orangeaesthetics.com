@@ -14,9 +14,9 @@
     "lang": "en",
     "folder": "en/en_GB/vctk/medium",
     "revision": "42301ec547bc2939386cf0ae9f9050ca05b1d3af",
-    "sha256": null,
+    "sha256": "fc3d92d266b1a6c03af2a38215e0eee430ca7fb360f641d7c3dcb17c7670c0f3",
     "datasetLicense": "CC BY 4.0",
-    "base": "hifi_tts_92 CC BY 4.0 retrain; verify immutable revision LFS SHA256 before fetching",
+    "base": "hifi_tts_92 CC BY 4.0 retrain; actual immutable-revision LFS digest verified in run 48474950627",
     "train": [
       0,
       5,
