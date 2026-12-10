@@ -22,17 +22,19 @@ export function hostedBusinessReadGrantPlan({roleName,organizationId}={}){
  ];
 }
 
-// Explicit disposable-only grants for the existing transactional draft/review adapters.
+// Explicit disposable-only grants for existing draft/review and operational register adapters.
 // Keep these column lists shared with startup privilege validation. No payment, catalog, payroll,
-// appointment, vendor or customer writes. No invoice status changes in this slice.
+// appointment, workforce or customer writes. No invoice status changes in this slice.
 export const businessDraftInsertColumns=Object.freeze({
  oa_expenses:['organization_id','vendor_id','category','amount_cents','incurred_on','status'],
  oa_invoices:['organization_id','contact_id','status','currency','total_cents','balance_cents','due_at'],
  oa_invoice_lines:['organization_id','invoice_id','line_number','service_code','description','quantity','unit_price_cents','total_cents'],
  oa_idempotency_keys:['organization_id','key','request_hash','status'],
- oa_audit_events:['organization_id','actor_id','entity_type','entity_id','action']
+ oa_audit_events:['organization_id','actor_id','entity_type','entity_id','action'],
+ oa_vendors:['organization_id','name'],
+ oa_tasks:['organization_id','title','status','assigned_to','due_at']
 });
-export const businessDraftUpdateColumns=Object.freeze({oa_expenses:['status'],oa_idempotency_keys:['status','result_ref','result_json']});
+export const businessDraftUpdateColumns=Object.freeze({oa_expenses:['status'],oa_idempotency_keys:['status','result_ref','result_json'],oa_tasks:['status','assigned_to']});
 export function hostedBusinessDraftGrantPlan({roleName,organizationId}={}){
  if(typeof roleName!=='string'||!/^oa_fixture_businesswrite_[a-f0-9]{24}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Explicit disposable draft login and clinic required');
  const role='"'+roleName+'"',org="'"+organizationId+"'::uuid",scope='organization_id='+org;
@@ -41,7 +43,9 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId}={}){
   oa_invoices:scope+" AND status='draft' AND balance_cents=total_cents",
   oa_invoice_lines:scope+" AND EXISTS(SELECT 1 FROM public.oa_invoices i WHERE i.organization_id=oa_invoice_lines.organization_id AND i.id=oa_invoice_lines.invoice_id AND i.status='draft')",
   oa_idempotency_keys:scope+" AND status='pending'",
-  oa_audit_events:scope+" AND ((entity_type='invoice' AND action='create') OR (entity_type='expense' AND action IN ('create','transition')))"
+  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign')))",
+  oa_vendors:scope+" AND name LIKE 'Demo: %'",
+  oa_tasks:scope+" AND status='open' AND title LIKE 'Demo: %' AND (assigned_to IS NULL OR EXISTS(SELECT 1 FROM public.oa_team_members m WHERE m.organization_id=oa_tasks.organization_id AND m.user_id=oa_tasks.assigned_to AND m.active AND m.role IN ('manager','clinician','ma')))"
  };
  return [
  `DO $review$ BEGIN
@@ -49,7 +53,9 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId}={}){
  IF NOT EXISTS(SELECT 1 FROM public.oa_organizations WHERE id=${org}) THEN RAISE EXCEPTION 'Unknown clinic'; END IF;
  END $review$;`,
  `GRANT USAGE ON SCHEMA public TO ${role};`,
- ...['oa_expenses','oa_invoices','oa_invoice_lines','oa_service_prices','oa_idempotency_keys','oa_audit_events'].flatMap(table=>[
+ `GRANT SELECT (organization_id,user_id,role,active) ON public.oa_team_members TO ${role};`,
+ `CREATE POLICY oa_business_draft_team_read ON public.oa_team_members FOR SELECT TO ${role} USING (${scope});`,
+ ...['oa_expenses','oa_invoices','oa_invoice_lines','oa_service_prices','oa_idempotency_keys','oa_audit_events','oa_vendors','oa_tasks'].flatMap(table=>[
  `GRANT SELECT ON public.${table} TO ${role};`,
  `CREATE POLICY oa_business_draft_read ON public.${table} FOR SELECT TO ${role} USING (${scope});`
  ]),
@@ -59,6 +65,7 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId}={}){
  ]),
  ...Object.entries(businessDraftUpdateColumns).map(([table,columns])=>`GRANT UPDATE (${columns.join(',')}) ON public.${table} TO ${role};`),
  `CREATE POLICY oa_business_draft_expense_update ON public.oa_expenses FOR UPDATE TO ${role} USING (${scope} AND status IN ('draft','submitted','rejected')) WITH CHECK (${scope} AND status IN ('draft','submitted','approved','rejected'));`,
- `CREATE POLICY oa_business_draft_idempotency_finish ON public.oa_idempotency_keys FOR UPDATE TO ${role} USING (${scope} AND status='pending') WITH CHECK (${scope} AND status='committed');`
+ `CREATE POLICY oa_business_draft_idempotency_finish ON public.oa_idempotency_keys FOR UPDATE TO ${role} USING (${scope} AND status='pending') WITH CHECK (${scope} AND status='committed');`,
+ `CREATE POLICY oa_business_task_update ON public.oa_tasks FOR UPDATE TO ${role} USING (${scope} AND status IN ('open','in_progress')) WITH CHECK (${scope} AND status IN ('open','in_progress','done','cancelled') AND (assigned_to IS NULL OR EXISTS(SELECT 1 FROM public.oa_team_members m WHERE m.organization_id=oa_tasks.organization_id AND m.user_id=oa_tasks.assigned_to AND m.role IN ('manager','clinician','ma'))));`
  ];
 }

@@ -12,7 +12,7 @@ const domains=Object.freeze({
  time:{required:'oa_private.staff_time_states',denied:['oa_private.checkin_credentials','oa_private.service_requests','oa_private.history_grants','oa_private.retail_cost_allocations']}
 });
 const businessDomain=Object.freeze({required:'public.oa_tasks',denied:['oa_private.service_requests','oa_private.callback_notification_outbox','oa_private.checkin_credentials','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states','orange_app.members']});
-const businessWriteDomain=Object.freeze({required:'public.oa_expenses',denied:[...businessDomain.denied,'public.oa_payments','public.oa_contacts','public.oa_team_members']});
+const businessWriteDomain=Object.freeze({required:'public.oa_expenses',denied:[...businessDomain.denied,'public.oa_payments','public.oa_contacts']});
 const response=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
 export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false}={}){
  if(mode!=='review_candidate'||typeof database!=='string'||!database||typeof databases!=='object'||databases===null||Object.keys(databases).length!==5+(Object.hasOwn(databases,'business')?1:0)+(Object.hasOwn(databases,'businessWrite')?1:0)||schedulePolicy===undefined)throw TypeError('Explicit complete hosted review configuration required');

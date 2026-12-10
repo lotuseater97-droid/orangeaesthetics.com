@@ -962,3 +962,63 @@ test('protected reviewed invoice and expense drafts reuse canonical transactions
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
 });
+
+test('canonical vendor and task operations preserve reviewed evidence, permissions and atomic replay',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',businessRecords:true,businessDrafts:true});
+ const q=db.query,org=f.ids.org,other=f.ids.other,origin=f.configuration.allowedOrigin;
+ const otherTask=randomUUID(),otherAssignee=randomUUID();
+ await q("INSERT INTO public.oa_tasks(id,organization_id,title) VALUES($1,$2,'Demo: Other clinic task')",[otherTask,other]);
+ await q("INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,'other-assignee',true)",[otherAssignee,f.issuer]);
+ await q("INSERT INTO public.oa_team_members(organization_id,user_id,role,active) VALUES($1,$2,'manager',true)",[other,otherAssignee]);
+ const app=await createHostedOperationalApplication(f.configuration),owner=await f.issue('owner'),manager=await f.issue('manager'),clinician=await f.issue('clinician'),ma=await f.issue('ma'),member=await f.issue('member','member',false,'session-a');
+ const {businessWrite,...readOnly}=f.databases,disabled=await createHostedOperationalApplication({...f.configuration,databases:readOnly});
+ const base='/api/business/',vendors=base+'vendors',tasks=base+'tasks';
+ async function post(path,body,token=owner,key=randomUUID(),target=app,extra={}){
+  const res=await target.handle(new Request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json','idempotency-key':key,...(token?{authorization:'Bearer '+token}:{}),...extra},body:JSON.stringify(body)}));return {status:res.status,json:await res.json()};
+ }
+ const read=async(collection,token)=>{const r=await app.handle(new Request(origin+'/api/owner/records?collection='+collection,{headers:{authorization:'Bearer '+token}}));return {status:r.status,json:await r.json()};};
+ const vendor={name:'Demo: Canonical supplier',review_note:'Invented supplier evidence',reviewed:true};
+ const task={title:'Demo: Canonical review task',assignee_id:f.ids.clinician,due_on:'2026-12-12',reviewed:true};
+ assert.equal((await post(vendors,vendor,owner,randomUUID(),disabled)).status,404);
+ assert.equal((await post(vendors,vendor,manager)).status,403);
+ for(const token of [clinician,ma])assert.equal((await post(tasks,task,token)).status,403);
+ for(const token of [member,null])assert.equal((await post(tasks,task,token)).status,401);
+ assert.equal((await post(tasks,task,manager,randomUUID(),app,{origin:'https://other.example.invalid'})).status,403);
+ assert.equal((await post(tasks,{...task,assignee_id:otherAssignee},manager)).status,409);
+ assert.equal((await post(tasks,{...task,due_on:'2026-02-30'},manager)).status,400);
+ assert.equal((await post(tasks,{...task,organization_id:other},manager)).status,400);
+ assert.equal((await post(vendors,{...vendor,review_note:''})).status,400);
+ const key=randomUUID(),replies=await Promise.all([post(vendors,vendor,owner,key),post(vendors,vendor,owner,key)]);
+ assert.deepEqual(replies[0],replies[1]);assert.equal(replies[0].status,200);assert.equal(replies[0].json.record.name,vendor.name);
+ assert.ok(!Object.hasOwn(replies[0].json.record,'review_note'));
+ assert.equal((await post(vendors,{...vendor,name:'Demo: Changed supplier'},owner,key)).status,409);
+ assert.equal((await post(vendors,{...vendor,name:'Demo: CANONICAL SUPPLIER'})).status,409);
+ const assignees=await read('taskAssignees',manager);assert.equal(assignees.status,200);assert.equal(assignees.json.records.length,3);assert.ok(assignees.json.records.every(r=>r.id!==otherAssignee&&Object.keys(r).length===2));
+ assert.equal((await read('taskAssignees',clinician)).status,403);
+ const tkey=randomUUID(),created=await post(tasks,task,manager,tkey);assert.equal(created.status,200);assert.deepEqual(await post(tasks,task,manager,tkey),created);
+ assert.equal((await post(tasks,task,owner,tkey)).status,409);
+ const id=created.json.record.id,transition=tasks+'/'+id+'/transition',handoff=tasks+'/'+id+'/reassign';
+ const old=await post(tasks+'/'+otherTask+'/transition',{expected_status:'open',to:'done',reviewed:true},manager);assert.equal(old.status,404);
+ assert.equal((await post(transition,{expected_status:'in_progress',to:'done',reviewed:true},manager)).status,409);
+ const skey=randomUUID(),start=await post(transition,{expected_status:'open',to:'in_progress',reviewed:true},manager,skey);
+ assert.equal(start.status,200);assert.deepEqual(await post(transition,{expected_status:'open',to:'in_progress',reviewed:true},manager,skey),start);
+ const change={expected_assigned_to:f.ids.clinician,assignee_id:f.ids.medicalAssistant,review_note:'Invented handoff evidence',reviewed:true};
+ const hkey=randomUUID(),changed=await post(handoff,change,owner,hkey);assert.equal(changed.status,200);assert.deepEqual(await post(handoff,change,owner,hkey),changed);
+ assert.equal((await post(handoff,change,owner)).status,409);
+ assert.equal((await post(transition,{expected_status:'in_progress',to:'done',reviewed:true},manager)).status,200);
+ assert.equal((await post(handoff,{...change,expected_assigned_to:f.ids.medicalAssistant,assignee_id:null},owner)).status,409);
+ const found=(await read('tasks',manager)).json.records;assert.equal(found.length,1);assert.equal(found[0].status,'done');assert.equal(found[0].assigned_to,f.ids.medicalAssistant);
+ const retained=(await q('SELECT result_json FROM public.oa_idempotency_keys WHERE organization_id=$1 AND key=$2',[org,hkey])).rows[0].result_json;
+ assert.equal(retained.review_note,change.review_note);assert.equal(retained.prior_assigned_to,f.ids.clinician);
+ const audits=(await q("SELECT actor_id,entity_type,action FROM public.oa_audit_events WHERE organization_id=$1 AND entity_type IN ('vendor','task')",[org])).rows;
+ assert.equal(audits.length,5);assert.equal(audits.filter(x=>x.actor_id===f.ids.ma&&x.entity_type==='task').length,3);
+ assert.equal((await q('SELECT status FROM public.oa_tasks WHERE id=$1',[otherTask])).rows[0].status,'open');
+ const grant='INSERT (organization_id,actor_id,entity_type,entity_id,action) ON public.oa_audit_events';
+ await q('REVOKE '+grant+' FROM "'+db.businessWriteRole+'"');
+ try{assert.equal((await post(vendors,{...vendor,name:'Demo: Rollback supplier'})).status,500);}finally{await q('GRANT '+grant+' TO "'+db.businessWriteRole+'"');}
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_vendors WHERE organization_id=$1',[org])).rows[0].n,1);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE organization_id=$1',[org])).rows[0].n,5);
+ for(const sql of ["UPDATE public.oa_vendors SET name='altered'","DELETE FROM public.oa_tasks","UPDATE public.oa_team_members SET active=false","SELECT * FROM public.oa_payments"])await assert.rejects(()=>db.businessWritePool.query(sql),e=>e.code==='42501');
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+});

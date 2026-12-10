@@ -1,5 +1,6 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
+import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed} from '../lib/business-register-policy.mjs';
 import {cashDepositEvidence} from './local-cash-deposit-evidence.mjs';
 import {merchantEvidence} from './local-merchant-evidence.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
@@ -20,7 +21,7 @@ const org=ids.org,uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const staff=['owner','manager','clinician','ma'];
 const guard=(a,roles=staff)=>{if(a?.organization_id!==org||a.active!==true||a.mfaVerified!==true||!roles.includes(a.role)||a.user_id!==ids[a.role])fail('FORBIDDEN','Verified fixture workforce required');};
-const note=v=>typeof v==='string'&&v.trim().length>0&&v.length<=240;
+const note=isReviewNote;
 const number=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid recorded quantity or money');return n;};
 const dueDate=v=>{if(v===null)return null;try{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))throw Error();return parseBusinessLocalTime(v+'T23:59');}catch{fail('VALIDATION','Valid Pacific due date required');}};
 const paymentMethods=['cash','check','other'];
@@ -100,7 +101,7 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
  }
  async function taskCreate(actor,p){
   guard(actor,['owner','manager']);
-  if(typeof p.title!=='string'||!/^Demo: [A-Za-z0-9][A-Za-z0-9 ._/-]{0,119}$/.test(p.title)||![null,...staff.filter(r=>r!=='owner')].includes(p.assignee)||p.due_on!==null&&typeof p.due_on!=='string')fail('VALIDATION','Invented task title (Demo: ...) and fixture assignee required');
+  if(!isDemoTaskTitle(p.title)||![null,...staff.filter(r=>r!=='owner')].includes(p.assignee)||p.due_on!==null&&typeof p.due_on!=='string')fail('VALIDATION','Invented task title (Demo: ...) and fixture assignee required');
   const due=dueDate(p.due_on);
   return action(actor,'task_create',p,['owner','manager'],async(q,at)=>{
    if(p.assignee!==null){await seedTeam(q);const t=(await q('SELECT active FROM public.oa_team_members WHERE organization_id=$1 AND user_id=$2 FOR SHARE',[org,ids[p.assignee]])).rows[0];if(t?.active!==true)fail('CONFLICT','Assignee no longer has fixture access');}
@@ -109,8 +110,7 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
  }
  async function taskChange(actor,p){
   guard(actor,['owner','manager','clinician']);
-  const next={open:['in_progress','done','cancelled'],in_progress:['open','done','cancelled'],done:[],cancelled:[]};
-  if(!uuid.test(p.id??'')||!Object.hasOwn(next,p.expected_status)||!next[p.expected_status].includes(p.to)||actor.role==='clinician'&&p.to==='cancelled')fail('VALIDATION','Supported task transition required');
+  if(!uuid.test(p.id??'')||!taskTransitionAllowed(p.expected_status,p.to,actor.role))fail('VALIDATION','Supported task transition required');
   return action(actor,'task_change',p,['owner','manager','clinician'],async(q)=>{
    const row=(await q('SELECT id,status,assigned_to FROM public.oa_tasks WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.id])).rows[0];
    if(!row||actor.role==='clinician'&&row.assigned_to!==actor.user_id)fail('NOT_FOUND','Assigned task unavailable');
@@ -575,7 +575,7 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
  }
  async function vendorCreate(actor,p){
   guard(actor,['owner']);
-  if(typeof p.name!=='string'||!/^Demo: [A-Za-z0-9][A-Za-z0-9 ._/-]{0,79}$/.test(p.name)||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Invented supplier name and reviewed evidence required');
+  if(!isDemoVendorName(p.name)||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Invented supplier name and reviewed evidence required');
   return action(actor,'vendor_create',p,['owner'],async(q,at)=>{
    await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-vendor-name:'+org+':'+p.name.toLowerCase()]);
    if((await q('SELECT 1 FROM public.oa_vendors WHERE organization_id=$1 AND lower(name)=lower($2)',[org,p.name])).rows.length)fail('CONFLICT','Supplier name already exists');

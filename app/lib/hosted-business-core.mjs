@@ -4,11 +4,13 @@ import {createHostedSubjectVerifier} from './hosted-subject-verifier.mjs';
 import {createOwnerReadStack} from './owner-read-stack.mjs';
 import {createPostgresBusinessWriteStack} from './postgres-business-write-stack.mjs';
 import {BusinessError} from './business-api.mjs';
+import {createHostedBusinessRegisterWrites} from './hosted-business-register-writes.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const registerResponse=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const registerPlans=Object.freeze({
  contacts:'SELECT id,display_name,email,phone,created_at FROM public.oa_contacts WHERE organization_id=$1 AND ($2=\'\' OR strpos(lower(concat_ws(\' \',display_name,email,phone)),lower($2))>0) ORDER BY created_at DESC,id LIMIT $3',
  vendors:'SELECT id,name,created_at FROM public.oa_vendors WHERE organization_id=$1 ORDER BY name,id LIMIT $2',
+ taskAssignees:"SELECT user_id AS id,role FROM public.oa_team_members WHERE organization_id=$1 AND active AND role IN ('manager','clinician','ma') ORDER BY role,user_id LIMIT $2",
  payments:'SELECT id,invoice_id,amount_cents,method,status,created_at,deposited_at FROM public.oa_payments WHERE organization_id=$1 ORDER BY created_at DESC,id LIMIT $2',
  catalog:'SELECT id,code,description,unit_price_cents,active FROM public.oa_service_prices WHERE organization_id=$1 ORDER BY code,id LIMIT $2'
 });
@@ -44,6 +46,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
  // The disposable review catalog is read-only to this writer; snapshot prices, not client totals.
  if(reviewWritePool!==undefined&&(reviewWritePool===pool||typeof reviewWritePool.connect!=='function'||typeof reviewWritePool.query!=='function'))throw TypeError('Separate restricted draft write pool required');
  const reviewedWrite=reviewWritePool?createPostgresBusinessWriteStack({pool:reviewWritePool,verifySession:verifyOwner,queryMembership:query,readOnlyCatalogSnapshot:true}):null;
+ const registerWrite=reviewWritePool?createHostedBusinessRegisterWrites({pool:reviewWritePool,organizationId}):null;
  // Explicit protected business register read surface. Keep the earlier read stack and draft service contracts.
  async function handleRegisters(request){
   const reply=(status,error)=>registerResponse(status,{error});
@@ -56,7 +59,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    if(p.getAll('collection').length!==1||p.getAll('limit').length>1||p.getAll('search').length>1||[...p.keys()].some(k=>!['collection','limit','search'].includes(k))||!([...Object.keys(registerPlans),'tasks','invoices','expenses'].includes(c))||(p.has('search')&&c!=='contacts')||search.length>80||/[\u0000-\u001f\u007f]/.test(search)||(raw!==null&&(!/^[1-9][0-9]{0,2}$/.test(raw)||Number(raw)>100)))return reply(400,'VALIDATION');
    const token=bearer(request),actor=token?await verifySession(token):null;
    if(!actor)return reply(401,'UNAUTHENTICATED');
-   if(actor.role!=='owner'&&!(actor.role==='manager'&&c==='tasks'))return reply(403,'FORBIDDEN');
+   if(actor.role!=='owner'&&!(actor.role==='manager'&&['tasks','taskAssignees'].includes(c)))return reply(403,'FORBIDDEN');
    if(!Object.hasOwn(registerPlans,c))return handleRead(request);
    const limit=raw===null?50:Number(raw),values=c==='contacts'?[organizationId,search.trim(),limit]:[organizationId,limit];
    const {rows}=await query(registerPlans[c],values);
@@ -71,7 +74,9 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
   try{
    const url=new URL(request.url),h=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const match=/^\/api\/business\/expenses\/([0-9a-f-]+)\/transition$/i.exec(url.pathname);
-   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match)return reply(404,'NOT_FOUND');
+   const taskMatch=/^\/api\/business\/tasks\/([0-9a-f-]+)\/(transition|reassign)$/i.exec(url.pathname);
+   const taskRoute=url.pathname==='/api/business/tasks'||!!taskMatch,vendorRoute=url.pathname==='/api/business/vendors';
+   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match&&!taskRoute&&!vendorRoute)return reply(404,'NOT_FOUND');
    if(request.method!=='POST')return reply(405,'METHOD_NOT_ALLOWED');
    if(url.origin!==allowedOrigin||h('origin')!==allowedOrigin||(h('sec-fetch-site')!==null&&h('sec-fetch-site')!=='same-origin'&&h('sec-fetch-site')!=='none'))return reply(403,'FORBIDDEN');
    if(url.search)return reply(400,'VALIDATION');
@@ -80,14 +85,17 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    if(typeof rawBody!=='string'||Buffer.byteLength(rawBody,'utf8')>4096)return reply(400,'VALIDATION');
    const token=bearer(request),actor=token?await verifySession(token):null;
    if(!actor)return reply(401,'UNAUTHENTICATED');
-   if(actor.role!=='owner')return reply(403,'FORBIDDEN');
+   if(actor.role!=='owner'&&!(actor.role==='manager'&&taskRoute))return reply(403,'FORBIDDEN');
    let body;try{body=JSON.parse(rawBody);}catch{return reply(400,'VALIDATION');}
    if(!body||typeof body!=='object'||Array.isArray(body)||body.reviewed!==true)return reply(400,'VALIDATION');
    const {reviewed,...payload}=body;
    const exact=(value,keys,optional=[])=>value&&typeof value==='object'&&!Array.isArray(value)&&keys.every(k=>Object.hasOwn(value,k))&&Object.keys(value).every(k=>keys.includes(k)||optional.includes(k));
    const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
    let result;
-   if(match){
+   if(taskRoute||vendorRoute){
+    const action=vendorRoute?'vendor_create':!taskMatch?'task_create':taskMatch[2]==='transition'?'task_change':'task_reassign';
+    result=await registerWrite({actor,action,id:taskMatch?.[1]??null,payload,key});
+   }else if(match){
     if(!uuid.test(match[1])||!exact(payload,['to'])||!['submitted','approved','rejected','draft'].includes(payload.to))return reply(400,'VALIDATION');
     result=await reviewedWrite.transition({token,kind:'expense',id:match[1],to:payload.to,idempotency_key:key});
    }else if(url.pathname.endsWith('/expenses')){
