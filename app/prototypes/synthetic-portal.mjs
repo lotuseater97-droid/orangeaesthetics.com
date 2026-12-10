@@ -510,7 +510,7 @@ function callbackBooking(row){
    if(!options.slots.length){area.append(el('p','No sample times available. Choose another date.'));setStatus('No staff times available.');return;}
    const select=appointmentField(area,'select','callback-booking-time','Agreed time and resources');
    for(const [i,slot] of options.slots.entries()){
-    const label=slot.resource==='pair_a'?'Sample provider A / Room A':'Sample provider B / Room B';
+    const label=hostedReview?(slot.resource_label??slot.resource):(slot.resource==='pair_a'?'Sample provider A / Room A':'Sample provider B / Room B');
     const opt=el('option',clinicDate(slot.start_at)+' · '+label);opt.value=String(i);select.append(opt);
    }
    const agreed=el('input');agreed.type='checkbox';agreed.id='callback-booking-agreed';agreed.required=true;

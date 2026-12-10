@@ -61,7 +61,7 @@ export function createHostedStaffSchedule({db,organizationId:org,policy,now=()=>
   if(row.status!=='contacted')conflict();
   const code=callbackVisit(row.service_code);if(!code)invalid();
   const slots=await slotsFor(db.query,date,code);
-  return {service:serviceFor(code),slots:slots.map(s=>({start_at:s.start_at,local_time:businessLocalTime(s.start_at),resource:resources.find(r=>r.provider_id===s.provider_id&&r.room_id===s.room_id).code})),timezone:'America/Los_Angeles'};
+  return {service:serviceFor(code),slots:slots.map(s=>{const pair=resources.find(r=>r.provider_id===s.provider_id&&r.room_id===s.room_id);return {start_at:s.start_at,local_time:businessLocalTime(s.start_at),resource:pair.code,resource_label:pair.label};}),timezone:'America/Los_Angeles'};
  }
  async function bookCallback(actor,{id,starts_at,resource,agreed}){
   const actorId=staff(actor),pair=resources.find(r=>r.code===resource);

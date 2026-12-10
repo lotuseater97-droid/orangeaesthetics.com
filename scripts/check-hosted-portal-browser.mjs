@@ -73,7 +73,8 @@ try{
    assert.equal(await status(manager,'/api/owner/retail/stock'),403);
    assert.equal(await status(member,'/api/staff/schedule'),401);
    assert.equal(await status(clinician,'/api/owner/time'),403);
-   assert.equal(await status(owner,'/api/private/session',{headers:{authorization:'Bearer browser-supplied'}}),403);
+   // Deliberate negative HTTP probe is separate from ordinary page request observation.
+   assert.equal((await owner.context().request.get(origin+'/api/private/session',{headers:{authorization:'Bearer browser-supplied'}})).status(),403);
    assert.equal(await status(member,'/api/demo-member/login',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}),404);
    await go(member,'memberVisits');
    assert.equal(await member.locator('#callback-booking-date,#appointment-date,#appointment-time').count(),0);
@@ -87,6 +88,7 @@ try{
    await row.getByRole('button',{name:'Arrange appointment',exact:true}).click();
    await manager.locator('#callback-booking-date').fill(f.bookDate);
    await manager.getByRole('button',{name:'Find staff appointment times',exact:true}).click();await wait(manager,'Staff appointment times loaded.');
+   assert.match(await manager.locator('#callback-booking-time option').first().innerText(),/Provider A \/ Room A/);
    await manager.locator('#callback-booking-time').selectOption('0');await manager.locator('#callback-booking-agreed').check();
    await manager.getByRole('button',{name:'Confirm staff appointment',exact:true}).click();await wait(manager,'Demo appointment confirmed by staff.');
    assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.callback_appointments')).rows[0].n,1);
