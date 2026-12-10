@@ -4,11 +4,14 @@ on:
     branches: ['feature/receptionist']
     paths:
       - 'app/receptionist/speech-number-eval.mjs'
+      - 'app/receptionist/speech-number-compare.mjs'
+      - 'app/receptionist/speech-padding.mjs'
+      - 'app/receptionist/tests/speech-padding.test.mjs'
       - '.github/workflows/receptionist-spoken-number-diagnostics.yml'
   workflow_dispatch:
     inputs:
       candidate_run_id:
-        description: 'Completed custom-training run containing candidate weights (blank = baseline fixture creation)'
+        description: 'Completed custom-training run containing candidate weights (blank = saved V2 baseline)'
         required: false
         type: string
       candidate_artifact:
@@ -16,9 +19,14 @@ on:
         required: false
         type: string
       fixture_run_id:
-        description: 'Completed diagnostics run containing paired PCM (required for a candidate comparison)'
+        description: 'Optional explicit original fixture run (48499131190 only)'
         required: false
         type: string
+      conditioning:
+        description: 'Diagnostic front end; no runtime activation'
+        type: choice
+        options: ['digital-edge-trim', 'raw']
+        default: digital-edge-trim
 permissions:
   contents: read
   actions: read
@@ -40,14 +48,19 @@ jobs:
           CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
           CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact }}
           FIXTURE_RUN: ${{ inputs.fixture_run_id }}
+          CONDITIONING: ${{ inputs.conditioning || 'digital-edge-trim' }}
         run: |
           if [ -n "$CANDIDATE_RUN" ]; then
-            [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ && "$FIXTURE_RUN" =~ ^[0-9]+$ && "$CANDIDATE_ARTIFACT" =~ ^oa-custom-speech-v[0-9]+(-repaired)?-diagnostic$ ]]
+            [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ && "$CANDIDATE_ARTIFACT" =~ ^oa-custom-speech-v[0-9]+(-repaired)?-diagnostic$ ]]
           else
-            [ -z "$CANDIDATE_ARTIFACT$FIXTURE_RUN" ]
+            [ -z "$CANDIDATE_ARTIFACT" ]
           fi
-      - name: Install minimal local inference and synthetic fixture dependencies
-        run: python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0'
+          [[ -z "$FIXTURE_RUN" || "$FIXTURE_RUN" == "48499131190" ]]
+          [[ "$CONDITIONING" == "raw" || "$CONDITIONING" == "digital-edge-trim" ]]
+      - name: Test exact digital padding preservation
+        run: node --test app/receptionist/tests/speech-padding.test.mjs
+      - name: Install local inference dependency only
+        run: python -m pip install 'numpy==2.2.6'
       - name: Retrieve exact saved V2 baseline
         if: inputs.candidate_run_id == ''
         uses: actions/download-artifact@v4
@@ -62,38 +75,6 @@ jobs:
           cd /tmp/oa-number-model
           echo 'ce43928f0126f8d171f8ec0b0dd40430c2db5a10b1a568f31395d5ddc7b06673  en.npz' | sha256sum -c -
           echo '8d12aeb7256e57ef67ec724e134d4da434b2f065f2a8d61da735f498ae80606f  es.npz' | sha256sum -c -
-      - name: Fetch pinned familiar and separate development voices only
-        if: inputs.candidate_run_id == ''
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
-          mkdir -p /tmp/oa-number-voices /tmp/oa-number-pcm
-          cd /tmp/oa-number-voices
-          fetch_voice() {
-            rev="$1"; folder="$2"; name="$3"; sha="$4"
-            for file in "$name.onnx" "$name.onnx.json"; do
-              curl --fail --silent --show-error --location --retry 2 --max-time 180 --max-filesize 150000000 -o "$file" "https://huggingface.co/rhasspy/piper-voices/resolve/$rev/$folder/$file"
-            done
-            echo "$sha  $name.onnx" | sha256sum -c -
-          }
-          fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
-          fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
-          fetch_voice cf910fb59f1d79ab3b625a63993a108751c6c25d en/en_US/joe/medium en_US-joe-medium abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2
-          fetch_voice cf910fb59f1d79ab3b625a63993a108751c6c25d es/es_ES/davefx/medium es_ES-davefx-medium d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07
-      - name: Generate exact reusable synthetic number fixtures
-        if: inputs.candidate_run_id == ''
-        run: |
-          node app/receptionist/speech-number-eval.mjs --cases > /tmp/oa-number-cases.json
-          voices=/tmp/oa-number-voices
-          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-number-cases.json --out /tmp/oa-number-pcm/familiar --en-voice "$voices/en_US-ljspeech-medium.onnx" --es-voice "$voices/es_MX-ald-medium.onnx"
-          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-number-cases.json --out /tmp/oa-number-pcm/development --en-voice "$voices/en_US-joe-medium.onnx" --es-voice "$voices/es_ES-davefx-medium.onnx"
-      - uses: actions/upload-artifact@v4
-        if: inputs.candidate_run_id == ''
-        with:
-          name: oa-spoken-number-synthetic-pcm
-          path: /tmp/oa-number-pcm/
-          retention-days: 14
-          if-no-files-found: error
       - name: Retrieve candidate diagnostic weights
         if: inputs.candidate_run_id != ''
         uses: actions/download-artifact@v4
@@ -102,24 +83,33 @@ jobs:
           run-id: ${{ inputs.candidate_run_id }}
           github-token: ${{ github.token }}
           path: /tmp/oa-number-model
-      - name: Retrieve identical previously saved PCM for the candidate
-        if: inputs.candidate_run_id != ''
+      - name: Retrieve the exact original PCM fixtures (no re-synthesis)
         uses: actions/download-artifact@v4
         with:
           name: oa-spoken-number-synthetic-pcm
-          run-id: ${{ inputs.fixture_run_id }}
+          run-id: 48499131190
           github-token: ${{ github.token }}
           path: /tmp/oa-number-pcm
-      - name: Measure exact spoken options, forbidden contexts and endpoint failures
+      - name: Retrieve actual previous V2 results (no baseline rerun)
+        uses: actions/download-artifact@v4
+        with:
+          name: oa-spoken-number-diagnostics
+          run-id: 48499131190
+          github-token: ${{ github.token }}
+          path: /tmp/oa-number-baseline
+      - name: Measure and compare exact spoken options and endpoint audio
+        env:
+          CONDITIONING: ${{ inputs.conditioning || 'digital-edge-trim' }}
         run: |
           mkdir -p /tmp/oa-number-results
           for profile in familiar development; do
-            node app/receptionist/speech-number-eval.mjs --synthetic /tmp/oa-number-model "/tmp/oa-number-pcm/$profile" "$profile" "/tmp/oa-number-results/$profile.json"
+            node app/receptionist/speech-number-eval.mjs --synthetic /tmp/oa-number-model "/tmp/oa-number-pcm/$profile" "$profile" "/tmp/oa-number-results/$profile.json" "$CONDITIONING"
+            node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-baseline/$profile.json" "/tmp/oa-number-results/$profile.json" "/tmp/oa-number-results/$profile-paired.json"
           done
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
-          name: oa-spoken-number-diagnostics
+          name: oa-spoken-number-endpoint-comparison
           path: /tmp/oa-number-results/
           retention-days: 14
           if-no-files-found: warn

@@ -14,6 +14,7 @@ import {encodeFrame} from "./audiosocket.mjs";
 import {muLawRoundTrip} from "./telephone-codec.mjs";
 import {withNoise} from "./holdout-evaluate.mjs";
 import {guidedText,contextFor} from "./guided-speech.mjs";
+import {digitalEdges,diagnosticCondition} from "./speech-padding.mjs";
 const definitions=JSON.parse(readFileSync(new URL("./guided-phrases.json",import.meta.url),"utf8"));
 const cases=[];
 for(const lang of ["en","es"]){
@@ -26,7 +27,8 @@ for(const lang of ["en","es"]){
 }
 assert.equal(cases.length,72);
 if(process.argv[2]==="--cases"){console.log(JSON.stringify(cases));process.exit(0)}
-const [flag,modelDir,fixtureDir,profile,output]=process.argv.slice(2);
+const [flag,modelDir,fixtureDir,profile,output,conditioning="raw"]=process.argv.slice(2);
+if(!["raw","digital-edge-trim"].includes(conditioning))throw Error("Invalid diagnostic conditioning");
 if(flag!=="--synthetic"||!modelDir||!fixtureDir||!profile||!output)throw Error("Explicit synthetic bundle, fixture, profile and output paths required");
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const manifest=JSON.parse(readFileSync(join(fixtureDir,"manifest.json"),"utf8"));
@@ -87,18 +89,21 @@ try{
  for(const condition of ["clean","phone12db"])for(const [i,c] of cases.entries()){
   const pcm=condition==="clean"?audio[i]:muLawRoundTrip(withNoise(audio[i],12,29711+i));
   const direct=new Map();
+  const sourceEdges=digitalEdges(pcm,8000),source=diagnosticCondition(pcm,8000,conditioning);
+  const sourceInfo={bytes:pcm.length,sha256:hash(pcm),edgeSha256:hash(sourceEdges.pcm),leadingSamples:sourceEdges.leadingSamples,trailingSamples:sourceEdges.trailingSamples,conditionedBytes:source.pcm.length};
   for(const phase of phases){
    const context=contextFor(phase),canonical=target(c,phase);
    if(!direct.has(context)){
-    const r=await worker.recognize({synthetic:true,pcm,rate:8000,lang:c.lang,context});
+    const r=await worker.recognize({synthetic:true,pcm:source.pcm,rate:8000,lang:c.lang,context});
     direct.set(context,{canonical:guidedText(r,c.lang,context),classId:r.classId??null,score:r.modelScore??null,margin:r.margin??null})
    }
    const store=new DemoStore(":memory:",catalog),turns=[];
    try{
     const call=await setup(store,c,phase,async req=>{
      try{
-      const r=await worker.recognize(req);
-      turns.push({bytes:req.pcm.length,classId:r.classId??null,score:r.modelScore??null,margin:r.margin??null,canonical:guidedText(r,req.lang,req.context)});
+      const edges=digitalEdges(req.pcm,req.rate),prepared=diagnosticCondition(req.pcm,req.rate,conditioning);
+      const r=await worker.recognize({...req,pcm:prepared.pcm});
+      turns.push({bytes:req.pcm.length,conditionedBytes:prepared.pcm.length,sha256:hash(req.pcm),edgeSha256:hash(edges.pcm),sameAfterExactZeroTrim:hash(edges.pcm)===sourceInfo.edgeSha256,leadingSamples:edges.leadingSamples,trailingSamples:edges.trailingSamples,inferenceMs:r.inferenceMs??null,peakRssKiB:r.peakRssKiB??null,classId:r.classId??null,score:r.modelScore??null,margin:r.margin??null,canonical:guidedText(r,req.lang,req.context)});
       return r
      }catch(err){workerFailures++;throw err}
     });
@@ -116,7 +121,7 @@ try{
     const exact=turns.length===1&&turns[0].canonical===canonical;
     const route=results.length===1&&JSON.stringify(actual)===JSON.stringify(wanted);
     const raw=direct.get(context);
-    const row={lang:c.lang,phrase:c.phrase,digit:c.digit,condition,phase,expected:canonical,raw,turns,actual,wanted,
+    const row={lang:c.lang,phrase:c.phrase,digit:c.digit,condition,phase,expected:canonical,source:sourceInfo,raw,turns,actual,wanted,
       rawCorrect:raw.canonical===canonical,controllerCorrect:exact&&route,
       wrongAccepted:canonical!==""&&turns.some(t=>t.canonical!==""&&t.canonical!==canonical),
       falseAccept:canonical===""&&turns.some(t=>t.canonical!==""),
@@ -151,7 +156,7 @@ try{
  const summary={};
  for(const lang of ["en","es"])for(const condition of ["clean","phone12db"])for(const phase of phases)
   summary[lang+":"+condition+":"+phase]=summarize(rows.filter(r=>r.lang===lang&&r.condition===condition&&r.phase===phase));
- const all={profile,architecture:modelManifest.architecture,trainingVersion:modelManifest.trainingVersion??null,
+ const all={profile,conditioning,architecture:modelManifest.architecture,trainingVersion:modelManifest.trainingVersion??null,
    weights,pcmSha256:hash(Buffer.concat(audio)),cases:cases.length,workerFailures,summary,totals:summarize(rows),rows};
  writeFileSync(output,JSON.stringify(all,null,2));
  const {rows:unused,...brief}=all;
