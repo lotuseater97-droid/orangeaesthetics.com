@@ -31,30 +31,22 @@ jobs:
       - run: python app/receptionist/oa_phrase_frontend_tests.py
       - uses: actions/download-artifact@v4
         with:
-          name: oa-sequence-training-shards
-          run-id: 48508647415
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
           github-token: ${{ github.token }}
-          path: /tmp/oa-seq-base
-      - uses: actions/download-artifact@v4
-        with:
-          name: oa-language-v3-data
-          run-id: 48515227755
-          github-token: ${{ github.token }}
-          path: /tmp/oa-v3-data
+          path: /tmp/oa-phrase-plan
       - name: Install authorized training-only phonetic and audio generators
         run: |
           python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0'
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg
-      - name: Prepare complete questions and actual approved synthetic controller replies
+      - name: Install required CPU training utility dependency
+        run: python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Validate already completed immutable phonetic frontend
         run: |
-          node app/receptionist/oa_response_cases.mjs > /tmp/oa-responses.json
-          python app/receptionist/oa_phrase_prepare.py --synthetic --base /tmp/oa-seq-base/manifest.json --language /tmp/oa-v3-data --responses /tmp/oa-responses.json --out /tmp/oa-phrase-plan
-      - uses: actions/upload-artifact@v4
-        with:
-          name: oa-own-phrase-frontend
-          path: /tmp/oa-phrase-plan/
-          retention-days: 14
+          echo '012ad00df83d29fe7e73088f26cf67e5bb3593ceae4c30d8163139594c12dcbb  /tmp/oa-phrase-plan/frontend.json' | sha256sum -c -
+          echo 'a91ae923fa1812567462d80edd69e3b56fe545c5a486be2accb9eb164557881d  /tmp/oa-phrase-plan/questions.json' | sha256sum -c -
+          python -c 'import sys; sys.path.insert(0,"app/receptionist"); import oa_phrase_speech; print("OA_PHRASE_IMPORT_OK")'
       - name: Validate optional resume identifier
         env:
           RUN_ID: ${{ inputs.resume_run }}
