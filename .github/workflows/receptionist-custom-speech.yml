@@ -1,0 +1,60 @@
+name: Receptionist custom speech CPU training
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/custom_speech*.py'
+      - 'app/receptionist/custom-task-eval.mjs'
+      - '.github/workflows/receptionist-custom-speech.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install bounded CPU-only training and fixture dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          python -m pip freeze
+      - name: Verify classifier contracts then train actual custom weights
+        run: |
+          python app/receptionist/custom_speech_tests.py
+          python app/receptionist/custom_speech_train.py --synthetic --out /tmp/oa-custom-model
+      - name: Fetch pinned alternate synthesizer evaluation voices (never training)
+        run: |
+          mkdir -p /tmp/oa-custom-piper
+          cd /tmp/oa-custom-piper
+          fetch_voice() {
+            revision="$1"; folder="$2"; name="$3"; expected="$4"
+            for file in "$name.onnx" "$name.onnx.json" MODEL_CARD; do
+              output="$file"; [ "$file" != MODEL_CARD ] || output="$name.MODEL_CARD"
+              curl --fail --location --retry 2 --max-time 120 -o "$output" "https://huggingface.co/rhasspy/piper-voices/resolve/$revision/$folder/$file"
+            done
+            echo "$expected  $name.onnx" | sha256sum -c -
+            sha256sum "$name.onnx.json" "$name.MODEL_CARD"
+          }
+          fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
+          fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
+      - name: Exercise trained model without Vosk through actual synthetic receptionist
+        run: |
+          node app/receptionist/custom-task-eval.mjs --cases > /tmp/oa-custom-cases.json
+          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-custom-cases.json --out /tmp/oa-custom-pcm --en-voice /tmp/oa-custom-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-custom-piper/es_MX-ald-medium.onnx
+          node app/receptionist/custom-task-eval.mjs --synthetic /tmp/oa-custom-model /tmp/oa-custom-pcm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-custom-speech-v1-diagnostic
+          path: /tmp/oa-custom-model/
+          retention-days: 14
+          if-no-files-found: error
