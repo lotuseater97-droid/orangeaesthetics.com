@@ -1,0 +1,59 @@
+name: Receptionist own dialogue V5 fresh wording and multi-intent
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_language_v5*'
+      - '.github/workflows/receptionist-own-language-v5.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test app/receptionist/tests/own-dialogue-v4.test.mjs app/receptionist/tests/own-dialogue-v3.test.mjs app/receptionist/tests/own-dialogue-contracts.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-data
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4-model
+      - name: Append distinct wording, pair combinations and mixed negatives
+        run: node app/receptionist/oa_language_v5_data.mjs --synthetic /tmp/oa-v4-data /tmp/oa-v4-model /tmp/oa-v5-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-language-v5-data
+          path: /tmp/oa-v5-data
+          retention-days: 14
+      - name: Install CPU numeric training libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Train V5 on exact V4 weights and new disjoint corpus
+        run: python app/receptionist/oa_language_v5_train.py --synthetic --initial /tmp/oa-v4-model/model.json --data /tmp/oa-v5-data --out /tmp/oa-v5-model
+      - name: Compare fresh and all previous dev with unchanged V4 safety gate
+        run: node app/receptionist/oa_language_v5_eval.mjs --synthetic /tmp/oa-v4-model /tmp/oa-v5-data /tmp/oa-v5-model
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-language-v5-model
+          path: /tmp/oa-v5-model
+          retention-days: 14
+          if-no-files-found: warn
