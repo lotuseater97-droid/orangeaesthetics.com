@@ -31,3 +31,8 @@ worker.mjs
 *.mjs
 *.zip
 .dev.vars*
+
+# Fictional local dashboards (not public pages)
+/member-preview.html
+/staff-preview.html
+/owner-preview.html

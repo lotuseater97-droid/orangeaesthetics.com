@@ -102,7 +102,7 @@
   "rules": [],
   "approval_requirements": [
     "Exact formulation, concentrations, diluent, volume and route",
-    "Documented physical/chemical compatibility for same-bag or Y-site administration",
+    "Documented formulation-specific physical/chemical compatibility for the exact same-bag and same-line administration; Y-site evidence alone is insufficient",
     "Maximum total cumulative doses and infusion rate",
     "Patient-specific contraindication, medication and laboratory screening",
     "Pharmacist/medical-director review, source citation, effective date and version"

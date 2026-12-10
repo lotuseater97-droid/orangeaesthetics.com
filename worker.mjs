@@ -19,6 +19,8 @@ export default {
     if (!['GET','HEAD'].includes(request.method)) return reply(405,null,{allow:'GET, HEAD'});
     const segments = path.split('/').filter(Boolean);
     if (path.includes('..') || path.includes('//') || segments.some(s=>s.startsWith('.') || hiddenDirs.has(s)) || path.startsWith('/api/')) return reply(404,'Not found');
+    // Fictional local dashboards are never public assets.
+    if (segments.some(s=>/^(?:member|staff|owner)-preview(?:\.html)?$/.test(s))) return reply(404,'Not found');
     // Retired public biography route. Fixed local destination; never forward query data.
     if (path === '/provider.html' || path === '/provider' || path === '/provider/') return reply(308,null,{location:'/contact.html'});
     const last = segments.at(-1) || '';

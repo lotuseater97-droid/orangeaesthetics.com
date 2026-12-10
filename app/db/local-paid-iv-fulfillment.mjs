@@ -1,7 +1,7 @@
 // Disposable-only service completion rehearsal. The real IV policy remains draft/blocked.
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
-import {evaluateIvSelection} from '../lib/iv-safety.mjs';
+import {evaluateSameBag} from '../lib/same-bag-engine.mjs';
 import {businessLocalTime} from '../lib/business-local-time.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
@@ -9,7 +9,9 @@ const org=syntheticIds.org,fail=(code,message)=>{throw new BusinessError(code,me
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Invented single-base fixture used only to exercise the policy engine, never exported or persisted as clinic policy.
 const version='synthetic_single_basic_v1';
-const policy=Object.freeze({status:'approved',formulationVersion:version,items:Object.freeze([{id:'basic_hydration',type:'base'}]),rules:Object.freeze([])});
+// Abstract test placeholders, not drug data or clinical instructions.
+const formulation=Object.freeze({id:'fixture_only',version,diluentId:'fixture_carrier',finalVolumeMl:1,infusionMinutes:1,holdMinutes:1,ingredients:[{ingredientId:'fixture_component',sourceSku:'fixture_source',dose:1,unit:'fixture_unit',concentration:1,concentrationUnit:'fixture_concentration'}]});
+const policy=Object.freeze({status:'approved',administration:'same_bag_same_line',formulationVersion:version,approvedDiluents:['fixture_carrier'],maxFinalVolumeMl:1,maxInfusionMinutes:1,maxHoldMinutes:1,approvedIngredients:[{ingredientId:'fixture_component',sourceSku:'fixture_source',unit:'fixture_unit',concentrationUnit:'fixture_concentration',status:'approved',maxDose:1,minConcentration:1,maxConcentration:1,maxTotalDose:1,sourceReference:'synthetic_test_only',reviewedBy:'synthetic_test_only',effectiveDate:'2000-01-01T00:00:00.000Z',expiresAt:'2100-01-01T00:00:00.000Z'}],rules:[]});
 const staff=(actor,roles)=>{if(actor?.organization_id!==org||actor.active!==true||actor.mfaVerified!==true||!roles.includes(actor.role)||actor.user_id!==syntheticIds[actor.role])fail('FORBIDDEN','Verified test workforce required');};
 const result=r=>({purchase_id:r.purchase_id,appointment_id:r.appointment_id,sku:r.sku,status:r.completed_at?'completed_test':'clinician_review_recorded',authorized_at:r.authorized_at,completed_at:r.completed_at,mode:'synthetic_test',clinical_clearance:'not_granted'});
 export function createLocalPaidIvFulfillment({db,now=()=>Date.now()}={}){
@@ -56,7 +58,7 @@ export function createLocalPaidIvFulfillment({db,now=()=>Date.now()}={}){
    WHERE a.organization_id=$1 AND a.id=$2 AND h.member_id=$3 AND a.service_code='demo_iv_visit' AND a.status='confirmed'
    AND r.status='confirmed' AND a.assigned_to=$4 AND r.provider_id=$4 FOR UPDATE OF a`,[org,appointment,order.member_id,actor.user_id])).rows[0];
   const t=now();if(!ap||+ap.recorded_at>t||businessLocalTime(+ap.requested_at).slice(0,10)!==businessLocalTime(t).slice(0,10))fail('CONFLICT','Same-day arrived assigned IV appointment required');
-  if(!evaluateIvSelection({selected:['basic_hydration'],policy,clinicalClearance:true,formulationVersion:version}).allowed)fail('CONFLICT','Synthetic IV safety policy blocked');
+  if(!evaluateSameBag({formulation,policy,clinicalClearance:true,clinicalChecks:{contraindicationsCleared:true,medicationsReviewed:true,labsReviewed:true,clinicianOrderVerified:true},now:new Date(t).toISOString()}).allowed)fail('CONFLICT','Synthetic IV safety policy blocked');
  }
  async function authorize(actor,{order_id,appointment_id,identity_reviewed,clinical_reviewed,single_base_reviewed}={}){
   staff(actor,['clinician']);
