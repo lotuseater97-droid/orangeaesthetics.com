@@ -62,17 +62,20 @@ CREATE TABLE oa_private.retail_handoff_items (
 -- Verify movement provenance even if a dedicated service makes an incorrect insert.
 CREATE FUNCTION oa_private.verify_retail_movement() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog AS $movement$
-DECLARE expected integer; actual integer; movement_item uuid; why text;
+DECLARE expected integer; actual integer; movement_item uuid; why text; expected_reason text;
 BEGIN
- IF TG_TABLE_NAME='retail_stock_receipts' THEN expected:=NEW.quantity;
+ IF TG_TABLE_NAME='retail_stock_receipts' THEN
+  expected:=NEW.quantity;
+  expected_reason:='retail_receipt';
  ELSE
+  expected_reason:='retail_handoff';
   SELECT -quantity INTO expected FROM oa_private.retail_reserved_items
    WHERE organization_id=NEW.organization_id AND invoice_id=NEW.invoice_id AND item_id=NEW.item_id;
  END IF;
  SELECT quantity_delta,item_id,reason INTO actual,movement_item,why FROM public.oa_inventory_movements
   WHERE organization_id=NEW.organization_id AND id=NEW.movement_id;
  IF expected IS NULL OR actual IS DISTINCT FROM expected OR movement_item IS DISTINCT FROM NEW.item_id
-  OR why IS DISTINCT FROM CASE WHEN TG_TABLE_NAME='retail_stock_receipts' THEN 'retail_receipt' ELSE 'retail_handoff' END THEN
+  OR why IS DISTINCT FROM expected_reason THEN
   RAISE EXCEPTION 'Retail movement mismatch';
  END IF;
  RETURN NEW;

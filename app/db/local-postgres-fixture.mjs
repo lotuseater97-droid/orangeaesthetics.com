@@ -78,7 +78,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
   const identity=await pool.query('SELECT current_database() AS db,current_user AS usr,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user');
   if(identity.rows[0]?.db!==database||identity.rows[0]?.usr!==owner||identity.rows[0]?.rolsuper!==false||identity.rows[0]?.rolbypassrls!==false)throw Error('Unsafe fixture application role');
   const sources=await Promise.all(selectedPaths.map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')));
-  const migrate=()=>transaction(pool,async client=>{for(const sql of sources)await client.query(sql);});
+  const migrate=()=>transaction(pool,async client=>{for(let index=0;index<sources.length;index++){try{await client.query(sources[index]);}catch(error){error.message='Disposable migration '+selectedPaths[index]+': '+error.message+(error.position?' (SQL position '+error.position+')':'')+(error.internalPosition?' (body position '+error.internalPosition+')':'');throw error;}}});
   await migrate();
   if(['hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate'].includes(schemaMode)){
    runtimeRole='oa_fixture_runtime_'+suffix;const runtimePassword=randomBytes(24).toString('hex');
