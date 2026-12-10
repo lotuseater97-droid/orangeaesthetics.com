@@ -10,6 +10,8 @@ const registerResponse=(status,body)=>({status,headers:{'content-type':'applicat
 const registerPlans=Object.freeze({
  contacts:'SELECT id,display_name,email,phone,created_at FROM public.oa_contacts WHERE organization_id=$1 AND ($2=\'\' OR strpos(lower(concat_ws(\' \',display_name,email,phone)),lower($2))>0) ORDER BY created_at DESC,id LIMIT $3',
  vendors:'SELECT id,name,created_at FROM public.oa_vendors WHERE organization_id=$1 ORDER BY name,id LIMIT $2',
+ // The hosted administrative task controls need the exact prior assignee for reviewed handoffs.
+ tasks:'SELECT id,title,status,due_at,assigned_to FROM public.oa_tasks WHERE organization_id=$1 ORDER BY due_at DESC NULLS LAST,id DESC LIMIT $2',
  taskAssignees:"SELECT user_id AS id,role FROM public.oa_team_members WHERE organization_id=$1 AND active AND role IN ('manager','clinician','ma') ORDER BY role,user_id LIMIT $2",
  payments:'SELECT id,invoice_id,amount_cents,method,status,created_at,deposited_at FROM public.oa_payments WHERE organization_id=$1 ORDER BY created_at DESC,id LIMIT $2',
  catalog:'SELECT id,code,description,unit_price_cents,active FROM public.oa_service_prices WHERE organization_id=$1 ORDER BY code,id LIMIT $2'
@@ -56,7 +58,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    if(url.pathname!=='/api/owner/records')return reply(404,'NOT_FOUND');
    if(request.method!=='GET')return reply(405,'METHOD_NOT_ALLOWED');
    const p=url.searchParams,c=p.get('collection'),raw=p.get('limit'),search=p.get('search')??'';
-   if(p.getAll('collection').length!==1||p.getAll('limit').length>1||p.getAll('search').length>1||[...p.keys()].some(k=>!['collection','limit','search'].includes(k))||!([...Object.keys(registerPlans),'tasks','invoices','expenses'].includes(c))||(p.has('search')&&c!=='contacts')||search.length>80||/[\u0000-\u001f\u007f]/.test(search)||(raw!==null&&(!/^[1-9][0-9]{0,2}$/.test(raw)||Number(raw)>100)))return reply(400,'VALIDATION');
+   if(p.getAll('collection').length!==1||p.getAll('limit').length>1||p.getAll('search').length>1||[...p.keys()].some(k=>!['collection','limit','search'].includes(k))||!([...Object.keys(registerPlans),'invoices','expenses'].includes(c))||(p.has('search')&&c!=='contacts')||search.length>80||/[\u0000-\u001f\u007f]/.test(search)||(raw!==null&&(!/^[1-9][0-9]{0,2}$/.test(raw)||Number(raw)>100)))return reply(400,'VALIDATION');
    const token=bearer(request),actor=token?await verifySession(token):null;
    if(!actor)return reply(401,'UNAUTHENTICATED');
    if(actor.role!=='owner'&&!(actor.role==='manager'&&['tasks','taskAssignees'].includes(c)))return reply(403,'FORBIDDEN');

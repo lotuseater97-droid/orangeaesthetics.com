@@ -101,10 +101,13 @@ try{
    await taskRow.getByLabel('I reviewed this task status.').check();
    await taskRow.getByRole('button',{name:'Start task',exact:true}).click();await wait(manager,'Synthetic action saved.');
    await taskRow.getByText('Review task handoff',{exact:true}).click();
+   assert.equal(await taskRow.getByLabel('Handoff task assignee').inputValue(),f.ids.clinician);
    await taskRow.getByLabel('Handoff task assignee').selectOption(f.ids.medicalAssistant);
    await taskRow.getByLabel('Invented accounting review note').fill('Invented handoff evidence');
    await taskRow.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
    await taskRow.getByRole('button',{name:'Save reviewed task handoff',exact:true}).click();await wait(manager,'Synthetic action saved.');
+   await taskRow.getByText('Review task handoff',{exact:true}).click();
+   assert.equal(await taskRow.getByLabel('Handoff task assignee').inputValue(),f.ids.medicalAssistant);
    await taskRow.getByLabel('I reviewed this task status.').check();
    await taskRow.getByRole('button',{name:'Complete task',exact:true}).click();await wait(manager,'Synthetic action saved.');
    assert.match(await taskRow.innerText(),/done/);

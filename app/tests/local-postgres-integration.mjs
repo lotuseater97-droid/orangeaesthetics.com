@@ -999,12 +999,23 @@ test('canonical vendor and task operations preserve reviewed evidence, permissio
  const tkey=randomUUID(),created=await post(tasks,task,manager,tkey);assert.equal(created.status,200);assert.deepEqual(await post(tasks,task,manager,tkey),created);
  assert.equal((await post(tasks,task,owner,tkey)).status,409);
  const id=created.json.record.id,transition=tasks+'/'+id+'/transition',handoff=tasks+'/'+id+'/reassign';
+ // The hosted read contract must retain the current assignment for reviewed handoffs.
+ for(const token of [owner,manager]){
+  const listing=await read('tasks',token);assert.equal(listing.status,200);
+  const assigned=listing.json.records.find(r=>r.id===id);
+  assert.equal(assigned?.assigned_to,f.ids.clinician);
+  assert.deepEqual(Object.keys(assigned).sort(),['assigned_to','due_at','id','status','title']);
+  assert.ok(!listing.json.records.some(r=>r.id===otherTask));
+ }
+ for(const token of [clinician,ma])assert.equal((await read('tasks',token)).status,403);
+ assert.equal((await read('tasks',member)).status,401);
  const old=await post(tasks+'/'+otherTask+'/transition',{expected_status:'open',to:'done',reviewed:true},manager);assert.equal(old.status,404);
  assert.equal((await post(transition,{expected_status:'in_progress',to:'done',reviewed:true},manager)).status,409);
  const skey=randomUUID(),start=await post(transition,{expected_status:'open',to:'in_progress',reviewed:true},manager,skey);
  assert.equal(start.status,200);assert.deepEqual(await post(transition,{expected_status:'open',to:'in_progress',reviewed:true},manager,skey),start);
  const change={expected_assigned_to:f.ids.clinician,assignee_id:f.ids.medicalAssistant,review_note:'Invented handoff evidence',reviewed:true};
  const hkey=randomUUID(),changed=await post(handoff,change,owner,hkey);assert.equal(changed.status,200);assert.deepEqual(await post(handoff,change,owner,hkey),changed);
+ assert.equal((await read('tasks',manager)).json.records.find(r=>r.id===id)?.assigned_to,f.ids.medicalAssistant);
  assert.equal((await post(handoff,change,owner)).status,409);
  assert.equal((await post(transition,{expected_status:'in_progress',to:'done',reviewed:true},manager)).status,200);
  assert.equal((await post(handoff,{...change,expected_assigned_to:f.ids.medicalAssistant,assignee_id:null},owner)).status,409);
