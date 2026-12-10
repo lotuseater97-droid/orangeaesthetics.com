@@ -455,7 +455,10 @@ test('hosted canonical membership and order history is quantity-aware, scoped an
  assert.equal((await call(dashboard,memberA,'POST')).status,405);
  assert.equal((await call('/api/member/redeem',memberA,'POST')).status,404);
  const scope=(await db.historyPool.query('SELECT count(*)::int AS n FROM oa_private.history_orders WHERE organization_id=$1',[i.other])).rows[0].n;assert.equal(scope,0);
- for(const sql of ['SELECT * FROM orange_app.orders','SELECT * FROM orange_app.benefit_grants','SELECT * FROM oa_private.checkin_credentials','SELECT * FROM oa_private.checkin_sessions','UPDATE oa_private.history_subscriptions SET state=\'active\'','SELECT * FROM public.oa_payments'])await assert.rejects(()=>db.historyPool.query(sql),{code:'42501'});
+ for(const sql of ['SELECT * FROM orange_app.orders','SELECT * FROM orange_app.benefit_grants','SELECT * FROM oa_private.checkin_credentials','SELECT * FROM oa_private.checkin_sessions','SELECT * FROM public.oa_payments'])await assert.rejects(()=>db.historyPool.query(sql),{code:'42501'});
+ // Joined history views are structurally non-updatable. Prove both ACL denial and rejected SQL.
+ assert.equal((await db.historyPool.query("SELECT has_table_privilege(current_user,'oa_private.history_subscriptions','UPDATE') AS allowed")).rows[0].allowed,false);
+ await assert.rejects(()=>db.historyPool.query("UPDATE oa_private.history_subscriptions SET state='active'"),error=>['42501','55000'].includes(error?.code));
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.history_grants')),{code:'42501'});
  await q('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[i.org,a,new Date(at)]);
  assert.equal((await call(dashboard,memberA)).status,401);
