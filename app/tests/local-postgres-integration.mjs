@@ -13,6 +13,7 @@ import {hostedRetailGrantPlan} from '../db/hosted-review/retail-runtime-grants.m
 import {hostedStaffTimeGrantPlan} from '../db/hosted-review/staff-time-runtime-grants.mjs';
 import {createHostedOperationalApplication} from '../server/hosted-operational-application.mjs';
 import {createHostedPortalApplication} from '../server/hosted-portal-application.mjs';
+import {seedHostedOperationalFixture} from './fixtures/hosted-operational-fixture.mjs';
 import {hashHostedSession} from '../lib/hosted-subject-verifier.mjs';
 import {businessLocalTime} from '../lib/business-local-time.mjs';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
@@ -710,33 +711,8 @@ test('canonical hosted staff clock, corrections and standard gross preview use s
 
 test('complete hosted operational candidate composes all five restricted logins and multi-role workflows',async t=>{
  const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
- const q=db.query,at=Date.now(),issuer='https://identity.example.invalid',allowedOrigin='https://clinic.example.invalid',memberId=u(300),catalog=u(301),sku='neocutis_bio_serum_firm_30ml';
- const {publicKey,privateKey}=await generateKeyPair('RS256');
- const issue=(sub,aud='workforce',mfa=true,sid)=>new SignJWT({amr:mfa?['pwd','mfa']:['pwd'],...(sid?{sid}:{}),role:'owner',organization_id:i.other}).setProtectedHeader({alg:'RS256'}).setSubject(sub).setIssuer(issuer).setAudience(aud).setIssuedAt().setExpirationTime('10m').sign(privateKey);
- await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Synthetic clinic'),($2,'Other clinic')",[i.org,i.other]);
- await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Synthetic member')",[i.contact,i.org]);
- await q("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,'member','Synthetic member','active')",[memberId]);
- await q("INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)",[i.org,memberId,i.contact,issuer]);
- await q("INSERT INTO oa_private.checkin_sessions(organization_id,member_id,session_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5)",[i.org,memberId,hashHostedSession({issuer,audience:'member',subject:'member',sid:'session-a'}),new Date(at-1000),new Date(at+300000)]);
- for(const [id,subject,role] of [[i.owner,'owner','owner'],[i.ma,'manager','manager'],[i.clinician,'clinician','clinician'],[u(302),'ma','ma']]){
-  await q("INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,$3,true)",[id,issuer,subject]);
-  await q("INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES($1,$2,$3)",[i.org,id,role]);
-  if(role!=='owner')await q("INSERT INTO oa_private.staff_time_profiles(organization_id,staff_id,workweek_policy) VALUES($1,$2,'standard_hourly_pacific_monday')",[i.org,id]);
- }
- await q("INSERT INTO orange_app.catalog_items(id,sku,name,kind,price_cents) VALUES($1,$2,'Synthetic skincare','retail',29000)",[catalog,sku]);
- await q("INSERT INTO public.oa_appointments(id,organization_id,contact_id,service_code,requested_at,status,assigned_to) VALUES($1,$2,$3,'consult',$4,'confirmed',$5)",[i.a1,i.org,i.contact,new Date(at),i.clinician]);
- await q("INSERT INTO oa_private.appointment_requests(organization_id,appointment_id,member_id,request_id) VALUES($1,$2,$3,gen_random_uuid())",[i.org,i.a1,memberId]);
- await q("INSERT INTO public.oa_resource_reservations(organization_id,appointment_id,provider_id,room_id,starts_at,ends_at,status) VALUES($1,$2,$3,$4,$5,$6,'confirmed')",[i.org,i.a1,i.clinician,i.room,new Date(at),new Date(at+3600000)]);
- await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
-  for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org,includeScheduling:true}))await query(sql);
-  for(const sql of hostedCheckinGrantPlan({roleName:db.checkinRole,scheduleRoleName:db.runtimeRole,organizationId:i.org}))await query(sql);
-  for(const sql of hostedMemberHistoryGrantPlan({roleName:db.historyRole,organizationId:i.org}))await query(sql);
-  for(const sql of hostedRetailGrantPlan({roleName:db.retailRole,organizationId:i.org}))await query(sql);
-  for(const sql of hostedStaffTimeGrantPlan({roleName:db.timeRole,organizationId:i.org}))await query(sql);
- });
- const databases={callback:{pool:db.runtimePool,roleName:db.runtimeRole},checkin:{pool:db.checkinPool,roleName:db.checkinRole},history:{pool:db.historyPool,roleName:db.historyRole},retail:{pool:db.retailPool,roleName:db.retailRole},time:{pool:db.timePool,roleName:db.timeRole}};
- const schedulePolicy={services:[{code:'consult',label:'Consultation',duration_minutes:60,callback_codes:['laser']}],resources:[{code:'room_a',label:'Provider A / Room A',provider_id:i.clinician,room_id:i.room,service_codes:['consult'],windows:[]}]};
- const configuration={mode:'review_candidate',database:db.database,databases,organizationId:i.org,allowedOrigin,workforce:{issuer,audience:'workforce',jwksUrl:issuer+'/jwks',keySet:publicKey},member:{issuer,audience:'member',jwksUrl:issuer+'/jwks',keySet:publicKey},schedulePolicy,now:()=>at};
+ const {configuration,databases,issue,memberId,sku,at,issuer}=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid'});
+ const q=db.query,allowedOrigin=configuration.allowedOrigin;
  await assert.rejects(()=>createHostedOperationalApplication({...configuration,mode:'production'}));
  await assert.rejects(()=>createHostedOperationalApplication({...configuration,databases:{...databases,history:databases.checkin}}));
  await assert.rejects(()=>createHostedOperationalApplication({...configuration,databases:{...databases,time:{...databases.time,pool:db.pool}}}));

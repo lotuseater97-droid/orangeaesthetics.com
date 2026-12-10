@@ -1,0 +1,137 @@
+// Actual Chromium + actual restricted PostgreSQL + actual protected hosted application.
+// Explicit disposable test process only. No provider, hosted database, production listener or login route.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:https';
+import {randomBytes} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {startDisposablePostgres,requireDisposableConfig} from '../app/db/local-postgres-fixture.mjs';
+import {seedHostedOperationalFixture} from '../app/tests/fixtures/hosted-operational-fixture.mjs';
+import {createHostedOperationalApplication} from '../app/server/hosted-operational-application.mjs';
+import {createHostedPortalApplication} from '../app/server/hosted-portal-application.mjs';
+requireDisposableConfig(process.env);
+const {chromium}=await import(pathToFileURL(process.env.OA_PLAYWRIGHT_MODULE).href);
+const output=process.env.OA_PORTAL_OUTPUT??'/tmp/oa-hosted-browser-review';
+await mkdir(output,{recursive:true});
+const temp=await mkdtemp(join(tmpdir(),'oa-hosted-browser-'));
+const results=[],errors=[],external=[];
+let browser;
+try{
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(temp,'key.pem'),'-out',join(temp,'cert.pem'),'-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore'});
+ const tls={key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))};
+ browser=await chromium.launch({headless:true});
+ for(const width of [1280,375]){
+  const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'}),contexts=[];
+  let portal,origin;
+  const server=createServer({...tls,requestTimeout:15000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
+   try{
+    if(!portal||req.headers.host!==new URL(origin).host||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(403);res.end();return;}
+    const chunks=[];let size=0;
+    for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413);res.end();return;}chunks.push(chunk);}
+    const body=size?Buffer.concat(chunks):undefined;
+    const result=await portal.handle(new Request(origin+req.url,{method:req.method,headers:req.headers,...(body===undefined?{}:{body})}));
+    res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));
+   }catch{if(!res.headersSent)res.writeHead(503,{'cache-control':'no-store'});res.end();}
+  });
+  try{
+   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+   origin='https://127.0.0.1:'+server.address().port;
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true});
+   const application=await createHostedOperationalApplication(f.configuration);
+   const credentials={owner:await f.issue('owner'),manager:await f.issue('manager'),clinician:await f.issue('clinician'),ma:await f.issue('ma'),member:await f.issue('member','member',false,'session-a')};
+   const sessions=new Map(),pages={},cookies={};
+   const cookieId=req=>{const matches=(req.headers.get('cookie')??'').split(';').map(v=>v.trim()).filter(v=>v.startsWith('__Host-oa-review='));return matches.length===1?matches[0].slice('__Host-oa-review='.length):null;};
+   portal=await createHostedPortalApplication({mode:'review_candidate',application,allowedOrigin:origin,resolveSession:async req=>sessions.get(cookieId(req)),endSession:async req=>sessions.delete(cookieId(req))});
+   const anonymous=await browser.newContext({ignoreHTTPSErrors:true});contexts.push(anonymous);
+   assert.equal((await anonymous.request.get(origin+'/portal')).status(),401);
+   const wait=(page,value)=>page.waitForFunction(v=>document.getElementById('status').textContent===v,value,{timeout:15000});
+   const go=async(page,view)=>{await page.locator('#workspace-nav button[data-view="'+view+'"]').click();await wait(page,'Hosted review records loaded.');assert.ok(await page.locator('#content h2').count()>0);};
+   const layout=async(page)=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Page overflow');
+   const snapshot=async(page,name)=>{await layout(page);await page.screenshot({path:join(output,'hosted-'+name+'-'+width+'.png'),fullPage:true});};
+   const status=(page,path,options={})=>page.evaluate(async({path,options})=>(await fetch(path,{credentials:'same-origin',...options})).status,{path,options});
+   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime'],clinician:['staffCheckin','staffTime'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin']};
+   for(const [role,jwt] of Object.entries(credentials)){
+    const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(context);
+    const value=randomBytes(32).toString('base64url');sessions.set(value,jwt);cookies[role]=value;
+    await context.addCookies([{name:'__Host-oa-review',value,url:origin+'/',httpOnly:true,secure:true,sameSite:'Strict'}]);
+    await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+    const page=pages[role]=await context.newPage();
+    page.on('pageerror',e=>errors.push(role+': '+e.message));
+    page.on('request',req=>{if(req.headers().authorization)errors.push('Browser sent authorization header');});
+    assert.equal((await page.goto(origin+'/portal')).status(),200);await wait(page,'Hosted review records loaded.');
+    assert.equal(await page.locator('#login-panel').isVisible(),false);
+    assert.deepEqual(await page.locator('#workspace-nav button').evaluateAll(nodes=>nodes.map(n=>n.dataset.view)),expected[role]);
+    assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length,cookieVisible:document.cookie.includes('__Host-oa-review')})),{local:0,session:0,cookieVisible:false});
+    for(const view of expected[role]){await go(page,view);await layout(page);}
+    // Screenshot only data workspaces, never raw QR, cookies or session credentials.
+    await snapshot(page,role);
+   }
+   const {owner,manager,clinician,ma,member}=pages;
+   assert.equal(await status(manager,'/api/owner/retail/stock'),403);
+   assert.equal(await status(member,'/api/staff/schedule'),401);
+   assert.equal(await status(clinician,'/api/owner/time'),403);
+   assert.equal(await status(owner,'/api/private/session',{headers:{authorization:'Bearer browser-supplied'}}),403);
+   assert.equal(await status(member,'/api/demo-member/login',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}),404);
+   await go(member,'memberVisits');
+   assert.equal(await member.locator('#callback-booking-date,#appointment-date,#appointment-time').count(),0);
+   await member.locator('#callback-service').selectOption('laser');
+   await member.locator('#callback-phone').fill('202-555-0101');
+   await member.getByRole('button',{name:'Request a callback',exact:true}).click();await wait(member,'Demo service request received. Staff callback pending.');
+   assert.match(await member.locator('#content').innerText(),/awaiting callback/);
+   await go(manager,'callbacks');
+   const row=manager.locator('tbody tr').filter({hasText:'Synthetic member'});assert.equal(await row.count(),1);
+   await row.getByRole('button',{name:'Mark contacted',exact:true}).click();await wait(manager,'Demo callback queue updated.');
+   await row.getByRole('button',{name:'Arrange appointment',exact:true}).click();
+   await manager.locator('#callback-booking-date').fill(f.bookDate);
+   await manager.getByRole('button',{name:'Find staff appointment times',exact:true}).click();await wait(manager,'Staff appointment times loaded.');
+   await manager.locator('#callback-booking-time').selectOption('0');await manager.locator('#callback-booking-agreed').check();
+   await manager.getByRole('button',{name:'Confirm staff appointment',exact:true}).click();await wait(manager,'Demo appointment confirmed by staff.');
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.callback_appointments')).rows[0].n,1);
+   await go(member,'memberCheckin');
+   await member.getByRole('button',{name:'Generate check-in code',exact:true}).click();await wait(member,'Demo check-in code ready.');
+   const code=await member.locator('#member-checkin-code').innerText();
+   assert.match(code,/^oa1_[A-Za-z0-9_-]{43}$/);
+   assert.equal(await member.evaluate(async()=>{const canvas=document.getElementById('member-checkin-qr'),ctx=canvas.getContext('2d'),{default:decode}=await import('/checkin-decoder.mjs');return decode(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height)?.data===document.getElementById('member-checkin-code').textContent;}),true);
+   await go(ma,'staffCheckin');await ma.locator('#staff-checkin-code').fill(code);
+   await ma.getByRole('button',{name:'Check in demo member',exact:true}).click();
+   await ma.waitForFunction(()=>document.getElementById('status').textContent.startsWith('Demo arrival recorded for '));
+   await go(member,'membership'); // clear raw QR DOM before any screenshot or subsequent review
+   await go(manager,'reception');await manager.getByLabel('Confirmed appointment').selectOption(f.ids.a1);
+   await manager.getByLabel('I have reviewed the person present and selected the correct appointment.').check();
+   await manager.getByRole('button',{name:'Link QR arrival',exact:true}).click();await wait(manager,'Demo appointment arrival recorded.');
+   assert.match(await manager.locator('#content').innerText(),/Recorded · QR/);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.appointment_arrivals')).rows[0].n,1);
+   await snapshot(manager,'reception-arrival');
+   await go(owner,'retailStock');
+   const qty=owner.locator('input[aria-label^="Receive quantity "]').first();assert.equal(await qty.count(),1);await qty.fill('2');
+   await owner.locator('button').filter({hasText:/^Receive /}).first().click();await wait(owner,'Test stock received.');
+   assert.equal((await db.query('SELECT sum(quantity_delta)::int AS n FROM public.oa_inventory_movements')).rows[0].n,2);
+   await snapshot(owner,'stock-receipt');
+   await go(clinician,'staffTime');await clinician.getByRole('button',{name:'Clock in',exact:true}).click();await wait(clinician,'Test clock recorded.');
+   assert.match(await clinician.locator('#content').innerText(),/Clock status: working/);
+   await go(ma,'staffTime');assert.match(await ma.locator('#content').innerText(),/Clock status: out/);
+   await go(owner,'staffTime');assert.match(await owner.locator('#content').innerText(),/Clock status: working/);
+   await clinician.reload();await wait(clinician,'Hosted review records loaded.');await go(clinician,'staffTime');assert.match(await clinician.locator('#content').innerText(),/Clock status: working/);
+   await snapshot(owner,'workforce');
+   await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
+   assert.equal((await owner.reload()).status(),401);
+   await qRevokeMember(db,f);
+   await member.locator('#refresh').click();await wait(member,'Session expired or invalid. Sign in again.');assert.equal(await member.locator('#workspace').isVisible(),false);
+   assert.equal((await member.reload()).status(),401);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
+   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,noPaymentsOrRedemptions:true});
+  }finally{
+   await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
+   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
+  }
+ }
+ await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial.');
+}finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
+async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}
