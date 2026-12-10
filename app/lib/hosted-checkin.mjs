@@ -4,13 +4,13 @@ import {canResolveQr} from './checkin-policy.mjs';
 import {encodeCheckinQr} from './local-checkin-qr.mjs';
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {BusinessError} from './business-api.mjs';
-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const unavailable=()=>fail('NOT_FOUND','Check-in credential unavailable; request a new code');
 const date=d=>d instanceof Date?d.toISOString():d;
 const safeScan=row=>({id:row.id,username:row.username,scanned_at:date(row.scanned_at),status:'scanned',identity_verified:false,eligibility_verified:false,clinical_clearance:'not_granted',redemption:'disabled'});
 export function createHostedCheckin(config={}){
- const pool=config.pool,org=config.organizationId,now=config.now??Date.now;
+ const pool=config.pool,org=config.organizationId,now=config.now===undefined?Date.now:config.now;
  if(typeof org!=='string'||!uuid.test(org))throw TypeError('Valid QR clinic UUID required');
  if(typeof pool?.query!=='function')throw TypeError('Dedicated QR database query function required');
  if(typeof pool?.connect!=='function')throw TypeError('Dedicated QR database transaction connection required');
