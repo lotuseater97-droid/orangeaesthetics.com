@@ -57,14 +57,14 @@ class SpeakerPairs:
             raise ValueError("Every command and unknown class required")
         if any(len(voices)<2 for phrases in self.positive.values() for voices in phrases.values()):
             raise ValueError("Every approved phrase needs distinct training speakers")
-        if not any(v.startswith("piper:") for v in self.unknown):
+        if not any(v.startswith(("piper:","kokoro:")) for v in self.unknown):
             raise ValueError("Neural training voices required")
         self.labels=sorted(self.positive)
     def pick_voice(self,voices,exclude=None):
         allowed=sorted(v for v in voices if v!=exclude)
         if not allowed:raise ValueError("Distinct voice required")
-        neural=[v for v in allowed if v.startswith("piper:")]
-        other=[v for v in allowed if not v.startswith("piper:")]
+        neural=[v for v in allowed if v.startswith(("piper:","kokoro:"))]
+        other=[v for v in allowed if not v.startswith(("piper:","kokoro:"))]
         if neural and other:allowed=neural if self.rng.random()<NEURAL_FRACTION else other
         return str(self.rng.choice(allowed))
     def batch(self):

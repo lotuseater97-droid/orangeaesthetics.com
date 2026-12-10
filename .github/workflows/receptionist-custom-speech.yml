@@ -12,7 +12,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  train:
+  extend:
     if: github.ref == 'refs/heads/feature/receptionist'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -21,124 +21,122 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Install bounded CPU-only training and fixture dependencies
+      - name: Install disposable CPU-only synthetic generation dependencies
         run: |
-          python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0'
-          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.7.1+cpu'
+          python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0' 'kokoro==0.9.4' 'transformers==4.49.0'
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg
           python -m pip freeze
-      - name: Verify new cross-speaker training contracts
-        run: python app/receptionist/custom_speech_v5_tests.py
-      - name: Retrieve exact saved synthetic feature corpus
+      - name: Verify extension coverage, nonoverlap and padding
+        run: python app/receptionist/custom_speech_diversity_tests.py
+      - name: Generate only additional synthetic speaker features
+        env:
+          TORCH_FORCE_WEIGHTS_ONLY_LOAD: '1'
+        run: python app/receptionist/custom_speech_diversity.py --synthetic --assets /tmp/oa-diversity-assets --out /tmp/oa-diversity-extension
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: oa-custom-v6-synthetic-extension
+          path: /tmp/oa-diversity-extension/
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 0
+  train:
+    needs: extend
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install original CPU-only training dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Retrieve completed append-only synthetic extension
+        uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-v6-synthetic-extension
+          path: /tmp/oa-diversity-extension
+      - name: Retrieve exact existing synthetic features
         uses: actions/download-artifact@v4
         with:
           name: oa-custom-repaired-synthetic-features
           run-id: 48498497554
           github-token: ${{ github.token }}
           path: /tmp/oa-custom-features
-      - name: Retrieve actual trained V4 weights
+      - name: Retrieve exact existing V4 weights
         uses: actions/download-artifact@v4
         with:
           name: oa-custom-speech-v4-diagnostic
           run-id: 48498497554
           github-token: ${{ github.token }}
           path: /tmp/oa-custom-v4-model
-      - name: Retrieve actual trained repaired V3 weights
+      - name: Retrieve exact V5 comparator weights
         uses: actions/download-artifact@v4
         with:
-          name: oa-custom-speech-v3-repaired-diagnostic
-          run-id: 48498497554
+          name: oa-custom-speech-v5-diagnostic
+          run-id: 48501230386
           github-token: ${{ github.token }}
-          path: /tmp/oa-custom-v3-model
-      - name: Verify saved artifact identities
-        run: |
-          cd /tmp/oa-custom-v4-model
-          echo '14193f7ef61258dc08bc0a1b85007b7b40cf214633c1196c7e2da94c048103dd  en.npz' | sha256sum -c -
-          echo '188da3d8ec4640633f4e65c09653c699c632d0b8d61da4d1c93fdd75cb25d873  es.npz' | sha256sum -c -
-          cd /tmp/oa-custom-v3-model
-          echo '813c08d442e982f7ebba526df33cbbed5f329fd2345583d89b35365390e50a1b  en.npz' | sha256sum -c -
-          echo '2552772da2433d624f74d12829e9120a6405c5e5f7800359333dabd404ecc218  es.npz' | sha256sum -c -
-          cd /tmp/oa-custom-features
-          echo '2422be2ffed9ba02ec8c4ce4fde7b53fa8fa83061b07a898eae6b7abced8f891  en-features.npz' | sha256sum -c -
-          echo '2dd1fd8b186940806b5687726e237d880d5b1b80aa14befcaf5506bb5d83c34e  es-features.npz' | sha256sum -c -
-      - name: Fine-tune V5 on cached training-only cross-speaker pairs
-        run: python app/receptionist/custom_speech_v5_train.py --synthetic --features-in /tmp/oa-custom-features --baseline /tmp/oa-custom-v4-model --out /tmp/oa-custom-v5-model
+          path: /tmp/oa-custom-v5-model
+      - name: Fine-tune V6 on original plus new voice corpus
+        run: python app/receptionist/custom_speech_v6_train.py --synthetic --features-in /tmp/oa-custom-features --extension /tmp/oa-diversity-extension --baseline /tmp/oa-custom-v4-model --v5 /tmp/oa-custom-v5-model --out /tmp/oa-custom-v6-model
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
-          name: oa-custom-speech-v5-diagnostic
-          path: /tmp/oa-custom-v5-model/
+          name: oa-custom-speech-v6-diagnostic
+          path: /tmp/oa-custom-v6-model/
           retention-days: 14
           if-no-files-found: warn
-      - name: Retrieve the fixed spoken-number PCM
+      - name: Retrieve original saved spoken-number PCM
         uses: actions/download-artifact@v4
         with:
           name: oa-spoken-number-synthetic-pcm
           run-id: 48499131190
           github-token: ${{ github.token }}
           path: /tmp/oa-number-pcm
-      - name: Retrieve the actual original V2 spoken-number results
+      - name: Retrieve existing exact V4 and V5 number evaluation results
         uses: actions/download-artifact@v4
         with:
-          name: oa-spoken-number-diagnostics
-          run-id: 48499131190
+          name: oa-custom-v5-spoken-number-comparison
+          run-id: 48501230386
           github-token: ${{ github.token }}
-          path: /tmp/oa-number-v2
-      - name: Compare actual V3, V4 and V5 spoken-number performance and V4/V5 padding candidates
+          path: /tmp/oa-number-baseline
+      - name: Compare V6 against saved V4/V5 number results and padding option
         run: |
           mkdir -p /tmp/oa-number-results
           for profile in familiar development; do
-            for version in v3 v4 v5; do
-              node app/receptionist/speech-number-eval.mjs --synthetic "/tmp/oa-custom-$version-model" "/tmp/oa-number-pcm/$profile" "$profile" "/tmp/oa-number-results/$version-$profile-raw.json" raw
-              node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-v2/$profile.json" "/tmp/oa-number-results/$version-$profile-raw.json" "/tmp/oa-number-results/$version-$profile-v2-paired.json"
-              if [ "$version" != v3 ]; then
-                node app/receptionist/speech-number-eval.mjs --synthetic "/tmp/oa-custom-$version-model" "/tmp/oa-number-pcm/$profile" "$profile" "/tmp/oa-number-results/$version-$profile-trim.json" digital-edge-trim
-                node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-results/$version-$profile-raw.json" "/tmp/oa-number-results/$version-$profile-trim.json" "/tmp/oa-number-results/$version-$profile-trim-paired.json"
-              fi
+            for mode in raw trim; do
+              conditioning=raw
+              [ "$mode" != trim ] || conditioning=digital-edge-trim
+              node app/receptionist/speech-number-eval.mjs --synthetic /tmp/oa-custom-v6-model "/tmp/oa-number-pcm/$profile" "$profile" "/tmp/oa-number-results/v6-$profile-$mode.json" "$conditioning"
+              for version in v4 v5; do
+                node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-baseline/$version-$profile-$mode.json" "/tmp/oa-number-results/v6-$profile-$mode.json" "/tmp/oa-number-results/v6-$profile-$mode-$version-paired.json"
+              done
             done
-            node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-results/v4-$profile-raw.json" "/tmp/oa-number-results/v5-$profile-raw.json" "/tmp/oa-number-results/v5-$profile-v4-paired.json"
+            node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-results/v6-$profile-raw.json" "/tmp/oa-number-results/v6-$profile-trim.json" "/tmp/oa-number-results/v6-$profile-trim-paired.json"
           done
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
-          name: oa-custom-v5-spoken-number-comparison
+          name: oa-custom-v6-spoken-number-comparison
           path: /tmp/oa-number-results/
           retention-days: 14
           if-no-files-found: warn
-      - name: Fetch only pinned V8 controller evaluation voices
-        run: |
-          mkdir -p /tmp/oa-v8-voices /tmp/oa-v8-pcm
-          cd /tmp/oa-v8-voices
-          fetch_voice() {
-            rev="$1"; folder="$2"; name="$3"; sha="$4"
-            for file in "$name.onnx" "$name.onnx.json"; do
-              curl --fail --silent --show-error --location --retry 2 --max-time 180 --max-filesize 150000000 -o "$file" "https://huggingface.co/rhasspy/piper-voices/resolve/$rev/$folder/$file"
-            done
-            echo "$sha  $name.onnx" | sha256sum -c -
-          }
-          fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
-          fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
-          fetch_voice cf910fb59f1d79ab3b625a63993a108751c6c25d en/en_US/joe/medium en_US-joe-medium abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2
-          fetch_voice cf910fb59f1d79ab3b625a63993a108751c6c25d es/es_ES/davefx/medium es_ES-davefx-medium d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07
-      - name: Render one shared V8 controller fixture set and save for subsequent candidates
-        run: |
-          node app/receptionist/custom-task-eval.mjs --cases > /tmp/oa-v8-cases.json
-          voices=/tmp/oa-v8-voices
-          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-v8-cases.json --out /tmp/oa-v8-pcm/regression --en-voice "$voices/en_US-ljspeech-medium.onnx" --es-voice "$voices/es_MX-ald-medium.onnx"
-          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-v8-cases.json --out /tmp/oa-v8-pcm/development --en-voice "$voices/en_US-joe-medium.onnx" --es-voice "$voices/es_ES-davefx-medium.onnx"
-      - uses: actions/upload-artifact@v4
+      - name: Retrieve exact saved V8 controller PCM (no re-render)
+        uses: actions/download-artifact@v4
         with:
           name: oa-custom-v8-paired-controller-pcm
-          path: /tmp/oa-v8-pcm/
-          retention-days: 14
-          if-no-files-found: error
-      - name: Compare V4 and V5 on identical actual controller PCM (raw conditioning)
+          run-id: 48501230386
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v8-pcm
+      - name: Evaluate new V6 only on the identical saved V8 controller fixtures
         run: |
-          for version in v4 v5; do
-            node app/receptionist/custom-task-eval.mjs --synthetic "/tmp/oa-custom-$version-model" /tmp/oa-v8-pcm/regression "$version-v8-regression"
-            node app/receptionist/custom-task-eval.mjs --synthetic "/tmp/oa-custom-$version-model" /tmp/oa-v8-pcm/development "$version-v8-development-speaker"
-          done
+          node app/receptionist/custom-task-eval.mjs --synthetic /tmp/oa-custom-v6-model /tmp/oa-v8-pcm/regression v6-v8-regression
+          node app/receptionist/custom-task-eval.mjs --synthetic /tmp/oa-custom-v6-model /tmp/oa-v8-pcm/development v6-v8-development-speaker

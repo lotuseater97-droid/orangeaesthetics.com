@@ -15,7 +15,7 @@ import {withNoise} from "./holdout-evaluate.mjs";
 const cases=[...TASKS.flatMap(t=>t.turns.map(x=>({lang:t.lang,phrase:x.phrase}))),...NEGATIVES.map(({lang,phrase})=>({lang,phrase}))];
 if(process.argv[2]==="--cases"){console.log(JSON.stringify(cases));process.exit(0)}
 const [flag,modelDir,fixtureDir,profile="v1-distinct-synthesizer"]=process.argv.slice(2);
-if(flag!=="--synthetic"||!modelDir||!fixtureDir||!["v1-distinct-synthesizer","v1-v8-regression","v2-v8-regression","v1-v8-development-speaker","v2-v8-development-speaker","v3-v8-regression","v3-v8-development-speaker","v4-v8-regression","v4-v8-development-speaker","v5-v8-regression","v5-v8-development-speaker"].includes(profile))throw Error("Explicit synthetic model and PCM paths required");
+if(flag!=="--synthetic"||!modelDir||!fixtureDir||!["v1-distinct-synthesizer","v1-v8-regression","v2-v8-regression","v1-v8-development-speaker","v2-v8-development-speaker","v3-v8-regression","v3-v8-development-speaker","v4-v8-regression","v4-v8-development-speaker","v5-v8-regression","v5-v8-development-speaker","v6-v8-regression","v6-v8-development-speaker"].includes(profile))throw Error("Explicit synthetic model and PCM paths required");
 const audio=cases.map((_,i)=>{const b=readFileSync(join(fixtureDir,i+".pcm"));assert.ok(b.length>0&&b.length<=128000&&b.length%2===0);return b});
 const manifest=JSON.parse(readFileSync(join(fixtureDir,"manifest.json"),"utf8"));
 assert.equal(manifest.synthetic,true);assert.equal(manifest.mode,"recognition");assert.equal(manifest.records.length,audio.length);
