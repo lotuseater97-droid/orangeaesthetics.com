@@ -49,7 +49,9 @@ try{
   try{
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    origin='https://127.0.0.1:'+server.address().port;
-   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true});
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true});
+   await db.query("INSERT INTO public.oa_vendors(organization_id,name) VALUES($1,'Demo supplier')",[f.ids.org]);
+   await db.query("INSERT INTO public.oa_tasks(organization_id,title) VALUES($1,'Demo review task')",[f.ids.org]);
    clock=f.at;
    application=await createHostedOperationalApplication({...f.configuration,now:()=>clock});
    const credentials={owner:await f.issue('owner'),manager:await f.issue('manager'),clinician:await f.issue('clinician'),ma:await f.issue('ma'),member:await f.issue('member','member',false,'session-a')};
@@ -64,7 +66,7 @@ try{
    const layout=async(page)=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Page overflow');
    const snapshot=async(page,name)=>{await layout(page);await page.screenshot({path:join(output,'hosted-'+name+'-'+width+'.png'),fullPage:true});};
    const status=(page,path,options={})=>page.evaluate(async({path,options})=>(await fetch(path,{credentials:'same-origin',...options})).status,{path,options});
-   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime'],clinician:['staffCheckin','staffTime'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin']};
+   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','tasks'],clinician:['staffCheckin','staffTime'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin']};
    for(const [role,jwt] of Object.entries(credentials)){
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(context);
     const value=randomBytes(32).toString('base64url');sessions.set(value,jwt);cookies[role]=value;
@@ -82,6 +84,11 @@ try{
     await snapshot(page,role);
    }
    const {owner,manager,clinician,ma,member}=pages;
+   await go(owner,'businessContacts');assert.match(await owner.locator('#content').innerText(),/Synthetic member/);
+   await go(owner,'vendors');assert.match(await owner.locator('#content').innerText(),/Demo supplier/);
+   await go(manager,'tasks');assert.match(await manager.locator('#content').innerText(),/Demo review task/);
+   assert.equal(await status(manager,'/api/owner/records?collection=payments'),403);
+   assert.equal(await status(clinician,'/api/owner/records?collection=contacts'),403);
    assert.equal(await status(manager,'/api/owner/retail/stock'),403);
    assert.equal(await status(member,'/api/staff/schedule'),401);
    assert.equal(await status(clinician,'/api/owner/time'),403);

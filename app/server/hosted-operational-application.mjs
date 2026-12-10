@@ -2,6 +2,7 @@
 // No listener, credentials, synthetic browser login, real public intake, merchant or payroll provider.
 // Server-owned configuration only. Validate actual database login identity before accepting requests.
 import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
+import {createHostedBusinessCore} from '../lib/hosted-business-core.mjs';
 const domains=Object.freeze({
  callback:{required:'oa_private.service_requests',denied:['oa_private.checkin_credentials','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states']},
  checkin:{required:'oa_private.checkin_credentials',denied:['oa_private.service_requests','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states']},
@@ -9,12 +10,15 @@ const domains=Object.freeze({
  retail:{required:'oa_private.retail_reserved_items',denied:['oa_private.checkin_credentials','oa_private.service_requests','oa_private.history_grants','oa_private.staff_time_states']},
  time:{required:'oa_private.staff_time_states',denied:['oa_private.checkin_credentials','oa_private.service_requests','oa_private.history_grants','oa_private.retail_cost_allocations']}
 });
+const businessDomain=Object.freeze({required:'public.oa_tasks',denied:['oa_private.service_requests','oa_private.callback_notification_outbox','oa_private.checkin_credentials','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states','orange_app.members']});
 const response=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
 export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false}={}){
- if(mode!=='review_candidate'||typeof database!=='string'||!database||typeof databases!=='object'||databases===null||Object.keys(databases).length!==5||schedulePolicy===undefined)throw TypeError('Explicit complete hosted review configuration required');
+ if(mode!=='review_candidate'||typeof database!=='string'||!database||typeof databases!=='object'||databases===null||Object.keys(databases).length!==5+(Object.hasOwn(databases,'business')?1:0)||schedulePolicy===undefined)throw TypeError('Explicit complete hosted review configuration required');
  if(typeof allowSyntheticPublicIntake!=='boolean'||(allowSyntheticPublicIntake&&!/^oa_fixture_[a-z0-9_]+$/.test(database)))throw TypeError('Synthetic intake requires a disposable database');
+ const hasBusiness=Object.hasOwn(databases,'business');
+ if(hasBusiness&&!/^oa_fixture_db_[a-f0-9]{24}$/.test(database))throw TypeError('Business register review requires disposable database');
  const actualRoles=new Set(),pools={};
- for(const [name,domain] of Object.entries(domains)){
+ for(const [name,domain] of Object.entries(hasBusiness?{...domains,business:businessDomain}:domains)){
   const config=databases[name];
   if(typeof config?.roleName!=='string'||!/^oa_[a-z0-9_]{3,59}$/.test(config.roleName)||typeof config.pool?.query!=='function'||typeof config.pool?.connect!=='function'||Object.values(pools).includes(config.pool))throw TypeError('Separate dedicated operational database pools required');
   const proof=(await config.pool.query(`SELECT current_database() AS database,current_user AS role,session_user AS login,r.rolcanlogin,r.rolsuper,r.rolcreatedb,r.rolcreaterole,r.rolbypassrls,r.rolreplication,r.rolinherit,
@@ -22,15 +26,26 @@ export async function createHostedOperationalApplication({mode,database,database
    FROM pg_roles r WHERE r.rolname=current_user`)).rows;
   const identity=proof[0];
   if(proof.length!==1||identity.database!==database||identity.role!==config.roleName||identity.login!==identity.role||identity.rolcanlogin!==true||['rolsuper','rolcreatedb','rolcreaterole','rolbypassrls','rolreplication','rolinherit','member_of'].some(k=>identity[k]!==false)||actualRoles.has(identity.role))throw Error('Unexpected operational database login');
-  const access=(await config.pool.query("SELECT COALESCE((SELECT has_schema_privilege(current_user,n.oid,'USAGE') AND has_table_privilege(current_user,c.oid,'SELECT') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname||'.'||c.relname=$1),false) AS required, EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname||'.'||c.relname=ANY($2::text[]) AND (has_table_privilege(current_user,c.oid,'SELECT') OR has_any_column_privilege(current_user,c.oid,'SELECT'))) AS forbidden",[domain.required,[...domain.denied,'orange_app.orders','public.oa_payments']])).rows[0];
+  const access=(await config.pool.query("SELECT COALESCE((SELECT has_schema_privilege(current_user,n.oid,'USAGE') AND has_table_privilege(current_user,c.oid,'SELECT') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname||'.'||c.relname=$1),false) AS required, EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname||'.'||c.relname=ANY($2::text[]) AND (has_table_privilege(current_user,c.oid,'SELECT') OR has_any_column_privilege(current_user,c.oid,'SELECT'))) AS forbidden",[domain.required,[...domain.denied,'orange_app.orders',...(name==='business'?[]:['public.oa_payments'])]])).rows[0];
   if(access?.required!==true||access.forbidden!==false)throw Error('Unsafe operational database privileges');
+  if(name==='business'){
+   if(!/^oa_fixture_business_[a-f0-9]{24}$/.test(identity.role))throw Error('Explicit disposable business role required');
+   const writes=(await config.pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND c.relkind IN ('r','p','v','m','f') AND (has_table_privilege(current_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(current_user,c.oid,'INSERT,UPDATE,REFERENCES'))) AS writable")).rows[0];
+   if(writes?.writable!==false)throw Error('Business register role must be read-only');
+  }
   actualRoles.add(identity.role);pools[name]=config.pool;
  }
- const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake});
+ const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness});
+ const business=hasBusiness?createHostedBusinessCore({pool:pools.business,...workforce,organizationId,allowedOrigin}):null;
  return Object.freeze({async handle(request){
   if(!(request instanceof Request))return response(400,'VALIDATION');
   if(request.signal.aborted)return response(400,'VALIDATION');
   if(new URL(request.url).origin!==allowedOrigin)return response(403,'FORBIDDEN');
+  if(new URL(request.url).pathname==='/api/owner/records'){
+   if(!business)return response(404,'NOT_FOUND');
+   const result=await business.handleRegisters(request);
+   return new Response(result.body,{status:result.status,headers:{...result.headers,'referrer-policy':'no-referrer','x-frame-options':'DENY','cross-origin-resource-policy':'same-origin'}});
+  }
   let rawBody;
   if(request.method==='POST'){
    const length=request.headers.get('content-length');

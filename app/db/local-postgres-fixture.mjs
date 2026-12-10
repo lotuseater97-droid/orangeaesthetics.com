@@ -23,7 +23,7 @@ export function requireDisposableConfig(env=process.env){
  if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');
  return Object.freeze({host:'127.0.0.1',port:55432,database:controlDatabase,user:adminUser,password:adminPassword,ssl:false,connectionTimeoutMillis:5000,statement_timeout:15000,query_timeout:20000,max:4});
 }
-const safeName=value=>{if(!/^oa_fixture_(?:db|owner|runtime|checkin|history|retail|time)_[a-f0-9]{24}$/.test(value))throw Error('Invalid generated fixture identity');return '"'+value+'"';};
+const safeName=value=>{if(!/^oa_fixture_(?:db|owner|runtime|checkin|history|retail|time|business)_[a-f0-9]{24}$/.test(value))throw Error('Invalid generated fixture identity');return '"'+value+'"';};
 async function transaction(pool,work){
  const c=await pool.connect();let discard=false;
  try{await c.query('BEGIN');const result=await work(c);await c.query('COMMIT');return result;}
@@ -35,11 +35,11 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
  if(!['local-demo','hosted-candidate','hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate','hosted-time-candidate','hosted-operational-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
  const selectedPaths=schemaMode==='local-demo'?sqlPaths:schemaMode==='hosted-operational-candidate'?hostedOperationalPaths:schemaMode==='hosted-time-candidate'?hostedTimePaths:schemaMode==='hosted-retail-candidate'?hostedRetailPaths:['hosted-checkin-candidate','hosted-membership-candidate'].includes(schemaMode)?hostedCheckinPaths:schemaMode==='hosted-schedule-candidate'?hostedSchedulePaths:schemaMode==='hosted-callback-candidate'?hostedCallbackPaths:hostedCandidatePaths;
  const admin=new Pool(config);
- let database,owner,runtimeRole,checkinRole,historyRole,retailRole,timeRole,createdTime=false,createdRetail=false,createdDatabase=false,createdOwner=false,createdRuntime=false,createdCheckin=false,createdHistory=false,pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,timePool,closed=false;
+ let database,owner,runtimeRole,checkinRole,historyRole,retailRole,timeRole,businessRole,createdBusiness=false,createdTime=false,createdRetail=false,createdDatabase=false,createdOwner=false,createdRuntime=false,createdCheckin=false,createdHistory=false,pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,timePool,businessPool,closed=false;
  const close=async()=>{
   if(closed)return;closed=true;
   const errors=[];
-  for(const p of [pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,timePool])if(p)try{await p.end();}catch(e){errors.push(e);}
+  for(const p of [pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,timePool,businessPool])if(p)try{await p.end();}catch(e){errors.push(e);}
   if(createdDatabase)try{
    // pool.end() closes sockets, but server-side disconnect may still be in flight.
    // Never forcibly terminate a connection during ordinary fixture teardown.
@@ -54,6 +54,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
    const remaining=await admin.query('SELECT 1 FROM pg_database WHERE datname=$1',[database]);
    if(remaining.rows.length!==0)throw Error('Fixture database cleanup not confirmed');
   }catch(e){errors.push(e);}
+  if(createdBusiness)try{await admin.query('DROP ROLE '+safeName(businessRole));}catch(e){errors.push(e);}
   if(createdTime)try{await admin.query('DROP ROLE '+safeName(timeRole));}catch(e){errors.push(e);}
   if(createdRetail)try{await admin.query('DROP ROLE '+safeName(retailRole));}catch(e){errors.push(e);}
   if(createdHistory)try{await admin.query('DROP ROLE '+safeName(historyRole));}catch(e){errors.push(e);}
@@ -108,6 +109,11 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
    await admin.query("CREATE ROLE "+safeName(timeRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+timePassword+"'");createdTime=true;
    timePool=new Pool({...config,database,user:timeRole,password:timePassword,max:4});
   }
+  if(schemaMode==='hosted-operational-candidate'){
+   businessRole='oa_fixture_business_'+suffix;const businessPassword=randomBytes(24).toString('hex');
+   await admin.query("CREATE ROLE "+safeName(businessRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+businessPassword+"'");createdBusiness=true;
+   businessPool=new Pool({...config,database,user:businessRole,password:businessPassword,max:4});
+  }
   // Separate admin connection only for SET LOCAL ROLE negative browser tests.
   const asBrowserRole=async(role,work)=>{
    if(!['anon','authenticated'].includes(role)||typeof work!=='function')throw TypeError('Invalid fixture browser role');
@@ -118,7 +124,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
     return work((sql,values=[])=>client.query(sql,values));
    });
   };
-  const fixture=Object.freeze({mode:'disposable-postgres',schemaMode,database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close,...(runtimePool?{runtimePool,runtimeRole}:{}),...(checkinPool?{checkinPool,checkinRole}:{}),...(historyPool?{historyPool,historyRole}:{}),...(retailPool?{retailPool,retailRole}:{}),...(timePool?{timePool,timeRole}:{})});
+  const fixture=Object.freeze({mode:'disposable-postgres',schemaMode,database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close,...(runtimePool?{runtimePool,runtimeRole}:{}),...(checkinPool?{checkinPool,checkinRole}:{}),...(historyPool?{historyPool,historyRole}:{}),...(retailPool?{retailPool,retailRole}:{}),...(timePool?{timePool,timeRole}:{}),...(businessPool?{businessPool,businessRole}:{})});
   if(schemaMode==='local-demo')localFixtures.add(fixture);return fixture;
  }catch(error){try{await close();}catch(cleanup){throw new AggregateError([error,cleanup],'Fixture setup and teardown failed');}throw error;}
 }
