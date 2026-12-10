@@ -466,6 +466,13 @@ test('hosted canonical membership and order history is quantity-aware, scoped an
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.history_grants')),{code:'42501'});
  await q('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[i.org,a,new Date(at)]);
  assert.equal((await call(dashboard,memberA)).status,401);
+ // Both historical entrypoints fail closed even for the schema owner.
+ const before=(await q('SELECT id,quantity,expires_at FROM orange_app.benefit_grants ORDER BY id')).rows;
+ for(const id of [grant,purchaseGrant,refundGrant]){
+  await assert.rejects(()=>q('SELECT orange_app.redeem_credit($1,$2,1,$3)',[id,a,'demo-staff-hidden']),{code:'42501'});
+  await assert.rejects(()=>q('SELECT orange_app.redeem_credit_v2($1,$2,1,$3,$4)',[id,a,'demo-staff-hidden','synthetic_no_redemption']),{code:'42501'});
+ }
+ assert.deepEqual((await q('SELECT id,quantity,expires_at FROM orange_app.benefit_grants ORDER BY id')).rows,before);
  assert.equal(await scalar('SELECT count(*)::int FROM orange_app.benefit_grants'),3);
  assert.equal(await scalar('SELECT count(*)::int FROM orange_app.redemptions'),2);
 });

@@ -10,3 +10,17 @@ First implementation slice: P0-A and P0-C. Retire legacy authorizer; use exact e
 - worker.mjs: d1d58356550cddbda19f49a9e391ba031e1cb980
 - .assetsignore: e2be04376ea2062f74190793dd78d1375af49e66
 - scripts/check-assetsignore.mjs: 2e0ae761682027a1d673fea7fe38977f21d87927
+
+Second implementation slice: P0-B. Shared default-off expiry and FIFO policy, protected/unknown paid value, legacy read retained balance, proposed-only catalog, additive review SQL disables unsafe legacy redemption functions (no data updates). Historical migrations and recovered baseline unchanged. Focused tests and actual disposable history preservation/denial assertions added. New CI pending; no replacement redemption authorization claimed.
+Baseline blobs:
+- app/lib/ledger.mjs: c91ffefc6d14e59873d34ad339e7100e34df765d
+- app/lib/grant-selection.mjs: 99ba3410541cbd5d89c91a52235faa474068ca86
+- app/lib/benefit-history.mjs: a62e6308c91642fecc790c3c704dad462fad0fd5
+- app/lib/membership-operations.mjs: 6e410d1ce25d9358d2522947fddaefc896255886
+- app/lib/member-benefits-handler.mjs: 71e80576e359e829dad93d66104a9c46823768fe
+- app/catalog.json: 3bbf7c48eb012610077746bf81f0c990e57781c5
+- app/db/local-postgres-fixture.mjs: faeae407fc470641af1a5b8e9c853a46e3a14213
+- app/tests/business.test.mjs: bcc076f87cb288c5e9d38a10c6400677695e83fb
+- app/tests/benefit-history.test.mjs: 141ff759ff386a31d86aa23886f237b5a1f1f517
+- app/tests/member-benefits-handler.test.mjs: 900510678f87eb16e2f03804eb4cb72570ad5b7a
+- app/tests/local-postgres-integration.mjs: 516fb42146075256dd3f399db6fa045a66b50a59

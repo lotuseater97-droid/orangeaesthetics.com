@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "status": "draft_not_approved",
   "currency": "usd",
   "memberships": [
@@ -8,21 +8,27 @@
       "price_cents": 9900,
       "credits": 1,
       "discount_percent": 15,
-      "rollover_days": 30
+      "rollover_days": null,
+      "proposed_rollover_days": 90,
+      "expiration_approved": false
     },
     {
       "code": "performance",
       "price_cents": 19900,
       "credits": 1,
       "discount_percent": 20,
-      "rollover_days": null
+      "rollover_days": null,
+      "proposed_rollover_days": 90,
+      "expiration_approved": false
     },
     {
       "code": "elite",
       "price_cents": 39900,
       "credits": 2,
       "discount_percent": 25,
-      "rollover_days": null
+      "rollover_days": null,
+      "proposed_rollover_days": 90,
+      "expiration_approved": false
     }
   ],
   "retail": [
@@ -42,6 +48,7 @@
   "notes": [
     "Prices are examples from public listings and NOT approved for transactions.",
     "Medical weight-loss pricing is intentionally excluded.",
-    "Do not send treatment details or PHI to Stripe."
+    "Do not send treatment details or PHI to Stripe.",
+    "90-day rollover is an unapproved proposal; no enforceable expiration or forfeiture of paid or unclassified value."
   ]
 }

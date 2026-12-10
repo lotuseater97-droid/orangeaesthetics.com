@@ -11,7 +11,7 @@ const localFixtures=new WeakSet();
 export const isDisposablePostgres=value=>localFixtures.has(value);
 const sqlPaths=Object.freeze(['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql','db/local-member-fixture.sql','db/local-member-dashboard-fixture.sql','db/local-member-cart-fixture.sql','db/local-guest-retail-fixture.sql','db/local-checkin-fixture.sql','db/local-appointment-fixture.sql','db/local-staff-time-fixture.sql']);
 export const localSqlPaths=()=>[...sqlPaths];
-const hostedCandidatePaths=Object.freeze(['db/hosted-review/orange-app-forward-baseline.sql','db/hosted-review/business-core.sql']);
+const hostedCandidatePaths=Object.freeze(['db/hosted-review/orange-app-forward-baseline.sql','db/credit-expiry-policy.sql','db/hosted-review/business-core.sql']);
 const hostedCallbackPaths=Object.freeze([...hostedCandidatePaths,'db/hosted-review/business-callbacks.sql']);
 const hostedSchedulePaths=Object.freeze([...hostedCallbackPaths,'db/hosted-review/business-scheduling.sql']);
 const hostedCheckinPaths=Object.freeze([...hostedSchedulePaths,'db/hosted-review/business-checkin.sql']);

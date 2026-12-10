@@ -17,7 +17,7 @@ export function membershipOverview({member_id,subscriptions=[],grants=[],redempt
   const eligible=s.state==="active"&&payment_verified&&in_period;
   rows.push({id:s.id,state:s.state,period_start:s.period_start,period_end:s.period_end,payment_verified,eligible,renewal_review:s.state==="past_due"||s.state==="incomplete",ends_in_days:Math.ceil((end-current)/86400000)});
  }
- const scopedGrants=grants.filter(g=>ids.has(g.subscription_id));
+ const scopedGrants=grants.filter(g=>ids.has(g.subscription_id)&&(g.member_id==null||g.member_id===member_id));
  const scopedIds=new Set(scopedGrants.map(g=>g.id));
  const scopedRedemptions=redemptions.filter(r=>scopedIds.has(r.grant_id));
  const scopedAdjustments=adjustments.filter(a=>scopedIds.has(a.grant_id));

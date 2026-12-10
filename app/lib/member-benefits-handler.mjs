@@ -37,8 +37,9 @@ export function createMemberBenefitsHandler({verifySession,query,enabled=false}=
      if(!Number.isFinite(date.getTime()))throw Error("Invalid expiration");
      expiresAt=date.toISOString();
     }
-    const expired=expiresAt!==null&&Date.parse(expiresAt)<=Date.now();
-    return {id:row.id,sku:row.sku,granted,redeemed,remaining:expired?0:granted-redeemed,expired,expiresAt};
+    // Legacy history is read-only; it cannot classify or forfeit a balance.
+    const expiryPassed=expiresAt!==null&&Date.parse(expiresAt)<=Date.now();
+    return {id:row.id,sku:row.sku,granted,redeemed,remaining:granted-redeemed,expired:false,expiryPassed,expiresAt};
    });
    return respond(200,{benefits});
   }catch{return respond(503,{message:"Member benefits unavailable"})}

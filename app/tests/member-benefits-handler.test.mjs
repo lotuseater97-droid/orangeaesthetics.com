@@ -17,13 +17,14 @@ test("benefits are scoped to verified member and completed redemptions",async()=
  assert.match(s.inspect().sql,/AND r.status='completed'/);
  assert.match(s.inspect().sql,/COALESCE\(SUM\(r.quantity\),0\)/);
  assert.match(s.inspect().sql,/g.member_id=\$1/);
- assert.deepEqual(JSON.parse(result.body),{benefits:[{id:grant,sku:"test_addon",granted:3,redeemed:1,remaining:2,expired:false,expiresAt:null}]});
+ assert.deepEqual(JSON.parse(result.body),{benefits:[{id:grant,sku:"test_addon",granted:3,redeemed:1,remaining:2,expired:false,expiryPassed:false,expiresAt:null}]});
 });
-test("expired grants have no available balance",async()=>{
+test("legacy history retains recorded balance after a proposed expiry",async()=>{
  const s=build({rows:[{...row,expires_at:"2000-01-01T00:00:00Z"}]});
  const result=JSON.parse((await s.handle({method:"GET"})).body);
- assert.equal(result.benefits[0].remaining,0);
- assert.equal(result.benefits[0].expired,true);
+ assert.equal(result.benefits[0].remaining,2);
+ assert.equal(result.benefits[0].expired,false);
+ assert.equal(result.benefits[0].expiryPassed,true);
 });
 test("rejects inactive identities and supplied request bodies",async()=>{
  const s=build({identity:{id:member,active:false}});
