@@ -1,0 +1,54 @@
+name: Receptionist own compositional dialogue model
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_language*'
+      - '.github/workflows/receptionist-own-language-v2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify semantic feature and proposal safety
+        run: node --test app/receptionist/oa_language_tests.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-dialogue-diagnostic
+          run-id: 48509159475
+          github-token: ${{ github.token }}
+          path: /tmp/oa-language-v1
+      - name: Expand bilingual synthetic language data without holdout overlap
+        run: node app/receptionist/oa_language_data.mjs --synthetic /tmp/oa-language-v1 /tmp/oa-language-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-language-v2-data
+          path: /tmp/oa-language-data/
+          retention-days: 14
+      - name: Install CPU-only numeric training libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Train our own nonlinear bilingual text model
+        run: python app/receptionist/oa_language_train.py --synthetic --data /tmp/oa-language-data --out /tmp/oa-language-v2
+      - name: Compare V1 and V2 on exact original and fresh held-out templates
+        run: node app/receptionist/oa_language_eval.mjs --synthetic /tmp/oa-language-v1 /tmp/oa-language-data /tmp/oa-language-v2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-language-v2-model
+          path: /tmp/oa-language-v2/
+          retention-days: 14
+          if-no-files-found: warn
