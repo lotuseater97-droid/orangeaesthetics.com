@@ -3,8 +3,10 @@ on:
   push:
     branches: ['feature/receptionist']
     paths:
-      - 'app/receptionist/oa_voice_continue*.py'
-      - '.github/workflows/receptionist-own-voice-continuation.yml'
+      - 'app/receptionist/oa_voice_continue_train.py'
+      - 'app/receptionist/oa_voice_continue_tests.py'
+    # Runtime-only fixes use the separate three-model probe with saved weights.
+    # Explicit workflow_dispatch remains available for authorized retraining.
   workflow_dispatch:
 permissions:
   contents: read

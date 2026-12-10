@@ -4,6 +4,8 @@ on:
     branches: ['feature/receptionist']
     paths:
       - 'app/receptionist/oa_three_model*'
+      - 'app/receptionist/oa_voice_runtime.py'
+      - 'app/receptionist/oa_voice_continue_runtime.py'
       - '.github/workflows/receptionist-own-three-model-conversations.yml'
   workflow_dispatch:
     inputs:
@@ -70,6 +72,8 @@ jobs:
           run-id: 48516324582
           github-token: ${{ github.token }}
           path: /tmp/oa-plan
+      - name: Verify exact inverse STFT duration boundary without retraining
+        run: python app/receptionist/oa_three_model_voice_boundary.py
       - name: Select actual preserved native synthetic speech
         run: python app/receptionist/oa_three_model_fixtures.py --synthetic --phrase /tmp/oa-phrases --plan /tmp/oa-plan --out /tmp/oa-fixtures
       - name: Run actual local synthetic model-controller conversations
