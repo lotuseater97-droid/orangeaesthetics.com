@@ -1,0 +1,68 @@
+name: Receptionist own bilingual speaking model pilot
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_own_voice*.py'
+      - 'app/receptionist/oa_voice_math.py'
+      - '.github/workflows/receptionist-own-voice.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train-voice:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only training and numeric inference libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Verify own acoustic model, split isolation and waveform reconstruction
+        run: python app/receptionist/oa_own_voice_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-seq-base
+      - name: Extract own speech synthesis targets from existing preserved native PCM
+        run: python app/receptionist/oa_own_voice_data.py --synthetic --source /tmp/oa-seq-base --out /tmp/oa-own-voice-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-own-voice-spectral-targets
+          path: /tmp/oa-own-voice-data/
+          retention-days: 14
+          compression-level: 0
+      - name: Train own bilingual acoustic predictor and spectral vocoder from scratch
+        timeout-minutes: 15
+        run: python app/receptionist/oa_own_voice_train.py --synthetic train --corpus /tmp/oa-own-voice-data --out /tmp/oa-own-voice-training
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-voice-training
+          path: /tmp/oa-own-voice-training/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Export trained own speaking models
+        run: python app/receptionist/oa_own_voice_train.py --synthetic export --training /tmp/oa-own-voice-training --out /tmp/oa-own-voice-export
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-own-voice-export
+          path: /tmp/oa-own-voice-export/
+          retention-days: 14
+      - name: Generate held-out bilingual waveforms without pretrained models
+        run: python app/receptionist/oa_own_voice_eval.py --synthetic --bundle /tmp/oa-own-voice-export --corpus /tmp/oa-own-voice-data --out /tmp/oa-own-voice-samples
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-voice-samples
+          path: /tmp/oa-own-voice-samples/
+          retention-days: 14
+          if-no-files-found: warn

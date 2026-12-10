@@ -62,7 +62,7 @@ class Combined:
                 if j==1 and step%3!=0:label=UNKNOWN
                 else:
                     # Deterministic label coverage with phase offset across languages.
-                    label=self.labels[lang][(step*2+j+LANGS.index(lang)*7)%len(self.labels[lang])]
+                    label=self.labels[lang][(step+j+LANGS.index(lang)*7)%len(self.labels[lang])]
                 cond="clean" if step<128 and rng.random()<.75 else ("clean" if rng.random()<.5 else "phone12db")
                 g=self.groups[(lang,label,cond)]
                 voices=sorted(g);v=voices[int(rng.integers(len(voices)))];pool=g[v]
