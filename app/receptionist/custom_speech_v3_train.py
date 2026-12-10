@@ -12,10 +12,10 @@ import time
 from pathlib import Path
 from custom_speech import (np, LANGS, classes, DIM, MIN_SCORE, MIN_MARGIN,
                            UNKNOWN, load_model, forward)
-from custom_speech_cnn import (ARCH, DENSE, FLAT, inputs, forward_cnn, save_cnn,
+from custom_speech_cnn import (ARCH, ARCH_WIDE, SPECS, flat_size, inputs, forward_cnn, save_cnn,
                                load_cnn, shapes)
-from custom_speech_v2_train import corpus, validate_split, speakers
-from custom_speech_v2_assets import verify
+from custom_speech_v2_train import validate_split, speakers
+from custom_speech_prepare import read_manifest, load_language
 import torch
 from torch import nn
 
@@ -26,13 +26,17 @@ THREADS=2
 UNKNOWN_FRACTION=.32
 
 class CommandCNN(nn.Module):
-    def __init__(self,n):
+    def __init__(self,n,arch=ARCH):
         super().__init__()
-        self.c1=nn.Conv2d(2,16,3,stride=2,padding=1)
-        self.c2=nn.Conv2d(16,24,3,stride=2,padding=1)
-        self.c3=nn.Conv2d(24,32,3,stride=2,padding=1)
-        self.d1=nn.Linear(FLAT,DENSE)
-        self.d2=nn.Linear(DENSE,n)
+        self.arch=arch
+        spec=SPECS[arch]
+        c1,c2,c3=spec["channels"]
+        s1,s2,s3=spec["strides"]
+        self.c1=nn.Conv2d(spec["inputs"],c1,3,stride=s1,padding=1)
+        self.c2=nn.Conv2d(c1,c2,3,stride=s2,padding=1)
+        self.c3=nn.Conv2d(c2,c3,3,stride=s3,padding=1)
+        self.d1=nn.Linear(flat_size(arch),spec["dense"])
+        self.d2=nn.Linear(spec["dense"],n)
         self.drop=nn.Dropout(.15)
     def forward(self,grid,duration):
         grid=torch.relu(self.c1(grid))
@@ -57,15 +61,15 @@ def balanced_epoch(y,rng):
     rng.shuffle(idx)
     return idx
 
-def train_cnn(x,y,n,seed,epochs=EPOCHS):
+def train_cnn(x,y,n,seed,epochs=EPOCHS,arch=ARCH):
     if x.ndim!=2 or x.shape[1]!=DIM or len(x)!=len(y) or set(y.tolist())!=set(range(n)):
         raise ValueError("All classes and bounded training features required")
     torch.manual_seed(seed)
     rng=np.random.default_rng(seed)
-    model=CommandCNN(n).cpu()
+    model=CommandCNN(n,arch).cpu()
     opt=torch.optim.AdamW(model.parameters(),lr=.002,weight_decay=.0004)
     schedule=torch.optim.lr_scheduler.CosineAnnealingLR(opt,T_max=epochs,eta_min=.0002)
-    grid,duration=inputs(x)
+    grid,duration=inputs(x,arch)
     grid=torch.from_numpy(np.ascontiguousarray(grid))
     duration=torch.from_numpy(duration.copy())
     target=torch.from_numpy(y.astype(np.int64))
@@ -89,13 +93,13 @@ def train_cnn(x,y,n,seed,epochs=EPOCHS):
             total+=float(loss.detach())*len(ix)
         schedule.step()
         if epoch==0 or (epoch+1)%6==0 or epoch+1==epochs:
-            print("CUSTOM_V3_EPOCH "+json.dumps({"epoch":epoch+1,"loss":round(total/len(ids),5),
+            print("CUSTOM_CNN_EPOCH "+json.dumps({"architecture":arch,"epoch":epoch+1,"loss":round(total/len(ids),5),
                                                 "examples":len(ids)}),flush=True)
     model.eval()
     return model
 
 def torch_probs(model,x):
-    grid,duration=inputs(x)
+    grid,duration=inputs(x,model.arch)
     with torch.no_grad():
         return torch.softmax(model(torch.from_numpy(np.ascontiguousarray(grid)),
                                    torch.from_numpy(duration.copy())),dim=1).numpy()
@@ -135,19 +139,21 @@ def summarize(p,y,meta,lang):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--synthetic",action="store_true",required=True)
-    p.add_argument("--voices",type=Path,required=True)
+    p.add_argument("--features-in",type=Path,required=True)
+    p.add_argument("--architecture",choices=(ARCH,ARCH_WIDE),default=ARCH)
     p.add_argument("--baseline",type=Path,required=True)
     p.add_argument("--out",type=Path,required=True)
-    p.add_argument("--features-out",type=Path,required=True)
     p.add_argument("--epochs",type=int,choices=range(1,61),default=EPOCHS)
     args=p.parse_args()
     validate_split()
     torch.set_num_threads(THREADS)
     torch.set_num_interop_threads(1)
-    assets=verify(args.voices)
+    feature_manifest=read_manifest(args.features_in)
+    assets=feature_manifest["voiceAssets"]
+    arch=args.architecture
+    version="v3" if arch==ARCH else "v4"
     args.out.mkdir(parents=True,exist_ok=False)
-    args.features_out.mkdir(parents=True,exist_ok=False)
-    manifest={"synthetic":True,"architecture":ARCH,"trainingVersion":"v3-cpu-cnn","seed":SEED,
+    manifest={"synthetic":True,"architecture":arch,"trainingVersion":version+"-cpu-cnn","seed":SEED,
               "epochs":args.epochs,"torch":torch.__version__,"numpy":np.__version__,
               "trainingThreads":THREADS,"scoreFloor":MIN_SCORE,"marginFloor":MIN_MARGIN,
               "unknownSampleFraction":UNKNOWN_FRACTION,"voiceAssets":assets,
@@ -158,25 +164,20 @@ def main():
     if baseline.get("synthetic") is not True or baseline.get("trainingVersion")!="v2-mixed-speakers":
         raise ValueError("Expected actual v2 baseline bundle")
     for name in assets:
-        shutil.copyfile(args.voices/(name+".MODEL_CARD"),args.out/(name+".MODEL_CARD"))
+        shutil.copyfile(args.features_in/(name+".MODEL_CARD"),args.out/(name+".MODEL_CARD"))
     for i,lang in enumerate(LANGS):
         t=time.perf_counter()
-        x,y,tm=corpus(lang,"train",args.voices,SEED+i)
-        dx,dy,dm=corpus(lang,"dev",args.voices,SEED+100+i)
-        # Persist reusable features and exact PCM hashes, never patient audio.
-        feature_file=args.features_out/(lang+"-features.npz")
-        np.savez_compressed(feature_file,x=x,y=y,dx=dx,dy=dy,labels=np.array(classes(lang)))
-        meta_file=args.features_out/(lang+"-corpus.json")
-        meta_file.write_text(json.dumps({"train":tm,"dev":dm},ensure_ascii=False),encoding="utf8")
-        model=train_cnn(x,y,len(classes(lang)),SEED+200+i,args.epochs)
+        x,y,tm,dx,dy,dm=load_language(args.features_in,lang,feature_manifest)
+        feature_row=feature_manifest["languages"][lang]
+        model=train_cnn(x,y,len(classes(lang)),SEED+200+i,args.epochs,arch)
         weights=model.arrays()
         path=args.out/(lang+".npz")
-        save_cnn(path,lang,weights)
-        restored=load_cnn(path,lang)
+        save_cnn(path,lang,weights,arch)
+        restored=load_cnn(path,lang,arch)
         # Real exported inference parity, not approximate or fake worker scores.
         sample=dx[:min(64,len(dx))]
-        np.testing.assert_allclose(forward_cnn(sample,restored),torch_probs(model,sample),rtol=2e-4,atol=2e-5)
-        pred=predict_batched(lambda f:forward_cnn(f,restored),dx)
+        np.testing.assert_allclose(forward_cnn(sample,restored,arch),torch_probs(model,sample),rtol=2e-4,atol=2e-5)
+        pred=predict_batched(lambda f:forward_cnn(f,restored,arch),dx)
         old_path=args.baseline/(lang+".npz")
         if hashlib.sha256(old_path.read_bytes()).hexdigest()!=baseline["languages"][lang]["weightsSha256"]:
             raise ValueError("Changed v2 baseline")
@@ -185,17 +186,18 @@ def main():
         stats,errors=summarize(pred,dy,dm,lang)
         oldstats,olderrors=summarize(oldpred,dy,dm,lang)
         error_file=args.out/(lang+"-development-errors.json")
-        error_file.write_text(json.dumps({"v2":olderrors,"v3":errors},ensure_ascii=False),encoding="utf8")
+        error_file.write_text(json.dumps({"v2":olderrors,version:errors},ensure_ascii=False),encoding="utf8")
         row={"trainSamples":len(y),"devSamples":len(dy),"parameters":sum(w.size for w in restored),
              "bytes":path.stat().st_size,"weightsSha256":hashlib.sha256(path.read_bytes()).hexdigest(),
-             "featureSha256":hashlib.sha256(feature_file.read_bytes()).hexdigest(),
-             "corpusSha256":hashlib.sha256(meta_file.read_bytes()).hexdigest(),
-             "elapsedSeconds":round(time.perf_counter()-t,2),"v2Development":oldstats,"v3Development":stats,
-             "v2AcceptedErrors":len(olderrors),"v3AcceptedErrors":len(errors),"exportParity":True}
+             "featureSha256":feature_row["featureSha256"],
+             "corpusSha256":feature_row["corpusSha256"],
+             "elapsedSeconds":round(time.perf_counter()-t,2),"v2Development":oldstats,"candidateDevelopment":stats,
+             "v2AcceptedErrors":len(olderrors),"candidateAcceptedErrors":len(errors),"exportParity":True}
         manifest["languages"][lang]=row
-        print("CUSTOM_V3_TRAIN "+json.dumps({"lang":lang,**row}),flush=True)
+        (args.out/"manifest.json").write_text(json.dumps(manifest,indent=2,ensure_ascii=False),encoding="utf8")
+        print("CUSTOM_CNN_TRAIN "+json.dumps({"architecture":arch,"lang":lang,**row}),flush=True)
     (args.out/"manifest.json").write_text(json.dumps(manifest,indent=2,ensure_ascii=False),encoding="utf8")
-    print("CUSTOM_V3_TOTAL "+json.dumps({"bytes":sum(r["bytes"] for r in manifest["languages"].values()),
+    print("CUSTOM_CNN_TOTAL "+json.dumps({"architecture":arch,"bytes":sum(r["bytes"] for r in manifest["languages"].values()),
           "parameters":sum(r["parameters"] for r in manifest["languages"].values()),
           "trainSamples":sum(r["trainSamples"] for r in manifest["languages"].values()),
           "devSamples":sum(r["devSamples"] for r in manifest["languages"].values())}),flush=True)

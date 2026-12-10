@@ -74,10 +74,10 @@ def validate_split():
         assert not {r[0] for r in speakers(lang,"train")}.intersection(r[0] for r in speakers(lang,"dev"))
         assert not {normalize(x) for x in expanded_negatives(lang,"train")}.intersection(normalize(x) for x in expanded_negatives(lang,"dev"))
 
-def piper_pcm(voice,sid,phrase,rng,split):
+def piper_pcm(voice,sid,phrase,rng,split,retry=0):
     from piper_tts import SynthesisConfig
     wav=io.BytesIO()
-    length=float(rng.uniform(.80,1.22)) if split=="train" else 1.0
+    length=(float(rng.uniform(.80,1.22)) if split=="train" else 1.0) if retry==0 else (1.05+.15*retry)
     # Use each explicit speaker id; no voice substitution or silent fallback.
     with wave.open(wav,"wb") as output:
         voice.synthesize_wav(phrase,output,syn_config=SynthesisConfig(
@@ -118,6 +118,34 @@ def augment_v2(pcm,rng,condition,training):
     x=np.clip(x,-32768,32767).astype("<i2").tobytes()
     return audioop.ulaw2lin(audioop.lin2ulaw(x,2),2) if condition!="clean" else x
 
+MAX_RENDER_ATTEMPTS=4
+
+def render_entry(render,rng,conditions,training,speaker,phrase):
+    """Keep every requested condition or explicitly fail. Retry the same full
+    phrase and speaker; never relabel, shorten, substitute voices, or silently
+    drop a short/quiet utterance. Feature-validity only, not model scores."""
+    for attempt in range(MAX_RENDER_ATTEMPTS):
+        reason=None
+        try:
+            pcm,length=render(attempt)
+            if not 0<len(pcm)<=128000 or len(pcm)%2:
+                raise ValueError("Invalid bounded PCM")
+            if features(pcm) is None:
+                raise ValueError("Unusable raw acoustic features")
+            samples=[]
+            for condition in conditions:
+                sample=augment_v2(pcm,rng,condition,training)
+                f=features(sample)
+                if f is None:
+                    raise ValueError("Unusable augmented acoustic features: "+condition)
+                samples.append((condition,sample,f))
+            return length,attempt,samples
+        except ValueError as exc:
+            reason=str(exc)
+            print("CUSTOM_CORPUS_RETRY "+json.dumps({"speaker":speaker,"phrase":phrase,
+                  "attempt":attempt+1,"reason":reason}),flush=True)
+    raise ValueError(f"Exhausted {MAX_RENDER_ATTEMPTS} full-utterance renders: {speaker}/{phrase}: {reason}")
+
 def corpus(lang,split,root,seed):
     from piper_tts import PiperVoice
     rng=np.random.default_rng(seed)
@@ -137,22 +165,18 @@ def corpus(lang,split,root,seed):
             loaded_name=name
         count_before=len(y)
         for label,phrase in entries:
-            if name:
-                pcm,length=piper_pcm(voice,sid,phrase,rng,split)
-            else:
-                speed=int(rng.integers(135,190));pitch=int(rng.integers(40,63))
-                pcm=synthesize(espeak,phrase,speed,pitch)
-                length=round(165/speed,4)
-            if not 0<len(pcm)<=128000 or len(pcm)%2:
-                raise ValueError("Invalid bounded training audio")
-            for condition in conditions:
-                sample=augment_v2(pcm,rng,condition,training)
-                f=features(sample)
-                if f is None:
-                    raise ValueError("Synthetic sample has no usable features: "+phrase)
+            def render(attempt):
+                if name:
+                    return piper_pcm(voice,sid,phrase,rng,split,retry=attempt)
+                speed=int(rng.integers(135,190)) if attempt==0 else max(100,145-15*attempt)
+                pitch=int(rng.integers(40,63))
+                return synthesize(espeak,phrase,speed,pitch),round(165/speed,4)
+            length,attempt,samples=render_entry(render,rng,conditions,training,speaker,phrase)
+            for condition,sample,f in samples:
                 x.append(f);y.append(labels.index(label))
                 meta.append({"class":label,"voice":speaker,"condition":condition,"phrase":phrase,
-                             "lengthScale":length,"pcmSha256":hashlib.sha256(sample).hexdigest()})
+                             "lengthScale":length,"renderRetries":attempt,
+                             "pcmSha256":hashlib.sha256(sample).hexdigest()})
                 if len(y)>30000:
                     raise ValueError("Bounded corpus exceeded")
         print("CUSTOM_V2_CORPUS "+json.dumps({"lang":lang,"split":split,"voice":speaker,"samples":len(y)-count_before}),flush=True)

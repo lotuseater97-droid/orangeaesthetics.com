@@ -2,7 +2,7 @@
 import unittest
 from custom_speech import LANGS,VOCAB,classes,normalize,train,DIM,np
 from custom_speech_v2_assets import validate_plan,ASSETS,RESERVED
-from custom_speech_v2_train import expanded_negatives,speakers,validate_split,augment_v2
+from custom_speech_v2_train import expanded_negatives,speakers,validate_split,augment_v2,render_entry,MAX_RENDER_ATTEMPTS
 
 class V2Tests(unittest.TestCase):
     def test_frozen_speaker_split_and_hard_negatives(self):
@@ -33,6 +33,24 @@ class V2Tests(unittest.TestCase):
         for w in (0,9,True):
             with self.assertRaises(ValueError):
                 train(x,y,n,42,epochs=1,unknown_weight=w)
+
+    def test_short_synthetic_utterance_retries_without_dropping_conditions(self):
+        good=(np.sin(np.arange(12000)*.12)*6000).astype("<i2").tobytes()
+        called=[]
+        def render(attempt):
+            called.append(attempt)
+            return (bytes(800) if attempt==0 else good),1.0
+        length,retries,samples=render_entry(render,np.random.default_rng(7),("clean","phone12db"),True,"fixture","seis")
+        self.assertEqual(called,[0,1])
+        self.assertEqual(retries,1)
+        self.assertEqual([s[0] for s in samples],["clean","phone12db"])
+        called.clear()
+        def unusable(attempt):
+            called.append(attempt)
+            return bytes(800),1.0
+        with self.assertRaisesRegex(ValueError,"Exhausted"):
+            render_entry(unusable,np.random.default_rng(7),("clean",),False,"fixture","seis")
+        self.assertEqual(called,list(range(MAX_RENDER_ATTEMPTS)))
 
 if __name__=="__main__":
     unittest.main()

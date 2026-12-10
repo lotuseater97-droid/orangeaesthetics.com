@@ -6,7 +6,8 @@ import sys
 import time
 from pathlib import Path
 from custom_speech import LANGS, load_model, recognize
-from custom_speech_cnn import ARCH, load_cnn, recognize_cnn
+from custom_speech_cnn import ARCH, ARCH_WIDE, load_cnn, recognize_cnn
+from functools import partial
 from whisper_worker import decode, emit, MAX_LINE
 
 def main():
@@ -26,8 +27,9 @@ def main():
         if path.stat().st_size>25*1024*1024 or hashlib.sha256(path.read_bytes()).hexdigest()!=manifest["languages"][lang]["weightsSha256"]:
             p.error("Model bundle checksum mismatch")
     architecture=manifest.get("architecture")
-    if architecture==ARCH:
-        loader,infer=load_cnn,recognize_cnn
+    if architecture in (ARCH,ARCH_WIDE):
+        loader=partial(load_cnn,arch=architecture)
+        infer=partial(recognize_cnn,arch=architecture)
     elif architecture=="OA-v1 log-mel 128-hidden MLP":
         loader,infer=load_model,recognize
     else:
