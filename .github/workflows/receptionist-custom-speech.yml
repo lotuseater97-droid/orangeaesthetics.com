@@ -8,6 +8,11 @@ on:
       - 'app/receptionist/custom_speech_v2_voices.json'
       - '.github/workflows/receptionist-custom-speech.yml'
   workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: 'Prior V6 run with complete matching speaker shards (optional)'
+        type: string
+        required: false
 permissions:
   contents: read
   actions: read
@@ -30,10 +35,27 @@ jobs:
           python -m pip freeze
       - name: Verify extension coverage, nonoverlap and padding
         run: python app/receptionist/custom_speech_diversity_tests.py
+      - name: Validate explicit resume run
+        env:
+          RESUME_RUN: ${{ inputs.resume_run_id }}
+        run: |
+          [[ -z "$RESUME_RUN" || "$RESUME_RUN" =~ ^[0-9]+$ ]]
+      - name: Retrieve completed matching speaker shards from prior generation
+        if: inputs.resume_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-v6-synthetic-extension
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ github.token }}
+          path: /tmp/oa-diversity-extension
       - name: Generate only additional synthetic speaker features
         env:
           TORCH_FORCE_WEIGHTS_ONLY_LOAD: '1'
-        run: python app/receptionist/custom_speech_diversity.py --synthetic --assets /tmp/oa-diversity-assets --out /tmp/oa-diversity-extension
+          RESUME_RUN: ${{ inputs.resume_run_id }}
+        run: |
+          resume=()
+          if [ -n "$RESUME_RUN" ]; then resume=(--resume); fi
+          python app/receptionist/custom_speech_diversity.py --synthetic --assets /tmp/oa-diversity-assets --out /tmp/oa-diversity-extension "${resume[@]}"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:

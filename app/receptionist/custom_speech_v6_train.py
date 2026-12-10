@@ -31,7 +31,7 @@ def main():
     args=p.parse_args()
     torch.set_num_threads(2);torch.set_num_interop_threads(1)
     bm=read_manifest(args.features_in);em=json.loads((args.extension/"manifest.json").read_text(encoding="utf8"))
-    if em.get("schema")!=SCHEMA or set(em.get("languages",{}))!=set(LANGS):raise ValueError("Incomplete diverse corpus")
+    if em.get("complete") is not True or em.get("schema")!=SCHEMA or set(em.get("languages",{}))!=set(LANGS):raise ValueError("Incomplete diverse corpus")
     args.out.mkdir(parents=True,exist_ok=False)
     manifest={"synthetic":True,"architecture":ARCH_WIDE,"trainingVersion":"v6-diverse-voice-finetune",
               "seed":SEED,"epochs":EPOCHS,"batchesPerEpoch":BATCHES,"pairWeight":PAIR_WEIGHT,"pairTemperature":TEMPERATURE,
