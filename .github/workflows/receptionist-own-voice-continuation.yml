@@ -1,0 +1,82 @@
+name: Receptionist own learned-duration and neural-waveform voice
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_voice_continue*.py'
+      - '.github/workflows/receptionist-own-voice-continuation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  voice:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only training and numeric inference libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_voice_continue_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-voice-spectral-targets
+          run-id: 48511275912
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old-targets
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-voice-training
+          run-id: 48511275912
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old-voice
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-voice-export
+          run-id: 48511275912
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old-export
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - name: Continue exact prior acoustic/vocoder weights and train new phase generator
+        timeout-minutes: 20
+        run: python app/receptionist/oa_voice_continue_train.py --synthetic train --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --initial /tmp/oa-old-voice --out /tmp/oa-voice-cont
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-continued-training
+          path: /tmp/oa-voice-cont/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Export our three numeric voice networks
+        run: python app/receptionist/oa_voice_continue_train.py --synthetic export --training /tmp/oa-voice-cont --out /tmp/oa-voice-export
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-voice-continued-export
+          path: /tmp/oa-voice-export/
+          retention-days: 14
+      - name: Compare held-out speech and synthesize exact full approved responses
+        run: python app/receptionist/oa_voice_continue_eval.py --synthetic --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --prior /tmp/oa-old-export --bundle /tmp/oa-voice-export --out /tmp/oa-voice-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-continued-evaluation
+          path: /tmp/oa-voice-eval/
+          retention-days: 14
+          if-no-files-found: warn
