@@ -1,0 +1,174 @@
+name: Receptionist own bilingual acoustic sequence pilot
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_sequence*.py'
+      - 'app/receptionist/oa-sequence-cases.mjs'
+      - '.github/workflows/receptionist-own-sequence.yml'
+  workflow_dispatch:
+    inputs:
+      corpus_run_id:
+        type: string
+        description: 'Prior sequence corpus artifact run to resume or reuse (optional)'
+        required: false
+      training_run_id:
+        type: string
+        description: 'Prior exact corpus training checkpoint run (optional)'
+        required: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  corpus:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install synthetic-only generation and CPU test libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+      - name: Verify actual architecture, dual objective and safety
+        run: python app/receptionist/oa_sequence_tests.py
+      - name: Validate optional resume identifiers
+        env:
+          CORPUS_RUN: ${{ inputs.corpus_run_id }}
+          TRAIN_RUN: ${{ inputs.training_run_id }}
+        run: |
+          [[ -z "$CORPUS_RUN" || "$CORPUS_RUN" =~ ^[0-9]+$ ]]
+          [[ -z "$TRAIN_RUN" || "$TRAIN_RUN" =~ ^[0-9]+$ ]]
+          [[ -z "$TRAIN_RUN" || -n "$CORPUS_RUN" ]]
+      - uses: actions/download-artifact@v4
+        if: inputs.corpus_run_id != ''
+        with:
+          name: oa-sequence-training-shards
+          run-id: ${{ inputs.corpus_run_id }}
+          github-token: ${{ github.token }}
+          path: /tmp/oa-seq-corpus
+      - name: Generate only new full-resolution synthetic training profiles
+        env:
+          RESUME_RUN: ${{ inputs.corpus_run_id }}
+        run: |
+          args=()
+          [ -z "$RESUME_RUN" ] || args=(--resume)
+          python app/receptionist/oa_sequence_corpus.py --synthetic --assets /tmp/oa-seq-voices --out /tmp/oa-seq-corpus "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-sequence-training-shards
+          path: /tmp/oa-seq-corpus/
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 0
+  train:
+    needs: corpus
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only training library
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          path: /tmp/oa-seq-corpus
+      - uses: actions/download-artifact@v4
+        if: inputs.training_run_id != ''
+        with:
+          name: oa-sequence-training-checkpoint
+          run-id: ${{ inputs.training_run_id }}
+          github-token: ${{ github.token }}
+          path: /tmp/oa-seq-resume
+      - name: Train own random-initialized shared 50M encoder with CTC and intent
+        timeout-minutes: 25
+        env:
+          TRAIN_RUN: ${{ inputs.training_run_id }}
+        run: |
+          args=()
+          [ -z "$TRAIN_RUN" ] || args=(--resume /tmp/oa-seq-resume/checkpoint.pt)
+          python app/receptionist/oa_sequence_train.py --synthetic --corpus /tmp/oa-seq-corpus --out /tmp/oa-seq-train "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-sequence-training-checkpoint
+          path: |
+            /tmp/oa-seq-train/checkpoint.pt
+            /tmp/oa-seq-train/checkpoint.json
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-sequence-trained-weights
+          path: |
+            /tmp/oa-seq-train/weights.pt
+            /tmp/oa-seq-train/manifest.json
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+  export-evaluate:
+    needs: train
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install numeric export and inference libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-trained-weights
+          path: /tmp/oa-seq-train
+      - name: Export FP32 and quantized own model
+        run: python app/receptionist/oa_sequence_export.py --synthetic export --training /tmp/oa-seq-train --out /tmp/oa-seq-export
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-sequence-int8-diagnostic
+          path: |
+            /tmp/oa-seq-export/sequence-int8.onnx
+            /tmp/oa-seq-export/manifest.json
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-v8-paired-controller-pcm
+          run-id: 48501230386
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v8-pcm
+      - name: Evaluate both precision formats in separate processes on saved PCM
+        run: |
+          node app/receptionist/oa-sequence-cases.mjs > /tmp/oa-seq-cases.json
+          mkdir -p /tmp/oa-seq-eval
+          for profile in regression development; do
+            for fmt in fp32 int8; do
+              python app/receptionist/oa_sequence_export.py --synthetic evaluate --bundle /tmp/oa-seq-export --pcm-root "/tmp/oa-v8-pcm/$profile" --cases /tmp/oa-seq-cases.json --profile "$profile" --format "$fmt" --out "/tmp/oa-seq-eval/$profile-$fmt.json"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-sequence-precision-comparison
+          path: /tmp/oa-seq-eval/
+          retention-days: 14
+          if-no-files-found: warn
