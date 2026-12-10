@@ -1,0 +1,88 @@
+name: Receptionist own compact numeric slot runtime
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install numeric export libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-slot-training
+          run-id: 48525693430
+          github-token: ${{ github.token }}
+          path: /tmp/oa-slot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-slot-fixed-evaluation
+          run-id: 48525693430
+          github-token: ${{ github.token }}
+          path: /tmp/oa-slot-eval
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-v8-paired-controller-pcm
+          run-id: 48501230386
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v8-pcm
+      - name: Export and compare exact free-running predictions
+        run: |
+          python app/receptionist/oa_numeric_slot_export.py --synthetic --training /tmp/oa-slot --out /tmp/oa-numeric
+          node app/receptionist/oa-sequence-cases.mjs > /tmp/oa-cases.json
+          python app/receptionist/oa_numeric_slot_parity.py --synthetic --bundle /tmp/oa-numeric --reference /tmp/oa-slot-eval --pcm /tmp/oa-v8-pcm --cases /tmp/oa-cases.json --out /tmp/oa-numeric/parity.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-numeric-slot-export
+          path: /tmp/oa-numeric/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-continued-export
+          run-id: 48521627754
+          github-token: ${{ github.token }}
+          path: /tmp/oa-voice
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - name: Select unchanged native synthetic speech fixtures
+        run: python app/receptionist/oa_three_model_fixtures.py --synthetic --phrase /tmp/oa-phrases --plan /tmp/oa-plan --out /tmp/oa-fixtures
+      - name: Run actual own slot listener, V4 and speaking model
+        run: node app/receptionist/oa_numeric_slot_conversation.mjs --synthetic /tmp/oa-numeric /tmp/oa-voice /tmp/oa-plan /tmp/oa-v4/model.json /tmp/oa-fixtures /tmp/oa-slot-conversations
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-slot-conversation-evidence
+          path: /tmp/oa-slot-conversations/
+          retention-days: 14
+          if-no-files-found: warn
