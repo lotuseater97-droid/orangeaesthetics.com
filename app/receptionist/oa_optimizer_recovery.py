@@ -9,6 +9,7 @@ REPO="lotuseater97-droid/orangeaesthetics.com"
 ARTIFACTS=[
     {"run":48508647415,"id":16385264099,"name":"oa-sequence-training-checkpoint","sha256":"93035c5123003b8886fd7c3085dc4b0db611e44f936fa29479a255cc879ce021","step":192},
     {"run":48511275792,"id":16390413478,"name":"oa-sequence-more-checkpoint","sha256":"3f45499e4bd225279e43950c112643a6550f0eec7ae16883711d57c9d2623af0","step":1024},
+    {"run":48521164429,"id":16392632294,"name":"oa-align-checkpoint","sha256":"3ca0ac21040165fa5ae90ad2f3f481c8727a89575591cf216d3dc7de4ef782b1","step":384},
 ]
 def sha(p):
     with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
