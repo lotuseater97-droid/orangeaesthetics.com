@@ -9,8 +9,12 @@ const fail=(code,message)=>{throw new BusinessError(code,message);};
 const unavailable=()=>fail('NOT_FOUND','Check-in credential unavailable; request a new code');
 const date=d=>d instanceof Date?d.toISOString():d;
 const safeScan=row=>({id:row.id,username:row.username,scanned_at:date(row.scanned_at),status:'scanned',identity_verified:false,eligibility_verified:false,clinical_clearance:'not_granted',redemption:'disabled'});
-export function createHostedCheckin({pool,organizationId:org,now=()=>Date.now()}={}){
- if(!uuid.test(org??'')||typeof pool?.query!=='function'||typeof pool?.connect!=='function'||typeof now!=='function')throw TypeError('Dedicated check-in database pool required');
+export function createHostedCheckin(config={}){
+ const pool=config.pool,org=config.organizationId,now=config.now??Date.now;
+ if(typeof org!=='string'||!uuid.test(org))throw TypeError('Valid QR clinic UUID required');
+ if(typeof pool?.query!=='function')throw TypeError('Dedicated QR database query function required');
+ if(typeof pool?.connect!=='function')throw TypeError('Dedicated QR database transaction connection required');
+ if(typeof now!=='function')throw TypeError('QR server clock function required');
  const run=createPostgresTransactionRunner({pool}),attempts=[];
  function limit(){const at=now();while(attempts.length&&attempts[0]<=at-60000)attempts.shift();if(attempts.length>=120)fail('RATE_LIMIT','Too many check-in attempts');attempts.push(at);}
  function staff(actor){
