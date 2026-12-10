@@ -1395,6 +1395,17 @@ function hostedInvoiceReviewControls(record){
  }
  return p;
 }
+function hostedReceiptRecognitionControls(record,options){
+ const review=options?.recognition?.find(x=>x.id===record.id);
+ if(!review)return 'Not eligible for manual recognition';
+ const p=el('details');p.append(el('summary','Review receipt recognition'));
+ p.append(el('p',review.review_id?'Reviewed earned: '+recordedMoney(review.earned_cents)+' · Reviewed deferred: '+recordedMoney(review.deferred_cents)+' · Revision '+review.revision:'Unreviewed receipt: '+recordedMoney(review.unreviewed_cents),'fine'));
+ p.append(el('p','Recognition records reviewed earned and deferred amounts only. It does not collect money, record a refund or change invoice balances.','fine'));
+ const earned=timeInput('text','Reviewed earned receipt amount USD',review.earned_cents===null?'0.00':(review.earned_cents/100).toFixed(2));earned.inputMode='decimal';p.append(earned);
+ const f=financialReviewFields(p);
+ p.append(action('Save reviewed receipt recognition',()=>{const cents=reviewCents(earned,true);if(cents===null||cents>review.amount_cents||!f.check.checked||!f.note.value.trim()){setStatus('Review the evidence and enter earned cents within the recorded amount.');return;}beginWrite('/api/business/receipts/'+record.id+'/recognition',{expected_review_id:review.review_id,expected_amount_cents:review.amount_cents,earned_cents:cents,review_note:f.note.value,reviewed:true});}));
+ return p;
+}
 function renderHostedRegister(name,data,options){
  const p=panel(name==='vendors'?'Recorded suppliers':labels[name]),r=data.records;
  p.append(el('p',(hostedDrafts&&['expenses','invoices'].includes(name)?(hostedInvoiceReview&&name==='invoices'?'Canonical synthetic invoice review and already-received receipt evidence. No collection, refund execution, booking or price activation.':'Canonical records and reviewed synthetic drafts. No payment, invoice issuance, booking or price activation.'):hostedRegisterWrites&&['tasks','vendors'].includes(name)?'Canonical records and reviewed operational actions. No payment or booking.':'Canonical records, read-only review. No payment, booking, price activation or financial posting.')+' Showing up to 100 matching records.','fine'));
@@ -1406,7 +1417,7 @@ function renderHostedRegister(name,data,options){
  else if(name==='invoices')table(p,['Invoice reference','Status','Recorded total','Recorded balance',...(hostedInvoiceReview?['Review']:[])],r.map(x=>[x.id,chip(x.status),recordedMoney(x.total_cents),recordedMoney(x.balance_cents),...(hostedInvoiceReview?[hostedInvoiceReviewControls(x)]:[])]));
  else if(name==='payments'){
   p.append(el('p','Recorded payment evidence only. Status and deposit date are not independent proof of settlement or dated refund allocation. No aggregate revenue is calculated here.','fine'));
-  table(p,['Payment reference','Invoice reference','Method','Status','Amount','Recorded date','Deposit date'],r.map(x=>[x.id,x.invoice_id,human(x.method),chip(x.status),recordedMoney(x.amount_cents),textDate(x.created_at),textDate(x.deposited_at)]));
+  table(p,['Payment reference','Invoice reference','Method','Status','Amount','Recorded date','Deposit date',...(hostedInvoiceReview?['Recognition']:[])],r.map(x=>[x.id,x.invoice_id,human(x.method),chip(x.status),recordedMoney(x.amount_cents),textDate(x.created_at),textDate(x.deposited_at),...(hostedInvoiceReview?[hostedReceiptRecognitionControls(x,options)]:[])]));
  }else if(name==='expenses')table(p,['Expense reference','Incurred date','Category','Amount','Status','Review'],r.map(x=>[x.id,textDate(x.incurred_on),human(x.category),recordedMoney(x.amount_cents),chip(x.status),hostedExpenseReview(x)]));
  else if(name==='vendors')table(p,['Supplier reference','Name','Created'],r.map(x=>[x.id,x.name,textDate(x.created_at)]));
  else if(name==='tasks')table(p,['Task','Assignee','Due','Status','Review'],r.map(x=>[x.title,x.assigned_to?(options?.assignees??[]).find(a=>a.id===x.assigned_to)?.role??staffLabel(x.assigned_to):'Unassigned',textDate(x.due_at),chip(x.status),hostedTaskReview(x,options)]));
@@ -1419,6 +1430,7 @@ async function showHosted(name){
   if(hostedDrafts&&name==='expenses')options={vendors:(await api('/api/owner/records?collection=vendors&limit=100')).records};
   if(hostedDrafts&&name==='invoices'){const [contacts,catalog]=await Promise.all([api('/api/owner/records?collection=contacts&limit=100'),api('/api/owner/records?collection=catalog&limit=100')]);options={contacts:contacts.records,catalog:catalog.records};}
   if(hostedRegisterWrites&&name==='tasks')options={assignees:(await api('/api/owner/records?collection=taskAssignees&limit=100')).records};
+  if(hostedInvoiceReview&&name==='payments')options={recognition:(await api('/api/owner/records?collection=manualReceiptRecognition&limit=100')).records};
   return {render:()=>renderHostedRegister(name,data,options)};
  }
  if(name==='staffTime'){const data=await api(role==='owner'?'/api/owner/time':'/api/staff/time'),sheets=await api('/api/staff/time/sheets');return {render:()=>renderStaffTime(data,sheets,null)};}

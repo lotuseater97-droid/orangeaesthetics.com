@@ -198,6 +198,17 @@ try{
    await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'invoices');assert.match(await invoiceRow.innerText(),/\$60\.00/);
    const evidence=(await db.query("SELECT amount_cents,method,status FROM public.oa_payments WHERE invoice_id=$1",[manualInvoice])).rows;assert.equal(evidence.length,1);assert.equal(Number(evidence[0].amount_cents),4000);assert.equal(evidence[0].method,'cash');assert.equal(evidence[0].status,'succeeded');
    await go(owner,'payments');assert.match(await owner.locator('#content').innerText(),/\$40\.00/);
+   const receiptRow=owner.locator('tbody tr').filter({hasText:manualInvoice});assert.equal(await receiptRow.count(),1);
+   await receiptRow.getByText('Review receipt recognition',{exact:true}).click();assert.match(await receiptRow.innerText(),/Unreviewed receipt: \$40\.00/);
+   await receiptRow.getByLabel('Reviewed earned receipt amount USD').fill('15.00');
+   await receiptRow.getByLabel('Invented accounting review note').fill('Invented earned receipt evidence');
+   await receiptRow.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
+   await receiptRow.getByRole('button',{name:'Save reviewed receipt recognition',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'payments');
+   await receiptRow.getByText('Review receipt recognition',{exact:true}).click();
+   assert.match(await receiptRow.innerText(),/Reviewed earned: \$15\.00/);assert.match(await receiptRow.innerText(),/Reviewed deferred: \$25\.00/);
+   assert.equal(await status(manager,'/api/owner/records?collection=manualReceiptRecognition'),403);
+   assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind'='manual_receipt_review'")).rows[0].n,1);
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);
@@ -255,13 +266,13 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification and reviewed synthetic invoice/receipt evidence.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

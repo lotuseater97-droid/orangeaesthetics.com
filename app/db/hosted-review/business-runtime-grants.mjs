@@ -46,7 +46,7 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInv
   oa_invoices:scope+" AND status='draft' AND balance_cents=total_cents",
   oa_invoice_lines:scope+" AND EXISTS(SELECT 1 FROM public.oa_invoices i WHERE i.organization_id=oa_invoice_lines.organization_id AND i.id=oa_invoice_lines.invoice_id AND i.status='draft')",
   oa_idempotency_keys:scope+" AND status='pending'",
-  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign'))"+(includeInvoiceReview?" OR (entity_type='invoice' AND action='reviewed_transition') OR (entity_type='payment' AND action='recorded_manual_receipt')":"")+")",
+  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign'))"+(includeInvoiceReview?" OR (entity_type='invoice' AND action='reviewed_transition') OR (entity_type='payment' AND action IN ('recorded_manual_receipt','reviewed_manual_recognition'))":"")+")",
   oa_vendors:scope+" AND name LIKE 'Demo: %'",
   oa_tasks:scope+" AND status='open' AND title LIKE 'Demo: %' AND (assigned_to IS NULL OR EXISTS(SELECT 1 FROM public.oa_team_members m WHERE m.organization_id=oa_tasks.organization_id AND m.user_id=oa_tasks.assigned_to AND m.active AND m.role IN ('manager','clinician','ma')))"
  };

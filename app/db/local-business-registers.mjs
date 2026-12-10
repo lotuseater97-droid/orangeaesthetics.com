@@ -1,6 +1,6 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
-import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed,manualInvoiceTransitionAllowed,manualReceiptMethods} from '../lib/business-register-policy.mjs';
+import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed,manualInvoiceTransitionAllowed,manualReceiptMethods,manualReceiptAllocation} from '../lib/business-register-policy.mjs';
 import {cashDepositEvidence} from './local-cash-deposit-evidence.mjs';
 import {merchantEvidence} from './local-merchant-evidence.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
@@ -201,7 +201,9 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    if(current?.status!=='succeeded'||number(current.amount_cents)!==p.expected_amount_cents||Date.parse(current.created_at)>Date.parse(at)||!['issued','partially_paid','paid'].includes(row.status)||net<0||p.earned_cents>net)fail('CONFLICT','Receipt amount, refund, date or status changed');
    const prior=await latestManualReview(q,p.payment_id);
    if((prior?.request_id??null)!==p.expected_review_id||prior&&Date.parse(prior.recorded_at)>Date.parse(at)||prior?.result.earned_cents===p.earned_cents&&prior.result.expected_amount_cents===p.expected_amount_cents)fail('CONFLICT','Receipt recognition changed or already reviewed');
-   return {id:p.payment_id,invoice_id:payment.invoice_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,expected_amount_cents:p.expected_amount_cents,refunded_cents:refunded,earned_cents:p.earned_cents,deferred_cents:net-p.earned_cents,mode:'synthetic_test'};
+   const allocation=manualReceiptAllocation({gross:p.expected_amount_cents,refunded,earned:p.earned_cents});
+   if(!allocation)fail('CONFLICT','Invalid recognition allocation');
+   return {id:p.payment_id,invoice_id:payment.invoice_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,expected_amount_cents:p.expected_amount_cents,refunded_cents:refunded,...allocation,mode:'synthetic_test'};
   });
  }
  async function manualReceiptRefund(actor,p){

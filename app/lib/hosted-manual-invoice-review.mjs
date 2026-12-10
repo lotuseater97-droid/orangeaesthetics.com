@@ -3,7 +3,7 @@ import {BusinessError} from './business-api.mjs';
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {createPostgresIdempotencyAdapter} from './postgres-idempotency.mjs';
 import {createPostgresPaymentReconciliation} from './postgres-payment-reconciliation.mjs';
-import {isReviewNote,manualInvoiceTransitionAllowed,manualReceiptMethods} from './business-register-policy.mjs';
+import {isReviewNote,manualInvoiceTransitionAllowed,manualReceiptMethods,manualInvoiceReviewLockKey} from './business-register-policy.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,msg)=>{throw new BusinessError(code,msg);};
 const positive=n=>Number.isSafeInteger(n)&&n>0;
@@ -28,6 +28,7 @@ export function createHostedManualInvoiceReview({pool,organizationId}={}){
    const safe=value=>{const {review_note,evidence_kind,actor_id,...record}=value;return record;};
    if(claim.replayed)return safe(claim.result);
    if(!claim.claimed)fail('CONFLICT','Review identity unavailable');
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[manualInvoiceReviewLockKey(org,id)]);
    const row=(await q('SELECT id,status,total_cents,balance_cents FROM public.oa_invoices WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,id])).rows[0];
    if(!row){
     if((await q('SELECT id FROM public.oa_invoices WHERE organization_id=$1 AND id=$2',[org,id])).rows.length)fail('CONFLICT','Invoice not eligible for manual review');

@@ -6,6 +6,7 @@ import {createPostgresBusinessWriteStack} from './postgres-business-write-stack.
 import {BusinessError} from './business-api.mjs';
 import {createHostedBusinessRegisterWrites} from './hosted-business-register-writes.mjs';
 import {createHostedManualInvoiceReview} from './hosted-manual-invoice-review.mjs';
+import {createHostedManualRecognition} from './hosted-manual-recognition.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const registerResponse=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const registerPlans=Object.freeze({
@@ -52,6 +53,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
  const reviewedWrite=reviewWritePool?createPostgresBusinessWriteStack({pool:reviewWritePool,verifySession:verifyOwner,queryMembership:query,readOnlyCatalogSnapshot:true}):null;
  const registerWrite=reviewWritePool?createHostedBusinessRegisterWrites({pool:reviewWritePool,organizationId}):null;
  const invoiceReview=allowSyntheticInvoiceReview?createHostedManualInvoiceReview({pool:reviewWritePool,organizationId}):null;
+ const receiptRecognition=allowSyntheticInvoiceReview?createHostedManualRecognition({pool:reviewWritePool,organizationId}):null;
  // Explicit protected business register read surface. Keep the earlier read stack and draft service contracts.
  async function handleRegisters(request){
   const reply=(status,error)=>registerResponse(status,{error});
@@ -61,10 +63,14 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    if(url.pathname!=='/api/owner/records')return reply(404,'NOT_FOUND');
    if(request.method!=='GET')return reply(405,'METHOD_NOT_ALLOWED');
    const p=url.searchParams,c=p.get('collection'),raw=p.get('limit'),search=p.get('search')??'';
-   if(p.getAll('collection').length!==1||p.getAll('limit').length>1||p.getAll('search').length>1||[...p.keys()].some(k=>!['collection','limit','search'].includes(k))||!([...Object.keys(registerPlans),'invoices','expenses'].includes(c))||(p.has('search')&&c!=='contacts')||search.length>80||/[\u0000-\u001f\u007f]/.test(search)||(raw!==null&&(!/^[1-9][0-9]{0,2}$/.test(raw)||Number(raw)>100)))return reply(400,'VALIDATION');
+   if(p.getAll('collection').length!==1||p.getAll('limit').length>1||p.getAll('search').length>1||[...p.keys()].some(k=>!['collection','limit','search'].includes(k))||!([...Object.keys(registerPlans),'invoices','expenses','manualReceiptRecognition'].includes(c))||(p.has('search')&&c!=='contacts')||search.length>80||/[\u0000-\u001f\u007f]/.test(search)||(raw!==null&&(!/^[1-9][0-9]{0,2}$/.test(raw)||Number(raw)>100)))return reply(400,'VALIDATION');
    const token=bearer(request),actor=token?await verifySession(token):null;
    if(!actor)return reply(401,'UNAUTHENTICATED');
    if(actor.role!=='owner'&&!(actor.role==='manager'&&['tasks','taskAssignees'].includes(c)))return reply(403,'FORBIDDEN');
+   if(c==='manualReceiptRecognition'){
+    if(!receiptRecognition)return reply(404,'NOT_FOUND');
+    return registerResponse(200,{collection:c,records:await receiptRecognition.read({actor,limit:raw===null?50:Number(raw)})});
+   }
    if(!Object.hasOwn(registerPlans,c))return handleRead(request);
    const limit=raw===null?50:Number(raw),values=c==='contacts'?[organizationId,search.trim(),limit]:[organizationId,limit];
    const {rows}=await query(registerPlans[c],values);
@@ -81,9 +87,10 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    const match=/^\/api\/business\/expenses\/([0-9a-f-]+)\/transition$/i.exec(url.pathname);
    const taskMatch=/^\/api\/business\/tasks\/([0-9a-f-]+)\/(transition|reassign)$/i.exec(url.pathname);
    const invoiceMatch=/^\/api\/business\/invoices\/([0-9a-f-]+)\/(transition|receipt)$/i.exec(url.pathname);
-   if(invoiceMatch&&!invoiceReview)return reply(404,'NOT_FOUND');
+   const recognitionMatch=/^\/api\/business\/receipts\/([0-9a-f-]+)\/recognition$/i.exec(url.pathname);
+   if(invoiceMatch&&!invoiceReview||recognitionMatch&&!receiptRecognition)return reply(404,'NOT_FOUND');
    const taskRoute=url.pathname==='/api/business/tasks'||!!taskMatch,vendorRoute=url.pathname==='/api/business/vendors';
-   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match&&!taskRoute&&!vendorRoute&&!invoiceMatch)return reply(404,'NOT_FOUND');
+   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match&&!taskRoute&&!vendorRoute&&!invoiceMatch&&!recognitionMatch)return reply(404,'NOT_FOUND');
    if(request.method!=='POST')return reply(405,'METHOD_NOT_ALLOWED');
    if(url.origin!==allowedOrigin||h('origin')!==allowedOrigin||(h('sec-fetch-site')!==null&&h('sec-fetch-site')!=='same-origin'&&h('sec-fetch-site')!=='none'))return reply(403,'FORBIDDEN');
    if(url.search)return reply(400,'VALIDATION');
@@ -99,7 +106,9 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    const exact=(value,keys,optional=[])=>value&&typeof value==='object'&&!Array.isArray(value)&&keys.every(k=>Object.hasOwn(value,k))&&Object.keys(value).every(k=>keys.includes(k)||optional.includes(k));
    const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
    let result;
-   if(invoiceMatch){
+   if(recognitionMatch){
+    result=await receiptRecognition.review({actor,id:recognitionMatch[1],payload,key});
+   }else if(invoiceMatch){
     result=await invoiceReview({actor,action:invoiceMatch[2]==='transition'?'invoice_change':'invoice_receipt',id:invoiceMatch[1],payload,key});
    }else if(taskRoute||vendorRoute){
     const action=vendorRoute?'vendor_create':!taskMatch?'task_create':taskMatch[2]==='transition'?'task_change':'task_reassign';
