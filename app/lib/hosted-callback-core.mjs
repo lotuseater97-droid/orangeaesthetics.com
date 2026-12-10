@@ -7,6 +7,7 @@ import {createHostedStaffSchedule} from './hosted-staff-schedule.mjs';
 import {createHostedCheckin} from './hosted-checkin.mjs';
 import {createHostedMemberHistory} from './hosted-member-history.mjs';
 import {createHostedRetailOperations} from './hosted-retail-operations.mjs';
+import {createHostedStaffTimekeeping} from './hosted-staff-timekeeping.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const routes=Object.freeze({
@@ -35,11 +36,20 @@ const routes=Object.freeze({
  '/api/staff/retail/pickups':{method:'GET',kind:'staff',retail:true,action:'pickups',query:['invoice_id','offset'],optionalQuery:true,response:'pickups'},
  '/api/staff/retail/handoff':{method:'POST',kind:'staff',retail:true,action:'handoff',fields:['invoice_id','reviewed'],response:'fulfillment'},
  '/api/owner/retail/release':{method:'POST',kind:'staff',retail:true,owner:true,action:'release',fields:['invoice_id','reviewed'],response:'release'},
- '/api/owner/retail/return':{method:'POST',kind:'staff',retail:true,owner:true,action:'recordReturn',fields:['invoice_id','sku','quantity','disposition','reason','request_id','reviewed'],response:'return'}
+ '/api/owner/retail/return':{method:'POST',kind:'staff',retail:true,owner:true,action:'recordReturn',fields:['invoice_id','sku','quantity','disposition','reason','request_id','reviewed'],response:'return'},
+ '/api/staff/time':{method:'GET',kind:'staff',time:true,action:'own',direct:true},
+ '/api/staff/time/clock':{method:'POST',kind:'staff',time:true,action:'clock',fields:['action','request_id','off_duty_reviewed'],response:'clock'},
+ '/api/staff/time/correction':{method:'POST',kind:'staff',time:true,action:'requestCorrection',fields:['request_id','date','kind','reason'],response:'correction'},
+ '/api/staff/time/week':{method:'GET',kind:'staff',time:true,action:'preview',query:['staff_id','week_start'],response:'preview'},
+ '/api/owner/time':{method:'GET',kind:'staff',time:true,owner:true,action:'owner',direct:true},
+ '/api/owner/time/correction':{method:'POST',kind:'staff',time:true,owner:true,action:'decideCorrection',fields:['staff_id','request_id','correction_id','decision','note','operation','instant','start','end','original','replacement'],response:'correction'},
+ '/api/owner/time/offboard-correction':{method:'POST',kind:'staff',time:true,owner:true,action:'offboardCorrectionRequest',fields:['staff_id','request_id','date','kind','reason','reviewed'],response:'correction'},
+ '/api/owner/time/rate':{method:'POST',kind:'staff',time:true,owner:true,action:'rate',fields:['staff_id','request_id','effective_date','hourly_cents','reason'],response:'rate'},
+ '/api/owner/time/rate-correction':{method:'POST',kind:'staff',time:true,owner:true,action:'rateCorrection',fields:['staff_id','request_id','effective_date','expected_rate_id','hourly_cents','review_note','reviewed'],response:'rate'}
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,now=()=>Date.now()}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now()}={}){
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function'||!uuid.test(organizationId??''))throw TypeError('Dedicated callback database pool and clinic required');
  const origin=new URL(allowedOrigin);if(origin.protocol!=='https:'||origin.origin!==allowedOrigin||origin.username||origin.password)throw Error('Explicit HTTPS origin required');
  if(!workforce||!member||(workforce.issuer===member.issuer&&workforce.audience===member.audience))throw Error('Distinct workforce and member OIDC audiences required');
@@ -57,6 +67,8 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
  const history=historyPool===undefined?null:createHostedMemberHistory({pool:historyPool,organizationId,now});
  if(retailPool!==undefined&&[pool,checkinPool,historyPool].includes(retailPool))throw TypeError('Separate retail pool required');
  const retail=retailPool===undefined?null:createHostedRetailOperations({pool:retailPool,organizationId,now});
+ if(timePool!==undefined&&[pool,checkinPool,historyPool,retailPool].includes(timePool))throw TypeError('Separate workforce time pool required');
+ const time=timePool===undefined?null:createHostedStaffTimekeeping({pool:timePool,organizationId,now});
  const verifyCheckinMember=checkin||history?createHostedSubjectVerifier({...member,requireMfa:false,requireSession:true}):null;
  async function actor(kind,token,route){
   const identity=await (kind==='staff'?verifyStaff:(route.checkin||route.history)?verifyCheckinMember:verifyMember)(token);
@@ -66,7 +78,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
   if(result.rows.length!==1)fail('UNAUTHENTICATED','Active mapped identity required');
   const row=result.rows[0];
   if(row.organization_id!==organizationId||!uuid.test(row.user_id??''))fail('FORBIDDEN','Invalid clinic identity');
-  if(kind==='staff'&&!((route.history||route.owner)?['owner']:route.checkin?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role))fail('FORBIDDEN','Callback staff access required');
+  if(kind==='staff'&&!((route.history||route.owner)?['owner']:(route.checkin||route.time)?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role))fail('FORBIDDEN','Callback staff access required');
   return {user_id:row.user_id,organization_id:organizationId,role:kind==='staff'?row.role:'member',active:true,mfaVerified:kind==='staff',hostedMember:kind==='member',...((route.checkin||route.history)&&kind==='member'?{sessionHash:identity.sessionHash,sessionExpiresAt:identity.expiresAt}:{})};
  }
  return Object.freeze({async handle(request){
@@ -74,7 +86,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
    let url;try{url=new URL(request?.url);}catch{return response(400,{error:'VALIDATION'});}
    if(url.origin!==allowedOrigin)return response(403,{error:'FORBIDDEN'});
    const route=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
-   if(!route||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.retail&&!retail))return response(404,{error:'NOT_FOUND'});
+   if(!route||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.retail&&!retail)||(route.time&&!time))return response(404,{error:'NOT_FOUND'});
    if(request.method!==route.method)return response(405,{error:'METHOD_NOT_ALLOWED'});
    const header=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const suppliedOrigin=header('origin'),site=header('sec-fetch-site');
@@ -97,7 +109,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
    }
    if(route.query){if(!route.optionalQuery&&route.action!=='list'&&route.query.some(k=>!params.has(k)))fail('VALIDATION','Missing query field');payload=Object.fromEntries(route.query.map(k=>[k,params.get(k)??undefined]));}
    const identity=await actor(route.kind,authorization.slice(7),route);
-   const value=await (route.retail?retail:route.history?history:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
+   const value=await (route.time?time:route.retail?retail:route.history?history:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
    if(route.direct)return response(200,value);
    return response(200,{[route.response??(route.action==='summary'?'summary':['own','queue'].includes(route.action)?'requests':'request')]:value});
   }catch(error){const code=error instanceof BusinessError?error.code:'INTERNAL';return response(statuses[code]??500,{error:statuses[code]?code:'INTERNAL'});}

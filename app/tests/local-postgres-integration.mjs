@@ -10,6 +10,7 @@ import {hostedCallbackGrantPlan} from '../db/hosted-review/callback-runtime-gran
 import {hostedCheckinGrantPlan} from '../db/hosted-review/checkin-runtime-grants.mjs';
 import {hostedMemberHistoryGrantPlan} from '../db/hosted-review/member-history-runtime-grants.mjs';
 import {hostedRetailGrantPlan} from '../db/hosted-review/retail-runtime-grants.mjs';
+import {hostedStaffTimeGrantPlan} from '../db/hosted-review/staff-time-runtime-grants.mjs';
 import {hashHostedSession} from '../lib/hosted-subject-verifier.mjs';
 import {businessLocalTime} from '../lib/business-local-time.mjs';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
@@ -575,4 +576,65 @@ test('hosted retail canonical paid invoice/order linkage, guest pickup and restr
  for(const sql of ['DELETE FROM oa_private.retail_releases','UPDATE oa_private.retail_returns SET quantity=99','UPDATE oa_private.retail_cost_allocations SET unit_cost_cents=0','DELETE FROM oa_private.retail_return_allocations'])await assert.rejects(()=>db.retailPool.query(sql),{code:'42501'});
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.retail_cost_allocations')),{code:'42501'});
 
+});
+
+test('canonical hosted staff clock, corrections and standard gross preview use scoped workforce records',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-time-candidate'});t.after(()=>db.close());
+ const q=db.query,scalar=async(sql,p=[])=>Object.values((await q(sql,p)).rows[0])[0],issuer='https://identity.example.invalid',allowedOrigin='https://clinic.example.invalid';let at=Date.parse('2026-12-07T16:00:00Z');
+ const {publicKey,privateKey}=await generateKeyPair('RS256');
+ const issue=(sub,aud='workforce',mfa=true)=>new SignJWT({amr:mfa?['pwd','mfa']:['pwd'],role:'owner',organization_id:i.other}).setProtectedHeader({alg:'RS256'}).setSubject(sub).setIssuer(issuer).setAudience(aud).setIssuedAt().setExpirationTime('10m').sign(privateKey);
+ const employee=u(280),managerId=u(281),unconfigured=u(282),otherEmployee=u(283);
+ await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Demo clinic'),($2,'Other clinic')",[i.org,i.other]);
+ for(const [id,subject,org,role] of [[i.owner,'owner',i.org,'owner'],[employee,'employee',i.org,'ma'],[managerId,'manager',i.org,'manager'],[unconfigured,'unconfigured',i.org,'clinician'],[otherEmployee,'other',i.other,'ma']]){
+  await q('INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,$3,true)',[id,issuer,subject]);
+  await q('INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES($1,$2,$3)',[org,id,role]);
+  if(id!==i.owner&&id!==unconfigured)await q("INSERT INTO oa_private.staff_time_profiles(organization_id,staff_id,workweek_policy) VALUES($1,$2,'standard_hourly_pacific_monday')",[org,id]);
+ }
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
+  for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org}))await query(sql);
+  for(const sql of hostedStaffTimeGrantPlan({roleName:db.timeRole,organizationId:i.org}))await query(sql);
+ });
+ const core=createHostedCallbackCore({pool:db.runtimePool,timePool:db.timePool,organizationId:i.org,allowedOrigin,workforce:{issuer,audience:'workforce',jwksUrl:issuer+'/jwks',keySet:publicKey},member:{issuer,audience:'member',jwksUrl:issuer+'/jwks',keySet:publicKey},now:()=>at});
+ const call=async(path,token,body)=>{const res=await core.handle({method:body===undefined?'GET':'POST',url:allowedOrigin+path,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:allowedOrigin,'content-type':'application/json'})},...(body===undefined?{}:{rawBody:JSON.stringify(body)})});return {status:res.status,json:JSON.parse(res.body),headers:res.headers};};
+ const owner=await issue('owner'),staff=await issue('employee'),manager=await issue('manager'),other=await issue('other'),unc=await issue('unconfigured');
+ const s='/api/staff/time',o='/api/owner/time';
+ assert.equal((await call(s,staff)).status,200);assert.equal((await call(s,unc)).status,403);assert.equal((await call(s,other)).status,401);
+ assert.equal((await call(s,await issue('employee','workforce',false))).status,401);
+ assert.equal((await call(o,manager)).status,403);
+ const rate={staff_id:employee,request_id:randomUUID(),effective_date:'2026-12-07',hourly_cents:2000,reason:'Synthetic standard hourly rate'};
+ assert.equal((await call(o+'/rate',manager,rate)).status,403);
+ assert.equal((await call(o+'/rate',owner,{...rate,staff_id:otherEmployee})).status,403);
+ const rated=await call(o+'/rate',owner,rate);assert.equal(rated.status,200);
+ assert.deepEqual((await call(o+'/rate',owner,rate)).json,rated.json);
+ const first={action:'in',request_id:randomUUID(),off_duty_reviewed:false};
+ assert.equal((await call(s+'/clock',staff,{...first,action:'out'})).status,409);
+ const punch=await call(s+'/clock',staff,first);assert.equal(punch.status,200);
+ assert.deepEqual((await call(s+'/clock',staff,first)).json,punch.json);
+ assert.equal((await call(s+'/clock',staff,{...first,action:'out'})).status,409);
+ for(const [action,time] of [['rest-start','18:00'],['rest-end','18:10'],['break-start','20:00'],['break-end','20:30'],['rest-start','23:00'],['rest-end','23:10'],['out','25:30']]){
+  at=Date.parse('2026-12-07T00:00:00Z')+(Number(time.split(':')[0])*60+Number(time.split(':')[1]))*60000;
+  const payload={action,request_id:randomUUID(),off_duty_reviewed:action==='break-start'};
+  if(action==='break-start')assert.equal((await call(s+'/clock',staff,{...payload,off_duty_reviewed:false})).status,400);
+  assert.equal((await call(s+'/clock',staff,payload)).status,200,action);
+ }
+ const preview=s+'/week?staff_id='+employee+'&week_start=2026-12-07';
+ assert.equal((await call(preview,manager)).status,403);
+ const week=await call(preview,staff);assert.equal(week.status,200);assert.equal(week.headers['cache-control'],'no-store');
+ assert.equal(week.json.preview.worked_minutes,540);assert.equal(week.json.preview.regular_minutes,480);assert.equal(week.json.preview.overtime_minutes,60);
+ assert.equal(week.json.preview.base_and_overtime_cents,19000);assert.equal(week.json.preview.payroll_approved,false);assert.equal(week.json.preview.payroll_disbursement,false);
+ const req={request_id:randomUUID(),date:'2026-12-07',kind:'other',reason:'Synthetic correction request'};
+ assert.equal((await call(s+'/correction',staff,req)).status,200);
+ const decision={staff_id:employee,request_id:randomUUID(),correction_id:req.request_id,decision:'rejected',note:'Reviewed synthetic request',operation:null,instant:null,start:null,end:null,original:null,replacement:null};
+ assert.equal((await call(o+'/correction',owner,decision)).status,200);
+ assert.equal((await call(s,staff)).json.clock.corrections[0].status,'rejected');
+ assert.equal((await call(s,manager)).json.clock.events.length,0);
+ assert.equal((await call(o,owner)).json.records.length,2);
+ await q('UPDATE public.oa_team_members SET active=false WHERE organization_id=$1 AND user_id=$2',[i.org,employee]);
+ assert.equal((await call(s,staff)).status,401);
+ assert.equal((await call(preview,owner)).json.preview.base_and_overtime_cents,19000);
+ assert.equal((await call(o,owner)).json.records.find(x=>x.staff_id===employee).access_active,false);
+ assert.equal(await scalar('SELECT count(*)::int FROM oa_private.staff_time_actions'),11);
+ assert.equal(await scalar('SELECT count(*)::int FROM public.oa_payments'),0);
+ for(const sql of ['UPDATE oa_private.staff_time_actions SET revision=99','DELETE FROM oa_private.staff_time_actions','SELECT * FROM oa_private.staff_time_profiles','SELECT * FROM public.oa_payments','SELECT * FROM orange_app.orders','SELECT * FROM oa_private.checkin_credentials'])await assert.rejects(()=>db.timePool.query(sql),{code:'42501'});
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.staff_time_states')),{code:'42501'});
 });
