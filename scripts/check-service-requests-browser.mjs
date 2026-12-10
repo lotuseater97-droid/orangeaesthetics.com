@@ -124,6 +124,21 @@ try{
    await go(staff,'Scheduling');await staff.locator('#schedule-date').fill(date);
    await staff.getByRole('button',{name:'View date'}).click();await wait(staff,'Synthetic records loaded.');
    assert.match(await staff.locator('tbody tr').filter({hasText:'Demo Customer Public-'+width}).innerText(),/confirmed/);
+   // Move both confirmed bookings to the next operating date, preserving IDs and reception flow.
+   const oldDate=date;const replacement=new Date(date+'T00:00:00Z');replacement.setUTCDate(replacement.getUTCDate()+1);date=replacement.toISOString().slice(0,10);
+   const priorBookings=(await db.query("SELECT a.id,r.id AS reservation_id,a.requested_at FROM public.oa_appointments a JOIN public.oa_resource_reservations r ON r.appointment_id=a.id WHERE a.requested_at>=$1 AND a.requested_at<$2 ORDER BY a.id",[parseBusinessLocalTime(oldDate+'T00:00'),parseBusinessLocalTime(date+'T00:00')])).rows;assert.equal(priorBookings.length,2);
+   for(const booking of priorBookings){
+    const move=staff.locator('[data-appointment-reschedule="'+booking.id+'"]');await move.locator('summary').click();
+    await move.getByLabel('Replacement appointment date',{exact:true}).fill(date);await move.getByRole('button',{name:'Find replacement times',exact:true}).click();await wait(staff,'Replacement times loaded.');
+    await move.getByLabel('Invented reschedule review note',{exact:true}).fill('Invented agreed replacement visit');
+    await move.getByRole('checkbox',{name:'I reviewed the replacement reservation and confirmed the invented customer agreed.'}).check();
+    await move.getByRole('button',{name:'Save reviewed appointment reschedule',exact:true}).click();await wait(staff,'Reviewed appointment reschedule saved.');
+   }
+   await staff.locator('#schedule-date').fill(date);await staff.getByRole('button',{name:'View date'}).click();await wait(staff,'Synthetic records loaded.');
+   assert.equal(await staff.locator('tbody tr').count(),2);assert.match(await staff.locator('#content').innerText(),/Retained reschedule/);
+   for(const booking of priorBookings){const saved=(await db.query('SELECT id,starts_at FROM public.oa_resource_reservations WHERE appointment_id=$1',[booking.id])).rows[0];assert.equal(saved.id,booking.reservation_id);assert.notDeepEqual(saved.starts_at,booking.requested_at);}
+   await staff.screenshot({path:join(output,'staff-reviewed-reschedule-'+width+'.png'),fullPage:true});
+   await go(staff,'Service requests');await staff.getByLabel('Callback status filter',{exact:true}).selectOption('closed');await staff.getByLabel('Find callback customer or request',{exact:true}).fill('demo-public-'+width+'@example.invalid');await staff.getByRole('button',{name:'Apply callback filters',exact:true}).click();await wait(staff,'Synthetic records loaded.');assert.equal(await staff.locator('tbody tr').count(),1);assert.match(await staff.locator('tbody tr').innerText(),/Appointment confirmed/);await staff.getByRole('button',{name:'Clear callback filters',exact:true}).click();await wait(staff,'Synthetic records loaded.');
    // Advance only the disposable backend clock to the confirmed visit date.
    fixtureNow=Date.parse(parseBusinessLocalTime(date+'T08:00'));
    await member.goto(runtime.origin+'/portal');

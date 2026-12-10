@@ -59,7 +59,9 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/staff/reception/arrive',access:'MFA owner/manager; explicitly reviewed appointment arrival only'},
  {method:'GET',path:'/api/staff/schedule',access:'MFA owner/manager; local scheduling'},
  {method:'POST',path:'/api/staff/schedule/change',access:'MFA owner/manager; local reservation lifecycle'},
- {method:'POST',path:'/api/staff/schedule/handoff',access:'MFA owner/manager; reviewed same-time inactive provider handoff'}
+ {method:'POST',path:'/api/staff/schedule/handoff',access:'MFA owner/manager; reviewed same-time inactive provider handoff'},
+ {method:'GET',path:'/api/staff/schedule/reschedule-slots',access:'MFA owner/manager; internal replacement time lookup'},
+ {method:'POST',path:'/api/staff/schedule/reschedule',access:'MFA owner/manager; reviewed confirmed callback reschedule'}
 ]);
 export const backendRoutes=({memberRegistration=false}={})=>structuredClone(memberRegistration?[...routeDefs,...registrationRoutes]:routeDefs);
 function uniqueHeaders(req){
@@ -359,9 +361,9 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     return json(200,{appointment:await memberAuth.appointments.bookCallback(actor,payload)});
    }
    if(path==='/api/member/service-requests'||path==='/api/staff/service-requests'||path==='/api/member/service-requests/create'||path==='/api/staff/service-requests/change'){
+    if(path==='/api/staff/service-requests'){queryParams(url,['status','offset','search']);return json(200,{requests:await memberAuth.serviceRequests.queue(actor,{status:url.searchParams.get('status')??'all',offset:offsetValue(url),search:url.searchParams.get('search')??''})});}
     queryParams(url,[]);
     if(path==='/api/member/service-requests')return json(200,{requests:await memberAuth.serviceRequests.own(actor)});
-    if(path==='/api/staff/service-requests')return json(200,{requests:await memberAuth.serviceRequests.queue(actor)});
     if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const payload=await readJson(req);
     if(path.endsWith('/create')){
@@ -377,6 +379,8 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(url.search===''){return json(200,{options:memberAuth.appointments.options()});}
     queryParams(url,['date','service_code']);return json(200,{options:await memberAuth.appointments.available(actor,{date:url.searchParams.get('date'),service_code:url.searchParams.get('service_code')})});
    }
+   if(path==='/api/staff/schedule/reschedule-slots'){queryParams(url,['appointment_id','date']);await workforce(token);return json(200,{options:await memberAuth.appointments.rescheduleSlots(actor,{appointment_id:url.searchParams.get('appointment_id'),date:url.searchParams.get('date')})});}
+   if(path==='/api/staff/schedule/reschedule'){queryParams(url,[]);await workforce(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');const payload=await readJson(req);if(!exact(payload,['request_id','appointment_id','expected_starts_at','expected_resource','expected_revision','starts_at','resource','review_note','reviewed','agreed']))fail('VALIDATION','Invalid reviewed reschedule');return json(200,{appointment:await memberAuth.appointments.reschedule(actor,payload)});}
    if(path==='/api/staff/schedule/handoff'){
     queryParams(url,[]);await workforce(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const payload=await readJson(req);if(!exact(payload,['request_id','appointment_id','expected_status','expected_resource','resource','review_note','reviewed','agreed']))fail('VALIDATION','Invalid reviewed appointment handoff');

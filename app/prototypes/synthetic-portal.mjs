@@ -11,7 +11,7 @@ let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
 let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,procurementEnabled=false,paidIvFulfillment=false,staffTimekeeping=false,persistentExpenses=false,persistentRegisters=false;
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
-let guestSearch='',guestOffset=0,accountSearch='',accountOffset=0,pickupOrder='',pickupOffset=0;
+let guestSearch='',guestOffset=0,accountSearch='',accountOffset=0,pickupOrder='',pickupOffset=0,callbackFilter='all',callbackSearch='',callbackOffset=0;
 let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
 window.addEventListener('pagehide',()=>{stopCheckinCamera();stopReceptionPolling();});
@@ -42,7 +42,7 @@ function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
  if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;procurementEnabled=false;paidIvFulfillment=false;staffTimekeeping=false;persistentExpenses=false;persistentRegisters=false;
- guestSearch=accountSearch=pickupOrder='';guestOffset=accountOffset=pickupOffset=0;guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
+ guestSearch=accountSearch=pickupOrder=callbackSearch='';guestOffset=accountOffset=pickupOffset=callbackOffset=0;callbackFilter='all';guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
 function stopReceptionPolling(){
@@ -529,7 +529,9 @@ function callbackBooking(row){
 }
 function renderCallbackQueue(data){
  const p=panel('Service requests — callback queue'),summary=el('div','','metrics'),names=new Map(data.services.map(s=>[s.code,s.label]));
- metric(summary,'Awaiting callback',data.records.filter(r=>r.status==='new').length);metric(summary,'Contacted',data.records.filter(r=>r.status==='contacted').length);p.append(summary,el('p','Call the customer to discuss available times. Record contact only after it occurs; a status change is not an appointment or automated notification.','fine'));
+ metric(summary,'Awaiting callback',data.summary.awaiting);metric(summary,'Contacted',data.summary.contacted);p.append(summary,el('p','Call the customer to discuss available times. Record contact only after it occurs; a status change is not an appointment or automated notification.','fine'));
+ const filter=timeSelect('Callback status filter',[['all','All requests'],['new','Awaiting callback'],['contacted','Contacted'],['closed','Closed history']]);filter.value=data.status;const search=timeInput('text','Find callback customer or request',data.search);search.maxLength=80;
+ p.append(filter,search,action('Apply callback filters',()=>{callbackFilter=filter.value;callbackSearch=search.value.trim();callbackOffset=0;show('callbacks');}),action('Clear callback filters',()=>{callbackFilter='all';callbackSearch='';callbackOffset=0;show('callbacks');}));
  table(p,['Received','Demo customer','Requested service','Callback contact','Status','Actions'],data.records.map(r=>{
   const actions=el('div','','appointment-actions'),change=to_status=>appointmentWrite('/api/staff/service-requests/change',{id:r.id,from_status:r.status,to_status},'callbacks','Demo callback queue updated.');
   if(r.status==='new')actions.append(action('Mark contacted',()=>change('contacted')));
@@ -539,6 +541,7 @@ function renderCallbackQueue(data){
   const contact=el('div');contact.append(el('p',r.callback_phone));if(r.email)contact.append(el('p',r.email,'fine'));
   return [clinicDate(r.created_at),customer,names.get(r.service_code),contact,r.appointment_id?el('div','Appointment '+human(r.appointment_status)+' · '+clinicDate(r.appointment_at)):chip(r.status==='new'?'awaiting_callback':r.status),actions];
  }));
+ pageButtons(p,data.offset,data.next_offset,100,n=>{callbackOffset=n;show('callbacks');});
  p.append(el('p','Sample requests only. Public guests and members share this queue. Call the customer before arranging a visit. Internal booking is available for both demo members and unverified public guests. No account is automatically created for a guest. No calls are placed and customers cannot select times.','fine'));
 }
 function renderAppointmentRequest(options){
@@ -604,6 +607,25 @@ function renderReception(data){
  scans.append(el('p','Unmatched scans are retained. No automatic match, no assignment by name, no guest account creation. Refresh data to view new scans; this page does not overwrite an active review form.','fine'));
  p.append(action('Open member check-in',()=>show('staffCheckin')),action('Open appointment schedule',()=>show('schedule')));
 }
+function rescheduleForm(row,data){
+ const d=el('details');d.dataset.appointmentReschedule=row.id;
+ d.append(el('summary','Review a new appointment time'),el('p','Staff must agree on the replacement time with the invented customer. Keep the original appointment, reservation and service. No actual notification or treatment approval.','fine'));
+ const date=timeInput('date','Replacement appointment date',data.date);date.min=data.today;date.max=data.last_date;d.append(date);
+ const area=el('div','','appointment-slots');date.addEventListener('change',()=>area.replaceChildren());
+ d.append(action('Find replacement times',async()=>{
+  if(busy||!date.value)return;const stamp=++epoch;lock(true);area.replaceChildren();
+  try{const {options}=await api('/api/staff/schedule/reschedule-slots?'+new URLSearchParams({appointment_id:row.id,date:date.value}));if(stamp!==epoch)return;
+   if(options.expected_revision!==row.reschedule_revision||options.expected_starts_at!==row.starts_at||options.expected_resource!==row.resource){setStatus('Appointment changed. Refresh the schedule.');return;}
+   if(!options.slots.length){area.append(el('p','No replacement times available.'));setStatus('No replacement times available.');return;}
+   const select=timeSelect('Replacement time and resources',options.slots.map((s,i)=>[String(i),clinicDate(s.start_at)+' · '+(data.resources.find(r=>r.code===s.resource)?.label??s.resource)]));area.append(select);
+   const note=timeInput('text','Invented reschedule review note');note.maxLength=240;
+   const reviewed=el('input'),label=el('label','I reviewed the replacement reservation and confirmed the invented customer agreed. ');reviewed.type='checkbox';label.append(reviewed);area.append(note,label);
+   area.append(action('Save reviewed appointment reschedule',()=>{const slot=options.slots[Number(select.value)];if(!slot||!note.value.trim()||!reviewed.checked){setStatus('Review the replacement time and customer agreement.');return;}
+    appointmentWrite('/api/staff/schedule/reschedule',{request_id:crypto.randomUUID(),appointment_id:row.id,expected_starts_at:options.expected_starts_at,expected_resource:options.expected_resource,expected_revision:options.expected_revision,starts_at:slot.start_at,resource:slot.resource,review_note:note.value,reviewed:true,agreed:true},'schedule','Reviewed appointment reschedule saved.');
+   }));setStatus('Replacement times loaded.');
+  }catch(e){if(stamp===epoch){if(e.status===401)signout(errorText(e));else setStatus(errorText(e));}}finally{if(stamp===epoch)lock(false);}
+ }),area);return d;
+}
 function renderSchedule(data){
  scheduleDate=data.date;
  const p=panel('Clinic appointment schedule');
@@ -633,6 +655,8 @@ function renderSchedule(data){
     appointmentWrite('/api/staff/schedule/handoff',{request_id:crypto.randomUUID(),appointment_id:row.id,expected_status:row.status,expected_resource:row.resource,resource:target.value,review_note:f.note.value,reviewed:true,agreed:true},'schedule','Reviewed appointment handoff saved.');
    }));controls.append(d);
   }
+  if(row.reschedule_allowed)controls.append(rescheduleForm(row,data));
+  if(row.reschedule_history?.length)controls.append(el('p','Retained reschedule: '+row.reschedule_history.map(h=>clinicDate(h.prior_starts_at)+' → '+clinicDate(h.starts_at)).join('; '),'fine'));
   if(row.handoff_history?.length)controls.append(el('p','Retained handoff: '+row.handoff_history.map(h=>human(h.prior_resource)+' → '+human(h.resource)).join('; '),'fine'));
   if(['requested','under_review','confirmed'].includes(row.status))controls.append(action('Cancel',()=>change('cancelled')));
   return [clinicDate(row.requested_at),row.username,names.get(row.service_code)??human(row.service_code),chip(row.status),data.resources.find(r=>r.code===row.resource)?.label??'Not allocated',controls];
@@ -1256,7 +1280,7 @@ async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='team'?await api('/api/staff/test-team'):name==='vendors'?await api('/api/staff/test-vendors'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset})):name==='customerRecords'?await api('/api/owner/test-customer-accounts?'+new URLSearchParams({search:accountSearch,offset:accountOffset})):name==='pickups'?await api('/api/staff/test-retail-pickups?'+new URLSearchParams(pickupOrder?{order_id:pickupOrder}:{offset:pickupOffset})):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='team'?await api('/api/staff/test-team'):name==='vendors'?await api('/api/staff/test-vendors'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset})):name==='customerRecords'?await api('/api/owner/test-customer-accounts?'+new URLSearchParams({search:accountSearch,offset:accountOffset})):name==='pickups'?await api('/api/staff/test-retail-pickups?'+new URLSearchParams(pickupOrder?{order_id:pickupOrder}:{offset:pickupOffset})):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests?'+new URLSearchParams({status:callbackFilter,search:callbackSearch,offset:callbackOffset})):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
   const sheets=name==='staffTime'?(await api('/api/staff/test-time/sheets')).sheets:null;
   const matches=name==='staffTime'&&role==='owner'?(await api('/api/owner/test-time/payroll-matches')).matches:null;

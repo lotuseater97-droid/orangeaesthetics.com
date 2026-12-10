@@ -56,10 +56,10 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   return window;
  };
  const options=()=>({services:demoAppointmentServices(),today:today(),last_date:limitDate(),timezone:'America/Los_Angeles',resources:resources.map(({code,label})=>({code,label}))});
- async function slotsFor(q,date,code){
+ async function slotsFor(q,date,code,excludeReservation=null){
   const service=serviceFor(code);if(!service)invalid();
   const window=bookingDate(date);if(!window)return [];
-  const rows=(await q("SELECT id,provider_id,room_id,starts_at,ends_at,status FROM public.oa_resource_reservations WHERE organization_id=$1 AND status IN ('under_review','confirmed') AND starts_at<$3 AND ends_at>$2",[org,window.window_start,window.window_end])).rows;
+  const rows=(await q("SELECT id,provider_id,room_id,starts_at,ends_at,status FROM public.oa_resource_reservations WHERE organization_id=$1 AND status IN ('under_review','confirmed') AND starts_at<$3 AND ends_at>$2 AND ($4::uuid IS NULL OR id<>$4)",[org,window.window_start,window.window_end,excludeReservation])).rows;
   const inactive=(await q('SELECT user_id FROM public.oa_team_members WHERE organization_id=$1 AND active=false',[org])).rows.map(r=>r.user_id);
   const eligible=resources.filter(r=>!inactive.includes(r.provider_id));if(!eligible.length)return [];
   return availableResourceSlots({...window,resources:eligible,duration_minutes:service.duration_minutes,step_minutes:30,appointments:rows.map(r=>({...r,start_at:instant(r.starts_at),end_at:instant(r.ends_at)})),closures:[],now:new Date(now()).toISOString(),min_notice_minutes:60,max_days_ahead:31,max_results:100});
@@ -135,8 +135,9 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
     if(previous){
      // Retain original callback replay identity after a reviewed resource handoff.
      const handoff=(await q("SELECT result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='appointment_handoff' AND result->>'id'=$2 ORDER BY recorded_at,request_id LIMIT 1",[org,previous.id])).rows[0]?.result;
-     const original=handoff?.prior??previous;
-     if(instant(previous.starts_at)!==starts_at||original.provider_id!==pair.provider_id||original.room_id!==pair.room_id)conflict();
+     const moved=(await q("SELECT result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='appointment_reschedule' AND result->>'id'=$2 ORDER BY (result->>'revision')::int DESC LIMIT 1",[org,previous.id])).rows[0]?.result;
+     const original=moved?.original_booking??{starts_at:instant(previous.starts_at),provider_id:handoff?.prior.provider_id??previous.provider_id,room_id:handoff?.prior.room_id??previous.room_id};
+     if(original.starts_at!==starts_at||original.provider_id!==pair.provider_id||original.room_id!==pair.room_id)conflict();
      // Replay returns the current outcome, even if subsequently cancelled; never rebook.
      return projection({...previous,resource:resources.find(r=>r.provider_id===previous.provider_id&&r.room_id===previous.room_id)?.code??null});
     }
@@ -180,15 +181,17 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
   // View requested and allocated appointments on a clinic-local date, including cancelled history.
   const start=parseBusinessLocalTime(date+'T00:00'),next=new Date(date+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
   const end=parseBusinessLocalTime(next.toISOString().slice(0,10)+'T00:00');
-  const rows=(await db.query("SELECT a.id,a.service_code,a.requested_at,a.status,COALESCE(m.username,g.guest_name) AS username,r.provider_id,r.room_id,r.starts_at,r.ends_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id LEFT JOIN oa_private.fixture_member_accounts m ON m.id=f.member_id LEFT JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id LEFT JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND a.requested_at>=$2 AND a.requested_at<$3 ORDER BY a.requested_at,a.id LIMIT 100",[org,start,end])).rows;
+  const rows=(await db.query("SELECT a.id,a.service_code,a.requested_at,a.status,COALESCE(m.username,g.guest_name) AS username,r.provider_id,r.room_id,r.starts_at,r.ends_at,(f.is_guest OR EXISTS(SELECT 1 FROM oa_private.fixture_callback_appointments c WHERE c.organization_id=f.organization_id AND c.appointment_id=f.appointment_id)) AS callback_booking FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id LEFT JOIN oa_private.fixture_member_accounts m ON m.id=f.member_id LEFT JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id LEFT JOIN public.oa_resource_reservations r ON r.organization_id=a.organization_id AND r.appointment_id=a.id WHERE f.organization_id=$1 AND a.requested_at>=$2 AND a.requested_at<$3 ORDER BY a.requested_at,a.id LIMIT 100",[org,start,end])).rows;
   const inactive=(await db.query('SELECT user_id FROM public.oa_team_members WHERE organization_id=$1 AND active=false',[org])).rows.map(x=>x.user_id);
   const arrived=(await db.query('SELECT appointment_id FROM oa_private.fixture_appointment_arrivals WHERE organization_id=$1 AND appointment_id=ANY($2::uuid[])',[org,rows.map(r=>r.id)])).rows.map(x=>x.appointment_id);
   const histories=(await db.query("SELECT result->>'id' AS appointment_id,result,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='appointment_handoff' AND result->>'id'=ANY($2::text[]) ORDER BY recorded_at DESC,request_id",[org,rows.map(r=>r.id)])).rows;
+  const moves=(await db.query("SELECT result->>'id' AS appointment_id,result,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='appointment_reschedule' AND result->>'id'=ANY($2::text[]) ORDER BY (result->>'revision')::int DESC",[org,rows.map(r=>r.id)])).rows;
   const active_resources=resources.filter(r=>!inactive.includes(r.provider_id)).map(({code,label})=>({code,label}));
   return {...options(),active_resources,date,records:rows.map(r=>{
    const resource=resources.find(p=>p.provider_id===r.provider_id&&p.room_id===r.room_id)?.code??null;
    const provider_inactive=inactive.includes(r.provider_id),handoff_allowed=provider_inactive&&['under_review','confirmed'].includes(r.status)&&!arrived.includes(r.id)&&Date.parse(r.starts_at)>=now()+3600000&&active_resources.length>0;
-   return {...projection({...r,resource}),username:r.username,provider_inactive,handoff_allowed,handoff_history:histories.filter(h=>h.appointment_id===r.id).map(h=>({prior_resource:h.result.prior.resource,resource:h.result.resource,recorded_at:instant(h.recorded_at)}))};
+   const reschedules=moves.filter(h=>h.appointment_id===r.id),reschedule_allowed=r.callback_booking&&r.status==='confirmed'&&resource!==null&&!arrived.includes(r.id)&&Date.parse(r.starts_at)>now()&&active_resources.length>0;
+   return {...projection({...r,resource}),username:r.username,provider_inactive,handoff_allowed,reschedule_allowed,reschedule_revision:reschedules[0]?.result.revision??0,reschedule_history:reschedules.map(h=>({revision:h.result.revision,prior_starts_at:h.result.prior.starts_at,starts_at:h.result.starts_at,prior_resource:h.result.prior.resource,resource:h.result.resource,recorded_at:instant(h.recorded_at)})),handoff_history:histories.filter(h=>h.appointment_id===r.id).map(h=>({prior_resource:h.result.prior.resource,resource:h.result.resource,recorded_at:instant(h.recorded_at)}))};
   }),limit:100,complete:rows.length<100};
  }
  // Daily reception is administrative only. QR credentials are consumed by the existing scan path.
@@ -239,6 +242,55 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
     return {appointment_id,recorded_at,method:scan_id?'qr':'staff_guest'};
    });
   }catch(e){if(e?.code==='23505')conflict();throw e;}
+ }
+ // Staff-only changes to future, confirmed callback bookings. Arrival and treatment records are never moved.
+ async function movable(q,id,lock=false){
+  if(!uuid.test(id??''))invalid();
+  const row=(await q("SELECT a.id,a.service_code,a.status,a.requested_at,a.assigned_to,f.member_id,g.guest_email,g.callback_phone,(f.is_guest OR EXISTS(SELECT 1 FROM oa_private.fixture_callback_appointments c WHERE c.organization_id=f.organization_id AND c.appointment_id=f.appointment_id)) AS callback_booking FROM oa_private.fixture_appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id LEFT JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id WHERE f.organization_id=$1 AND a.id=$2"+(lock?' FOR UPDATE OF a':''),[org,id])).rows[0];
+  if(!row)fail('NOT_FOUND','Appointment unavailable');
+  const current=(await q('SELECT id,status,starts_at,ends_at,provider_id,room_id FROM public.oa_resource_reservations WHERE organization_id=$1 AND appointment_id=$2'+(lock?' FOR UPDATE':''),[org,id])).rows[0];
+  const pair=resources.find(r=>r.provider_id===current?.provider_id&&r.room_id===current?.room_id);
+  if(!row.callback_booking||row.status!=='confirmed'||current?.status!=='confirmed'||!pair||row.assigned_to!==pair.provider_id||instant(row.requested_at)!==instant(current.starts_at)||Date.parse(current.starts_at)<=now()||(await q('SELECT 1 FROM oa_private.fixture_appointment_arrivals WHERE organization_id=$1 AND appointment_id=$2',[org,id])).rows.length||(await q('SELECT 1 FROM oa_private.fixture_paid_iv_fulfillment WHERE organization_id=$1 AND appointment_id=$2',[org,id])).rows.length)conflict();
+  const latest=(await q("SELECT result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='appointment_reschedule' AND result->>'id'=$2 ORDER BY (result->>'revision')::int DESC LIMIT 1",[org,id])).rows[0]?.result;
+  return {row,current,pair,latest};
+ }
+ async function moveSlots(q,ctx,date){
+  const {row,current}=ctx;
+  const candidates=await slotsFor(q,date,row.service_code,current.id);
+  // Check person overlap without linking or merging guest identities.
+  const overlaps=(await q("SELECT r.starts_at,r.ends_at FROM oa_private.fixture_appointment_requests f JOIN public.oa_resource_reservations r ON r.organization_id=f.organization_id AND r.appointment_id=f.appointment_id LEFT JOIN oa_private.fixture_service_requests g ON g.organization_id=f.organization_id AND g.id=f.guest_service_request_id WHERE f.organization_id=$1 AND f.appointment_id<>$2 AND r.status IN ('under_review','confirmed') AND (($3::uuid IS NOT NULL AND f.member_id=$3) OR ($3::uuid IS NULL AND f.is_guest AND g.guest_email=$4 AND g.callback_phone=$5))",[org,row.id,row.member_id,row.guest_email??null,row.callback_phone??null])).rows;
+  return candidates.filter(s=>s.start_at!==instant(current.starts_at)&&!overlaps.some(r=>Date.parse(r.starts_at)<Date.parse(s.end_at)&&Date.parse(r.ends_at)>Date.parse(s.start_at)));
+ }
+ async function rescheduleSlots(actor,{appointment_id,date}){
+  staff(actor);
+  return tx(async({query:q})=>{
+   await lockSchedule(q);const ctx=await movable(q,appointment_id),slots=await moveSlots(q,ctx,date);
+   return {expected_starts_at:instant(ctx.current.starts_at),expected_resource:ctx.pair.code,expected_revision:ctx.latest?.revision??0,slots:slots.map(s=>({start_at:s.start_at,local_time:businessLocalTime(s.start_at),resource:resources.find(r=>r.provider_id===s.provider_id&&r.room_id===s.room_id).code})),timezone:'America/Los_Angeles'};
+  });
+ }
+ async function reschedule(actor,p={}){
+  const actor_id=staff(actor),{request_id,appointment_id,expected_starts_at,expected_resource,expected_revision,starts_at,resource,review_note,reviewed,agreed}=p;
+  const validTime=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+  const newPair=resources.find(r=>r.code===resource);
+  if(!uuid.test(request_id??'')||!uuid.test(appointment_id??'')||!validTime(expected_starts_at)||!validTime(starts_at)||expected_starts_at===starts_at||!resources.some(r=>r.code===expected_resource)||!newPair||!Number.isSafeInteger(expected_revision)||expected_revision<0||typeof review_note!=='string'||!review_note.trim()||review_note.length>240||reviewed!==true||agreed!==true)invalid();
+  const evidence={request_id,appointment_id,expected_starts_at,expected_resource,expected_revision,starts_at,resource,review_note,reviewed,agreed},fp=createHash('sha256').update(JSON.stringify([actor_id,evidence])).digest('hex');
+  try{return await tx(async({query:q})=>{
+   await lockSchedule(q);
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['oa-business-record:'+request_id]);
+   const replay=(await q('SELECT kind,fingerprint,result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND request_id=$2',[org,request_id])).rows[0];
+   if(replay){if(replay.kind!=='appointment_reschedule'||replay.fingerprint!==fp)conflict();return replay.result;}
+   const ctx=await movable(q,appointment_id,true),{row,current,pair,latest}=ctx;
+   if(expected_starts_at!==instant(current.starts_at)||expected_resource!==pair.code||expected_revision!==(latest?.revision??0))conflict();
+   const selected=(await moveSlots(q,ctx,businessLocalTime(starts_at).slice(0,10))).find(s=>s.start_at===starts_at&&s.provider_id===newPair.provider_id&&s.room_id===newPair.room_id);
+   if(!selected)conflict();
+   const firstHandoff=latest?null:(await q("SELECT result FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind='appointment_handoff' AND result->>'id'=$2 ORDER BY recorded_at,request_id LIMIT 1",[org,row.id])).rows[0]?.result;
+   const original_booking=latest?.original_booking??{starts_at:instant(current.starts_at),provider_id:firstHandoff?.prior.provider_id??current.provider_id,room_id:firstHandoff?.prior.room_id??current.room_id};
+   await q('UPDATE public.oa_resource_reservations SET provider_id=$3,room_id=$4,starts_at=$5,ends_at=$6 WHERE organization_id=$1 AND id=$2',[org,current.id,newPair.provider_id,newPair.room_id,starts_at,selected.end_at]);
+   await q('UPDATE public.oa_appointments SET requested_at=$3,assigned_to=$4 WHERE organization_id=$1 AND id=$2',[org,row.id,starts_at,newPair.provider_id]);
+   const result={id:row.id,reservation_id:current.id,status:'confirmed',revision:expected_revision+1,original_booking,prior:{starts_at:instant(current.starts_at),ends_at:instant(current.ends_at),resource:pair.code,provider_id:current.provider_id,room_id:current.room_id},starts_at,ends_at:selected.end_at,resource,provider_id:newPair.provider_id,room_id:newPair.room_id,mode:'synthetic_test'};
+   await q('INSERT INTO oa_private.fixture_business_record_actions(request_id,organization_id,actor_id,kind,fingerprint,result,evidence,recorded_at) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8)',[request_id,org,actor_id,'appointment_reschedule',fp,JSON.stringify(result),JSON.stringify(evidence),new Date(now()).toISOString()]);
+   return result;
+  });}catch(e){if(e instanceof ReservationConflictError||e?.code==='23P01')conflict();throw e;}
  }
  async function handoff(actor,p={}){
   const actor_id=staff(actor);
@@ -299,5 +351,5 @@ export function createLocalAppointments({db,now=()=>Date.now(),enableMemberTimeS
    });
   }catch(e){if(e instanceof ReservationConflictError||e instanceof ReservationTransitionConflict||e?.code==='23P01')conflict();throw e;}
  }
- return Object.freeze({options,available,request,list,change,handoff,callbackSlots,bookCallback,reception,arrive});
+ return Object.freeze({options,available,request,list,change,handoff,rescheduleSlots,reschedule,callbackSlots,bookCallback,reception,arrive});
 }

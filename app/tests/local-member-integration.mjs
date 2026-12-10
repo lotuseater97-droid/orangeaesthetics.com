@@ -2058,3 +2058,53 @@ test('reviewed gross cash/check deposit matching retains exact method subtotals 
  auth=createLocalMemberAuth(config);await restart();const restored=await get();assert.equal(restored.batches[0].released,true);assert.equal(restored.history.length,3);assert.equal(restored.coverage.unmatched_cash_cents,6000);assert.equal(restored.coverage.unmatched_check_cents,5000);assert.ok(restored.payments.every(p=>p.batch_id===null));
  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,3);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,0);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments WHERE deposited_at IS NOT NULL')).rows[0].n,0);
 });
+
+test('staff-only reviewed callback rescheduling retains original booking identity, checks overlap and preserves callback history',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ let now=Date.parse('2026-12-08T16:00:00Z');
+ const manager={role:'manager',user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true};
+ const tokens=Object.fromEntries(['manager','ma'].map(role=>[role,randomBytes(32).toString('base64url')]));
+ const sessions=Object.entries(tokens).map(([role,token])=>({token,user_id:i[role],organization_id:i.org,active:true,mfaVerified:true,expiresAt:now+86400000*10}));
+ let auth=createLocalMemberAuth({db,now:()=>now});
+ const restart=async()=>{if(runtime)await runtime.close();runtime=await startLocalBackend({now:()=>now,memberAuth:auth,sessions});};await restart();
+ const api=async(path,token=tokens.manager,body)=>{const r=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,json:await r.json()};};
+ const member=async username=>{await auth.register({username,password:'invented-test-password',plan_interest:'undecided'});const token=(await auth.login({username,password:'invented-test-password'})).token;return {token,actor:await auth.verify(token)};};
+ const customer=await member('demo-reschedule-member'),other=await member('demo-reschedule-other');
+ const callback=async(m,service_code)=>{const r=await auth.serviceRequests.request(m.actor,{service_code,callback_phone:'202-555-0108',request_id:randomUUID()});await auth.serviceRequests.change(manager,{id:r.id,from_status:'new',to_status:'contacted'});return r;};
+ const date='2026-12-09',next='2026-12-10',originalTime='2026-12-09T17:00:00.000Z',blockedTime='2026-12-10T17:00:00.000Z',sameCustomerTime='2026-12-10T18:00:00.000Z',newTime='2026-12-10T19:00:00.000Z';
+ const cb=await callback(customer,'iv_wellness'),cb2=await callback(other,'laser'),cb3=await callback(customer,'laser');
+ const book=(r,starts_at,resource)=>auth.appointments.bookCallback(manager,{id:r.id,starts_at,resource,agreed:true});
+ const first=await book(cb,originalTime,'pair_a');await book(cb2,blockedTime,'pair_a');await book(cb3,sameCustomerTime,'pair_b');
+ const original=(await db.query('SELECT id,starts_at,ends_at FROM public.oa_resource_reservations WHERE appointment_id=$1',[first.id])).rows[0];
+ const lookup='/api/staff/schedule/reschedule-slots?'+new URLSearchParams({appointment_id:first.id,date:next});
+ assert.equal((await api(lookup,customer.token)).status,403);assert.equal((await api(lookup,tokens.ma)).status,403);
+ const available=(await api(lookup)).json.options;assert.equal(available.expected_revision,0);assert.ok(!available.slots.some(s=>s.resource==='pair_a'&&s.start_at===blockedTime));assert.ok(!available.slots.some(s=>s.start_at===sameCustomerTime));
+ const path='/api/staff/schedule/reschedule',body={request_id:randomUUID(),appointment_id:first.id,expected_starts_at:originalTime,expected_resource:'pair_a',expected_revision:0,starts_at:newTime,resource:'pair_a',review_note:'Invented replacement time confirmed',reviewed:true,agreed:true};
+ assert.equal((await api(path,customer.token,body)).status,403);assert.equal((await api(path,tokens.manager,{...body,agreed:false})).status,400);assert.equal((await api(path,tokens.manager,{...body,starts_at:blockedTime})).status,409);assert.equal((await api(path,tokens.manager,{...body,starts_at:sameCustomerTime})).status,409);
+ // Inject a failure at the retained review insert: both scheduling writes must roll back.
+ await db.query("ALTER TABLE oa_private.fixture_business_record_actions ADD CONSTRAINT fixture_block_reschedule CHECK(kind<>'appointment_reschedule') NOT VALID");
+ try{assert.equal((await api(path,tokens.manager,body)).status,503);assert.deepEqual((await db.query('SELECT id,starts_at,ends_at FROM public.oa_resource_reservations WHERE appointment_id=$1',[first.id])).rows[0],original);}finally{await db.query('ALTER TABLE oa_private.fixture_business_record_actions DROP CONSTRAINT fixture_block_reschedule');}
+ const saved=await api(path,tokens.manager,body);assert.equal(saved.status,200,JSON.stringify(saved.json));assert.equal(saved.json.appointment.reservation_id,original.id);assert.deepEqual((await api(path,tokens.manager,body)).json,saved.json);assert.equal((await api(path,tokens.manager,{...body,request_id:randomUUID()})).status,409);
+ assert.equal((await book(cb,originalTime,'pair_a')).starts_at,newTime);await assert.rejects(()=>book(cb,newTime,'pair_a'),{code:'CONFLICT'});
+ assert.ok(!(await auth.appointments.list(manager,{date})).records.some(r=>r.id===first.id));const updated=(await auth.appointments.list(manager,{date:next})).records.find(r=>r.id===first.id);assert.equal(updated.starts_at,newTime);assert.equal(updated.reschedule_history[0].prior_starts_at,originalTime);
+ assert.equal((await auth.dashboard(customer.actor)).appointments.find(r=>r.id===first.id).requested_at,newTime);
+ // Guest uses the same original callback identity; exact contact overlap remains a scheduling check, not a merge.
+ await auth.serviceRequests.guestRequest({name:'Demo Customer Move',email:'demo-move@example.invalid',phone:'202-555-0109',service:'Laser',website:''});
+ const g=(await auth.serviceRequests.queue(manager,{search:'demo-move@example.invalid'})).records[0];await auth.serviceRequests.change(manager,{id:g.id,from_status:'new',to_status:'contacted'});
+ const guest=await book(g,'2026-12-09T18:00:00.000Z','pair_b');
+ const moveGuest={...body,request_id:randomUUID(),appointment_id:guest.id,expected_starts_at:guest.starts_at,expected_resource:'pair_b',starts_at:'2026-12-10T20:00:00.000Z',resource:'pair_b'};
+ assert.equal((await api(path,tokens.manager,moveGuest)).status,200);
+ auth=createLocalMemberAuth({db,now:()=>now});await restart();
+ const history=await auth.serviceRequests.queue(manager,{status:'closed',search:'demo-move@example.invalid'});assert.equal(history.records.length,1);assert.equal(history.records[0].appointment_id,guest.id);assert.equal(history.records[0].appointment_at,moveGuest.starts_at);
+ assert.equal((await book(g,guest.starts_at,'pair_b')).starts_at,moveGuest.starts_at);
+ now=Date.parse('2026-12-10T16:00:00Z');await auth.appointments.arrive(manager,{appointment_id:guest.id,scan_id:null,reviewed:true});
+ const afterArrival={...moveGuest,request_id:randomUUID(),expected_revision:1,expected_starts_at:moveGuest.starts_at,starts_at:'2026-12-11T19:00:00.000Z'};
+ assert.equal((await api(path,tokens.manager,afterArrival)).status,409);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n,4);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,4);
+ // Populate retained fictional closed callbacks to exercise page boundaries without altering any existing request.
+ await db.query("INSERT INTO oa_private.fixture_service_requests(organization_id,member_id,guest_name,guest_email,request_id,service_code,callback_phone,status,created_at) SELECT $1,NULL,'Demo Customer Page-'||n,'demo-page-'||n||'@example.invalid',gen_random_uuid(),'laser','202-555-0109','closed',$2::timestamptz+(n||' seconds')::interval FROM generate_series(1,101) n",[i.org,new Date(now).toISOString()]);
+ const q='/api/staff/service-requests?',page1=(await api(q+new URLSearchParams({status:'closed',search:'demo-page-'}))).json.requests,page2=(await api(q+new URLSearchParams({status:'closed',search:'demo-page-',offset:100}))).json.requests;
+ assert.equal(page1.records.length,100);assert.equal(page1.next_offset,100);assert.equal(page2.records.length,1);assert.equal(page2.next_offset,null);assert.ok(!page1.records.some(r=>r.id===page2.records[0].id));assert.deepEqual(page1.summary,await auth.serviceRequests.summary(manager));
+ assert.equal((await api(q+'status=bad')).status,400);assert.equal((await api(q+'status=closed',tokens.ma)).status,403);
+});
