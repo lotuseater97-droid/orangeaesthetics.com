@@ -1,6 +1,8 @@
 # V9 additional synthetic speaker evaluation (not executed yet)
 
-Use only after reviewing the v8 Parakeet evidence. This set is frozen before
+**Current gate (2026-12-10):** use only after a frozen own bilingual model/decoder/threshold/controller candidate demonstrates adequate held-out development accuracy and rejection. The first own sequence model has zero accepted supported utterances; V6 and own dialogue still show inadequate generalization. Do not generate/use V9 data for training, tuning, early stopping or debugging; keep the original cases, source identities, revisions and scoring contract unchanged. V9 is independent synthetic evaluation, not actual office/human acceptance. The older commands below describe historical Vosk/Parakeet comparisons, not a final own-only runtime requirement. For the eventual own candidate use the existing controller-compatible evaluation contract with the exact frozen PCM and model hashes, not a text-only or raw sample proxy. Record any post-V9 tuning as development and use a fresh untouched holdout for subsequent independent claims.
+
+Use the historical comparison below only after reviewing the v8 Parakeet evidence. This set is frozen before
 the first Parakeet v8 evaluation result. It is new task combinations, known
 approved vocabulary and new synthesized voices, not representative human
 caller validation. Never fit confidence thresholds on v9 and then report v9

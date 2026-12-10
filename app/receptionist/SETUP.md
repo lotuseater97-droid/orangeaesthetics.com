@@ -1,6 +1,10 @@
 # Local testing setup — synthetic data only
 
-## Start here: portable synthetic package
+## Which setup applies?
+
+Read the current [MASTER-PLAN.md](MASTER-PLAN.md), [WORK-ORDER.md](WORK-ORDER.md) and [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md) before selecting a mode. **There is not yet an installable own-only conversational AI package.** The instructions below install/run the existing typed preview or optional legacy development voice benchmarks; Vosk, eSpeak, Piper and Whisper are not required components of the intended final product. Own listening/speaking exports and dialogue weights are diagnostic artifacts listed in [MODEL-ARTIFACTS.md](MODEL-ARTIFACTS.md); do not configure them as a working receptionist or assume a compatible full conversation. The combined CPU-only probe used pinned NumPy/ONNX Runtime/psutil, not pretrained external models; its resource measurements exclude the full controller, UI and transport. No real patient data, actual communications, automatic model download or production use. Future own-only Windows setup must provide exact verified model manifests, dependencies, start/stop/status/recovery, uninstall/rollback and offline acceptance.
+
+## Start here: existing portable synthetic package
 For supervised evaluation on an actual office computer, follow [OFFICE-TEST.md](OFFICE-TEST.md). The package cannot connect to a real phone or SMS provider.
 1. Extract the verified source ZIP into a dedicated local folder. Install Node.js 22.13+ first. For a basic demonstration, no Python or voice models are needed.
 2. Run `configure-receptionist.cmd` (Windows) or `sh configure-receptionist.sh` (Linux). Select typed preview; optionally choose an empty dedicated fictional workspace to preserve test records. Confirm save. For actual offline voice use the pinned prerequisites and model paths in sections below.
@@ -20,7 +24,7 @@ node app/receptionist/local-preview.mjs
 
 Open http://127.0.0.1:8765. Use the fictional 2025550101 callback number. Ctrl+C stops the local preview. No Python or voice model required for the typed simulation. In-memory demo data resets on exit.
 
-## 2. Offline voice tests
+## 2. Legacy offline voice tests (development benchmark only)
 Install Python 3.11, eSpeak NG (https://github.com/espeak-ng/espeak-ng/releases), and FFmpeg (https://ffmpeg.org/download.html) from trusted sources. Ensure espeak-ng and ffmpeg can be run from your terminal. Create a dedicated virtual environment (do not modify another project's Python). Windows PowerShell, from repo root:
 
 ```powershell

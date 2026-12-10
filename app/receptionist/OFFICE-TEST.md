@@ -2,13 +2,17 @@
 
 This is the standalone test candidate, not a production installation. Complete this checklist only when the owner approves testing on the selected computer. Do not enter real customer details, connect a telephone/SMS line, enable notifications or record human speech. No shared database, credentials, paid AI or automatic scheduling. The software does not contain a live carrier mode.
 
+## Acceptance boundary — current own AI direction
+
+These steps verify only the older source-only prototype and optional legacy voice test on an explicitly approved office machine. They do not constitute R06-C5/C6, R07 or R13 custom-only release acceptance. The own model families remain diagnostic; do not install them for live use. The final custom-only office acceptance must additionally verify exact own artifact manifests; no required external pretrained models or runtime downloads; actual English/Spanish full-question and exact brand/price/number routing, negative and handoff behavior; understandable own dynamic responses; explicit keypad-only number/confirmation, safe recovery, staff controls and stale approved content; full process-tree idle/peak memory/CPU, p95 audible response, 24h reliability and ordinary office responsiveness. Target >=95% representative supported routing and zero unsafe outcomes as in master plan. Actual human speech/authorized nonpatient carrier tests, consent/privacy/licensing, backend integration and live pilot require separate approval. See [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md), [WORK-ORDER.md](WORK-ORDER.md) and [MODEL-ARTIFACTS.md](MODEL-ARTIFACTS.md).
+
 ## 1. Extract and start the typed preview
 - Download the source-only ZIP and SHA256SUMS.txt from the verified Receptionist synthetic tests run in the branch-local WORK-ORDER.md.
 - Compare the inner ZIP hash (PowerShell: Get-FileHash -Algorithm SHA256 <ZIP>); extract to a dedicated local folder. Install Node.js 22.13+ (64-bit Windows recommended). A basic preview needs no Python or voice models.
 - Double-click configure-receptionist.cmd, choose typed preview and a new empty dedicated fictional state folder, run the checks and confirm save. Double-click start-receptionist.cmd; open the printed 127.0.0.1 address in a browser. Leave the launcher console open.
 - Verify the health panel shows local-only simulation and persistent fictional storage. Generate a callback with 2025550101, assign it and simulate notification delivery. Use only the built-in fictional SMS senders to test STOP and START. Review queue/maintenance. Type stop and press Enter, restart, verify one original request remains. Use --preview for isolated typed recovery without the saved configuration.
 
-## 2. Explicit offline voice prerequisites
+## 2. Explicit legacy offline voice prerequisites (benchmark only)
 Use the manual instructions in SETUP.md in a dedicated local folder, not another project's Python environment. Windows x64: Python 3.11, vosk==0.3.45, eSpeak NG (the 1.52.0 official Windows installer), FFmpeg on PATH; optional piper-tts==1.9.0. The pinned Vosk dependency srt==3.5.3 may install from source; do not force every dependency to be wheel-only. Do not bundle or redistribute third-party binaries/models. Check licensing and support before any actual business deployment.
 
 Official Windows eSpeak installer: https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi

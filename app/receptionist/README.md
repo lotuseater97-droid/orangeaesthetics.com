@@ -2,13 +2,17 @@
 
 Owner-authorized parallel development after discussion 2026-12-08; requirements in [issue #8](https://github.com/lotuseater97-droid/orangeaesthetics.com/issues/8). Existing application completion and production activation remain independent. Branch feature/receptionist, forked from main 6e9bdd31aae2d460e70e7d786dd464aba0e8b9f8. All additions under app/receptionist except its branch-scoped test workflow. No changes to shared backend, main, orange-completion, deployment settings, registry, database or existing work orders.
 
+## Current build — read first (2026-12-10)
+
+This is the isolated synthetic development branch for our **own bilingual conversational AI receptionist**, not a production install. Read [MASTER-PLAN.md](MASTER-PLAN.md) current direction, [WORK-ORDER.md](WORK-ORDER.md) active milestones, [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md) current audit and [MODEL-ARTIFACTS.md](MODEL-ARTIFACTS.md) temporary saved training artifacts and backup warning. The independently trained 50M listening model, V2 text model and first own speaking model have been trained; recognition/generalization/intelligibility and end-to-end integration remain open. The Windows/Linux combined model-only probe is not an actual conversation or complete runtime footprint. The runnable preview below is the existing typed or **legacy external-voice synthetic demonstration**, NOT the final custom-only system. The final system must not require pretrained external AI models. No actual calls, texts, shared backend, real patient data or live activation. Do not follow old dependency instructions to deploy the new own models.
+
 ## Branch-local development documents
 
 - [MASTER-PLAN.md](MASTER-PLAN.md) — full audited requirements and current authorization.
 - [WORK-ORDER.md](WORK-ORDER.md) — prioritized implementation and acceptance.
 - [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md) — verified checkpoints and limitations.
 
-## Run locally (Node 22.13+)
+## Run the existing synthetic preview (Node 22.13+; legacy development only)
 From repository root:
 ```sh
 node --test app/receptionist/tests/*.test.mjs
@@ -21,6 +25,10 @@ Implemented: deterministic bilingual IVR/SMS state machine, approved-content loo
 Next: real offline Vosk WAV/streaming recognition evaluation, DTMF/audio protocol adapter, staff inbox workflow and local simulator UI, mock carrier/notification retry and outage tests, approved content versioning, then integration contract with completed backend. Physical gateway/carrier, actual speech latency, privacy, installation, controlled acceptance and live activation require separate approval. No generative AI; no hardware purchased. Existing public prices are not automatically authoritative; fixture values are explicitly fictional.
 
 Rollback: discard this feature branch or revert its module-only commits. Do not merge without explicit review and reconciliation.
+
+## Historical implementation notes (not current release instructions)
+
+The following chronological slices document the older verified prototype. Refer to the active work order for current status and priorities.
 
 ## Second slice
 Staff assignment, bounded contact status transitions, append-only synthetic status history, and simulated notification retry/failure now have source and tests. No staff login, real notification or customer integration is present. AudioSocket frame encoding/decoding supports UUID, PCM, DTMF and hangup/error fixture streams; no TCP listener or PBX config is enabled. The Vosk adapter accepts only explicitly flagged synthetic WAV files (mono 16-bit 8 or 16 kHz, max 20 seconds), returns conservative minimum word confidence, and uses a supplied local model folder. No model or dependency auto-download. Test Python adapter without Vosk via `python -m unittest discover -s app/receptionist -p 'test_*.py'`. For an optional real ASR bench on approved synthetic audio only, install Vosk in an isolated supported Python environment after reviewing package/model licenses and compatibility; run `python app/receptionist/vosk_adapter.py --synthetic --model /path/to/local-model --wav /path/to/synthetic.wav`. No recognized live speech tested. Official protocol: https://docs.asterisk.org/Configuration/Channel-Drivers/AudioSocket/ ; Vosk install: https://alphacephei.com/vosk/install .
