@@ -1,5 +1,11 @@
 name: Receptionist own compact numeric slot runtime
 on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - '.github/workflows/receptionist-own-slot-runtime.yml'
+      - 'app/receptionist/oa_numeric_slot*.py'
+      - 'app/receptionist/oa_numeric_slot_conversation.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -77,8 +83,10 @@ jobs:
           path: /tmp/oa-plan
       - name: Select unchanged native synthetic speech fixtures
         run: python app/receptionist/oa_three_model_fixtures.py --synthetic --phrase /tmp/oa-phrases --plan /tmp/oa-plan --out /tmp/oa-fixtures
+      - name: Prepare selected mixed-condition development pair
+        run: python app/receptionist/oa_numeric_slot_pair.py --synthetic --pcm /tmp/oa-v8-pcm --cases /tmp/oa-cases.json --out /tmp/oa-pair
       - name: Run actual own slot listener, V4 and speaking model
-        run: node app/receptionist/oa_numeric_slot_conversation.mjs --synthetic /tmp/oa-numeric /tmp/oa-voice /tmp/oa-plan /tmp/oa-v4/model.json /tmp/oa-fixtures /tmp/oa-slot-conversations
+        run: node app/receptionist/oa_numeric_slot_conversation.mjs --synthetic /tmp/oa-numeric /tmp/oa-voice /tmp/oa-plan /tmp/oa-v4/model.json /tmp/oa-fixtures /tmp/oa-slot-conversations /tmp/oa-pair
       - uses: actions/upload-artifact@v4
         if: always()
         with:

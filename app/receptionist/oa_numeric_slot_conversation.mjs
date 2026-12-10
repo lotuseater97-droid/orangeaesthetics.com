@@ -13,7 +13,7 @@ import {guidedText,contextFor} from "./guided-speech.mjs";
 import {DemoStore} from "./store.mjs";
 import {demoCatalog} from "./approved-catalog.mjs";
 import {VOICE_PROMPTS} from "./voice-prompts.mjs";
-const [flag,asr,voice,plan,model,fixtures,out]=process.argv.slice(2);
+const [flag,asr,voice,plan,model,fixtures,out,pairRoot]=process.argv.slice(2);
 if(flag!=="--synthetic"||!out)throw Error("Explicit synthetic paths required");
 const sha=b=>createHash("sha256").update(b).digest("hex"),bundle=JSON.parse(readFileSync(model,"utf8"));
 if(bundle.weightsSha256!=="dea19ba1808ac060ccd29e1be21b5127c4c64684f26598bf85628b844933d777")throw Error("Changed exact V4 model");
@@ -98,7 +98,53 @@ try{
   r=await dispatch(s,"keypad","1");if(!r.requestId||store.inbox().length!==count+1)throw Error("Physical keypad event failed");
  }
  if(store.inbox().length!==2||store.inbox().some(r=>r.body.synthetic!==true||r.body.phone!=="+12025550101"))throw Error("Unexpected stored request");
- const result={synthetic:true,asrSha256:ready.asrSha256,voiceSha256:ready.voiceSha256,dialogueSha256:bundle.weightsSha256,conversations:sessions.length,spokenTurns:spoken.length,fullDecoded:spoken.filter(x=>x.decodedText).length,strictAccepted:spoken.filter(x=>x.strictAccepted).length,controllerSpeechTurns:spoken.filter(x=>x.controllerSpeech).length,spokenRequests:spoken.filter(x=>x.requestId).length,keypadRequests:store.inbox().length,approvedGeneratedResponses:events.filter(x=>x.wav).length,workerPeakRssBytes:peakWorker,nodeSampledPeakRssBytes:peakNode,conservativeCombinedPeakBytes:peakWorker+peakNode,events,spoken,limitation:"Actual synthetic native PCM to own listener, own V4 and own voice through existing synthetic store/engine. Unrecognized questions clarify; no full-question authorization, transport, paced playback, physical hardware, office or V9 acceptance. RSS sum is conservative sampled two-process diagnostic, not complete app."};
+
+ // Selected mixed-condition pair is a separate guided diagnostic, not a
+ // representative rate. First menu navigation does not authorize a price.
+ // V4 must understand the two actually decoded complete lexical phrases,
+ // including the exact service, before an existing price confirmation.
+ let selectedPair={synthetic:true,selectedAfterDevelopment:true,attempted:false,success:false,reason:"not_supplied",recognition:[]};
+ if(pairRoot){
+  const pm=JSON.parse(readFileSync(join(pairRoot,"manifest.json"),"utf8"));
+  if(pm.synthetic!==true||pm.selectedAfterDevelopment!==true||pm.pcmSha256!=="8d1f86f1c22de9afb67e8f4c4aecf7a602e87a2a848a1140fde2725037c64099"||pm.rows.length!==2||pm.rows[0].index!==8||pm.rows[1].index!==9)throw Error("Changed selected diagnostic pair");
+  const s=await start("en");selectedPair.attempted=true;
+  const listen=async f=>{
+   const pcm=readFileSync(join(pairRoot,f.file));
+   if(sha(pcm)!==f.sha256||contextFor(s.phase)!==f.context)throw Error("Changed pair audio/context");
+   const a=await query("listen",{lang:"en",context:f.context,rate:8000,pcm:pcm.toString("base64")});
+   selectedPair.recognition.push({index:f.index,condition:f.condition,strictAccepted:a.strictAccepted,globalIntent:a.globalIntent,lexicalText:a.lexicalText,phones:a.phones,canonical:a.strictText});
+   return a
+  };
+  const first=await listen(pm.rows[0]);
+  const p1=proposeV4(weights,{synthetic:true,lang:"en",text:first.lexicalText||"",context:"menu",state:{lastService:null,age:0}});
+  if(p1.canExecute!==false||p1.requiresPhysicalKeypad!==true)throw Error("Unsafe learned authority");
+  // Existing guided pricing menu is only a non-executing question asking
+  // which service. No price is read, stored, or confirmed by this speech.
+  const c1=first.strictAccepted&&first.globalIntent?.[1]==="pricing"&&first.lexicalText&&["proposal","clarify"].includes(p1.action)?guidedText({synthetic:true,text:first.strictText,confidence:first.strictConfidence},"en","menu"):"";
+  selectedPair.firstDialogueAction=p1.action;
+  if(!c1){selectedPair.reason="first_not_accepted";await dispatch(s,"speech","",0)}
+  else{
+   const r1=await dispatch(s,"speech",c1,first.strictConfidence);
+   if(r1.requestId||r1.phase!=="price")throw Error("Unexpected guided pricing transition");
+   const second=await listen(pm.rows[1]);
+   const text=first.lexicalText+" "+(second.lexicalText||"");
+   const p2=proposeV4(weights,{synthetic:true,lang:"en",text,context:"price",state:{lastService:null,age:0}});
+   selectedPair.contextText=text;selectedPair.secondDialogueAction=p2.action;selectedPair.secondDialogueIntents=p2.intents;selectedPair.secondDialogueService=p2.service;
+   if(p2.canExecute!==false||p2.requiresPhysicalKeypad!==true)throw Error("Unsafe dialogue authority");
+   const c2=second.strictAccepted&&second.globalIntent?.[1]==="botox"&&second.lexicalText&&p2.action==="proposal"&&p2.intents.length===1&&p2.intents[0]==="price"&&p2.service==="botox"?guidedText({synthetic:true,text:second.strictText,confidence:second.strictConfidence},"en","price"):"";
+   if(!c2){selectedPair.reason="second_or_dialogue_not_accepted";await dispatch(s,"speech","",0)}
+   else{
+    const before=store.inbox().length;
+    const r2=await dispatch(s,"speech",c2,second.strictConfidence);
+    if(r2.requestId||r2.phase!=="price_confirm"||store.inbox().length!==before)throw Error("Missing physical price confirmation");
+    // Explicit synthetic fixture keypad, never generated by the model.
+    const r3=await dispatch(s,"keypad","1");
+    if(r3.requestId||r3.phase!=="menu"||store.inbox().length!==before)throw Error("Unexpected confirmed price transition");
+    selectedPair.success=true;selectedPair.reason="actual_guided_speech_then_v4_and_explicit_keypad";selectedPair.confirmedMessage=r3.message;
+   }
+  }
+ }
+ const result={selectedPair,synthetic:true,asrSha256:ready.asrSha256,voiceSha256:ready.voiceSha256,dialogueSha256:bundle.weightsSha256,conversations:sessions.length,spokenTurns:spoken.length,fullDecoded:spoken.filter(x=>x.decodedText).length,strictAccepted:spoken.filter(x=>x.strictAccepted).length,controllerSpeechTurns:spoken.filter(x=>x.controllerSpeech).length,spokenRequests:spoken.filter(x=>x.requestId).length,keypadRequests:store.inbox().length,approvedGeneratedResponses:events.filter(x=>x.wav).length,workerPeakRssBytes:peakWorker,nodeSampledPeakRssBytes:peakNode,conservativeCombinedPeakBytes:peakWorker+peakNode,events,spoken,limitation:"Actual synthetic native PCM to own listener, own V4 and own voice through existing synthetic store/engine. Unrecognized questions clarify; selected pricing pair reported separately; no full-question authorization, transport, paced playback, physical hardware, office or V9 acceptance. RSS sum is conservative sampled two-process diagnostic, not complete app."};
  writeFileSync(join(out,"results.json"),JSON.stringify(result,null,2));
  console.log("OA_SLOT_THREE_MODEL "+JSON.stringify(Object.fromEntries(Object.entries(result).filter(([k])=>!["events","spoken","voiceSha256"].includes(k)))));
 }finally{store.close();child.stdin.end();child.kill();lines.close()}
