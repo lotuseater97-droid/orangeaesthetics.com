@@ -4,6 +4,7 @@ import {createHostedSubjectVerifier} from './hosted-subject-verifier.mjs';
 import {createServiceRequestWorkflow} from './service-request-workflow.mjs';
 import {BusinessError} from './business-api.mjs';
 import {createHostedStaffSchedule} from './hosted-staff-schedule.mjs';
+import {createHostedCheckin} from './hosted-checkin.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const routes=Object.freeze({
@@ -20,11 +21,14 @@ const routes=Object.freeze({
  '/api/staff/schedule/handoff':{method:'POST',kind:'staff',schedule:true,action:'handoff',fields:['request_id','appointment_id','expected_status','expected_resource','resource','review_note','reviewed','agreed'],response:'appointment'},
  '/api/staff/schedule/change':{method:'POST',kind:'staff',schedule:true,action:'change',fields:['appointment_id','from_status','to_status','resource'],response:'appointment'},
  '/api/staff/reception':{method:'GET',kind:'staff',schedule:true,action:'reception',response:'reception'},
- '/api/staff/reception/arrive':{method:'POST',kind:'staff',schedule:true,action:'arrive',fields:['appointment_id','scan_id','reviewed'],response:'arrival'}
+ '/api/staff/reception/arrive':{method:'POST',kind:'staff',schedule:true,action:'arrive',fields:['appointment_id','scan_id','reviewed'],response:'arrival'},
+ '/api/member/check-in/issue':{method:'POST',kind:'member',checkin:true,action:'issue',fields:[],response:'credential'},
+ '/api/staff/check-in/scan':{method:'POST',kind:'staff',checkin:true,action:'scan',fields:['token'],response:'checkin'},
+ '/api/staff/check-in/history':{method:'GET',kind:'staff',checkin:true,action:'list',direct:true}
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=()=>Date.now()}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,now=()=>Date.now()}={}){
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function'||!uuid.test(organizationId??''))throw TypeError('Dedicated callback database pool and clinic required');
  const origin=new URL(allowedOrigin);if(origin.protocol!=='https:'||origin.origin!==allowedOrigin||origin.username||origin.password)throw Error('Explicit HTTPS origin required');
  if(!workforce||!member||(workforce.issuer===member.issuer&&workforce.audience===member.audience))throw Error('Distinct workforce and member OIDC audiences required');
@@ -32,23 +36,26 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
  const query=(sql,values)=>pool.query(sql,values);
  const service=createServiceRequestWorkflow({db:{pool,query},organizationId,mode:'hosted',now});
  const schedule=schedulePolicy===undefined?null:createHostedStaffSchedule({db:{pool,query},organizationId,policy:schedulePolicy,now});
- async function actor(kind,token){
-  const identity=await (kind==='staff'?verifyStaff:verifyMember)(token);
+ const checkin=checkinPool===undefined?null:createHostedCheckin({pool:checkinPool,organizationId,now});
+ if(checkin&&(!schedule||checkinPool===pool))throw TypeError('Separate QR pool and schedule required');
+ const verifyCheckinMember=checkin?createHostedSubjectVerifier({...member,requireMfa:false,requireSession:true}):null;
+ async function actor(kind,token,route){
+  const identity=await (kind==='staff'?verifyStaff:route.checkin?verifyCheckinMember:verifyMember)(token);
   if(!identity)fail('UNAUTHENTICATED','Verified session required');
   const result=kind==='staff'?await query('SELECT user_id,organization_id,role FROM oa_private.callback_staff_directory WHERE organization_id=$1 AND issuer=$2 AND subject=$3',[organizationId,workforce.issuer,identity.subject]):
    await query("SELECT member_id AS user_id,organization_id FROM oa_private.callback_member_directory WHERE organization_id=$1 AND issuer=$2 AND auth_subject=$3 AND active AND status='active'",[organizationId,member.issuer,identity.subject]);
   if(result.rows.length!==1)fail('UNAUTHENTICATED','Active mapped identity required');
   const row=result.rows[0];
   if(row.organization_id!==organizationId||!uuid.test(row.user_id??''))fail('FORBIDDEN','Invalid clinic identity');
-  if(kind==='staff'&&!['owner','manager'].includes(row.role))fail('FORBIDDEN','Callback staff access required');
-  return {user_id:row.user_id,organization_id:organizationId,role:kind==='staff'?row.role:'member',active:true,mfaVerified:kind==='staff',hostedMember:kind==='member'};
+  if(kind==='staff'&&!(route.checkin?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role))fail('FORBIDDEN','Callback staff access required');
+  return {user_id:row.user_id,organization_id:organizationId,role:kind==='staff'?row.role:'member',active:true,mfaVerified:kind==='staff',hostedMember:kind==='member',...(route.checkin&&kind==='member'?{sessionHash:identity.sessionHash,sessionExpiresAt:identity.expiresAt}:{})};
  }
  return Object.freeze({async handle(request){
   try{
    let url;try{url=new URL(request?.url);}catch{return response(400,{error:'VALIDATION'});}
    if(url.origin!==allowedOrigin)return response(403,{error:'FORBIDDEN'});
    const route=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
-   if(!route||(route.schedule&&!schedule))return response(404,{error:'NOT_FOUND'});
+   if(!route||(route.schedule&&!schedule)||(route.checkin&&!checkin))return response(404,{error:'NOT_FOUND'});
    if(request.method!==route.method)return response(405,{error:'METHOD_NOT_ALLOWED'});
    const header=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const suppliedOrigin=header('origin'),site=header('sec-fetch-site');
@@ -69,9 +76,10 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
     const offset=params.get('offset')??'0';if(!/^\d{1,6}$/.test(offset))fail('VALIDATION','Invalid offset');
     payload={status:params.get('status')??'all',offset:Number(offset),search:params.get('search')??''};
    }
-   if(route.query){if(route.query.some(k=>!params.has(k)))fail('VALIDATION','Missing query field');payload=Object.fromEntries(route.query.map(k=>[k,params.get(k)]));}
-   const identity=await actor(route.kind,authorization.slice(7));
-   const value=await (route.schedule?schedule:service)[route.action](identity,payload);
+   if(route.query){if(route.action!=='list'&&route.query.some(k=>!params.has(k)))fail('VALIDATION','Missing query field');payload=Object.fromEntries(route.query.map(k=>[k,params.get(k)??undefined]));}
+   const identity=await actor(route.kind,authorization.slice(7),route);
+   const value=await (route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
+   if(route.direct)return response(200,value);
    return response(200,{[route.response??(route.action==='summary'?'summary':['own','queue'].includes(route.action)?'requests':'request')]:value});
   }catch(error){const code=error instanceof BusinessError?error.code:'INTERNAL';return response(statuses[code]??500,{error:statuses[code]?code:'INTERNAL'});}
  }});

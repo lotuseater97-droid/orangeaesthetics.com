@@ -34,7 +34,7 @@ export function createHostedStaffSchedule({db,organizationId:org,policy,now=()=>
   try{parseBusinessLocalTime(date+'T00:00');}catch{invalid();}
  }
  const today=()=>businessLocalTime(now()).slice(0,10),limitDate=()=>businessLocalTime(now()+30*86400000).slice(0,10);
- const options=()=>({services:services.map(({code,label,duration_minutes})=>({code,label,duration_minutes})),today:today(),last_date:limitDate(),timezone:'America/Los_Angeles',resources:resources.map(({code,label})=>({code,label}))});
+ const options=()=>({review_reasons:[...reasons],services:services.map(({code,label,duration_minutes})=>({code,label,duration_minutes})),today:today(),last_date:limitDate(),timezone:'America/Los_Angeles',resources:resources.map(({code,label})=>({code,label}))});
  async function slotsFor(q,date,code,excludeReservation=null){
   operatingWindow(date);if(date<today()||date>limitDate())invalid();
   const service=serviceFor(code);if(!service)invalid();
@@ -117,7 +117,7 @@ export function createHostedStaffSchedule({db,organizationId:org,policy,now=()=>
    });
   }catch(e){if(e instanceof ReservationConflictError||e?.code==='23P01')conflict();throw e;}
  }
- async function list(actor,{date}){
+ async function list(actor,{date=today()}){
   staff(actor);operatingWindow(date);
   // View requested and allocated appointments on a clinic-local date, including cancelled history.
   const start=parseBusinessLocalTime(date+'T00:00'),next=new Date(date+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);

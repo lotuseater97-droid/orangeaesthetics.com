@@ -618,7 +618,7 @@ function rescheduleForm(row,data){
    if(options.expected_revision!==row.reschedule_revision||options.expected_starts_at!==row.starts_at||options.expected_resource!==row.resource){setStatus('Appointment changed. Refresh the schedule.');return;}
    if(!options.slots.length){area.append(el('p','No replacement times available.'));setStatus('No replacement times available.');return;}
    const select=timeSelect('Replacement time and resources',options.slots.map((s,i)=>[String(i),clinicDate(s.start_at)+' · '+(data.resources.find(r=>r.code===s.resource)?.label??s.resource)]));area.append(select);
-   const note=timeInput('text','Invented reschedule review note');note.maxLength=240;
+   const note=data.review_reasons?timeSelect('Administrative reschedule reason',[['','Select reason'],...data.review_reasons.map(code=>[code,human(code)])]):timeInput('text','Invented reschedule review note');note.maxLength=240;
    const reviewed=el('input'),label=el('label','I reviewed the replacement reservation and confirmed the invented customer agreed. ');reviewed.type='checkbox';label.append(reviewed);area.append(note,label);
    area.append(action('Save reviewed appointment reschedule',()=>{const slot=options.slots[Number(select.value)];if(!slot||!note.value.trim()||!reviewed.checked){setStatus('Review the replacement time and customer agreement.');return;}
     appointmentWrite('/api/staff/schedule/reschedule',{request_id:crypto.randomUUID(),appointment_id:row.id,expected_starts_at:options.expected_starts_at,expected_resource:options.expected_resource,expected_revision:options.expected_revision,starts_at:slot.start_at,resource:slot.resource,review_note:note.value,reviewed:true,agreed:true},'schedule','Reviewed appointment reschedule saved.');
@@ -649,7 +649,7 @@ function renderSchedule(data){
   if(row.handoff_allowed){
    const d=el('details');d.dataset.appointmentHandoff=row.id;d.append(el('summary','Review same-time handoff'),el('p','Keep the existing appointment time, status and record. Confirm the invented replacement and customer agreement. No treatment clearance or actual communication.','fine'));
    const target=timeSelect('Replacement resources',(data.active_resources??data.resources).filter(r=>r.code!==row.resource).map(r=>[r.code,r.label]));d.append(target);
-   const agreed=el('input'),label=el('label','I confirmed the invented same-time handoff and customer agreement. ');agreed.type='checkbox';label.append(agreed);d.append(label);const f=financialReviewFields(d);
+   const agreed=el('input'),label=el('label','I confirmed the invented same-time handoff and customer agreement. ');agreed.type='checkbox';label.append(agreed);d.append(label);const f=data.review_reasons?(()=>{const note=timeSelect('Administrative handoff reason',[['','Select reason'],...data.review_reasons.map(code=>[code,human(code)])]),check=el('input'),review=el('label','I reviewed the administrative reason. ');check.type='checkbox';review.append(check);d.append(note,review);return {note,check};})():financialReviewFields(d);
    d.append(action('Save reviewed appointment handoff',()=>{
     if(!target.value||!agreed.checked||!f.check.checked||!f.note.value.trim()){setStatus('Review replacement resources and agreement.');return;}
     appointmentWrite('/api/staff/schedule/handoff',{request_id:crypto.randomUUID(),appointment_id:row.id,expected_status:row.status,expected_resource:row.resource,resource:target.value,review_note:f.note.value,reviewed:true,agreed:true},'schedule','Reviewed appointment handoff saved.');
