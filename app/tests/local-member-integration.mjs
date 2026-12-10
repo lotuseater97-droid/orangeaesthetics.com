@@ -2130,7 +2130,7 @@ test('standalone member-demo entrypoint supports actual independent workforce se
  }
  assert.equal((await call('/api/private/session',randomBytes(32).toString('base64url'))).status,401);
  const username=name(),password=fakePassword();
- assert.equal((await call('/api/demo-member/signup',null,{username,password,plan_interest:'undecided'})).status,200);
+ assert.equal((await call('/api/demo-member/signup',null,{username,password,plan_interest:'undecided'})).status,201);
  const login=await call('/api/demo-member/login',null,{username,password});
  assert.equal(login.status,200);
  assert.equal((await call('/api/private/session',login.json.token)).json.role,'member');
