@@ -14,17 +14,19 @@ export function hostedStaffTimeGrantPlan({roleName,organizationId}={}){
  OR has_table_privilege('${roleName}','public.oa_inventory_movements','INSERT')
  THEN RAISE EXCEPTION 'Unsafe staff time role'; END IF;
  END $review$;`,
- `CREATE VIEW oa_private.time_staff_directory WITH (security_barrier=true) AS SELECT p.organization_id,p.staff_id,p.workweek_policy,m.role,(m.active AND i.active) AS active FROM oa_private.staff_time_profiles p JOIN public.oa_team_members m ON m.organization_id=p.organization_id AND m.user_id=p.staff_id JOIN oa_private.workforce_identities i ON i.id=m.user_id WHERE p.organization_id=${org} AND m.role IN ('manager','clinician','ma');`,
+ `CREATE VIEW oa_private.time_staff_directory WITH (security_barrier=true) AS SELECT p.organization_id,p.staff_id,p.workweek_policy,m.role,(m.active AND i.active) AS active FROM oa_private.staff_time_profiles p JOIN public.oa_team_members m ON m.organization_id=p.organization_id AND m.user_id=p.staff_id JOIN oa_private.workforce_identities i ON i.id=m.user_id WHERE p.organization_id=${org} ;`,
  'REVOKE ALL ON oa_private.time_staff_directory FROM PUBLIC;',
  `GRANT USAGE ON SCHEMA oa_private TO ${role};`,
  `GRANT SELECT ON oa_private.callback_staff_directory,oa_private.time_staff_directory TO ${role};`,
- ...['staff_time_states','staff_time_actions'].flatMap(t=>[
+ ...['staff_time_states','staff_time_actions','staff_weekly_sheets','staff_sheet_reopens'].flatMap(t=>[
   `GRANT SELECT ON oa_private.${t} TO ${role};`,
   `CREATE POLICY oa_time_select ON oa_private.${t} FOR SELECT TO ${role} USING (${scope});`,
   `CREATE POLICY oa_time_insert ON oa_private.${t} FOR INSERT TO ${role} WITH CHECK (${scope});`
  ]),
- `GRANT INSERT (organization_id,staff_id),UPDATE (revision,events,corrections,rates) ON oa_private.staff_time_states TO ${role};`,
+ `GRANT INSERT (organization_id,staff_id),UPDATE (revision,events,corrections,rates,overnight_reviews,weighted_rate_reviews) ON oa_private.staff_time_states TO ${role};`,
  `CREATE POLICY oa_time_update ON oa_private.staff_time_states FOR UPDATE TO ${role} USING (${scope}) WITH CHECK (${scope});`,
- `GRANT INSERT ON oa_private.staff_time_actions TO ${role};`
+ `GRANT INSERT ON oa_private.staff_time_actions,oa_private.staff_sheet_reopens TO ${role};`,
+ `GRANT INSERT (organization_id,id,staff_id,week_start,time_digest,submitted_at,time_snapshot,submission_source,submitted_by,submission_note), UPDATE (status,decision_id,reviewed_at,reviewer_id,review_note,payroll_digest,payroll_snapshot) ON oa_private.staff_weekly_sheets TO ${role};`,
+ `CREATE POLICY oa_time_update ON oa_private.staff_weekly_sheets FOR UPDATE TO ${role} USING (${scope}) WITH CHECK (${scope});`
  ];
 }

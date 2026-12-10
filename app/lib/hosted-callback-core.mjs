@@ -45,7 +45,15 @@ const routes=Object.freeze({
  '/api/owner/time/correction':{method:'POST',kind:'staff',time:true,owner:true,action:'decideCorrection',fields:['staff_id','request_id','correction_id','decision','note','operation','instant','start','end','original','replacement'],response:'correction'},
  '/api/owner/time/offboard-correction':{method:'POST',kind:'staff',time:true,owner:true,action:'offboardCorrectionRequest',fields:['staff_id','request_id','date','kind','reason','reviewed'],response:'correction'},
  '/api/owner/time/rate':{method:'POST',kind:'staff',time:true,owner:true,action:'rate',fields:['staff_id','request_id','effective_date','hourly_cents','reason'],response:'rate'},
- '/api/owner/time/rate-correction':{method:'POST',kind:'staff',time:true,owner:true,action:'rateCorrection',fields:['staff_id','request_id','effective_date','expected_rate_id','hourly_cents','review_note','reviewed'],response:'rate'}
+ '/api/owner/time/rate-correction':{method:'POST',kind:'staff',time:true,owner:true,action:'rateCorrection',fields:['staff_id','request_id','effective_date','expected_rate_id','hourly_cents','review_note','reviewed'],response:'rate'},
+ '/api/staff/time/submit':{method:'POST',kind:'staff',time:true,action:'submit',fields:['week_start','request_id'],response:'sheet'},
+ '/api/staff/time/sheets':{method:'GET',kind:'staff',time:true,action:'sheets',direct:true},
+ '/api/owner/time/offboard-submit':{method:'POST',kind:'staff',time:true,owner:true,action:'offboardSubmit',fields:['staff_id','week_start','request_id','expected_time_digest','review_note','reviewed'],response:'sheet'},
+ '/api/owner/time/decide':{method:'POST',kind:'staff',time:true,owner:true,action:'decideSheet',fields:['id','request_id','decision','note','meal_premium_days','rest_premium_days','reviewed'],response:'sheet'},
+ '/api/owner/time/overnight-review':{method:'POST',kind:'staff',time:true,owner:true,action:'reviewOvernight',fields:['staff_id','week_start','request_id','expected_review_id','evidence_digest','review_note','reviewed'],response:'review'},
+ '/api/owner/time/weighted-rate-review':{method:'POST',kind:'staff',time:true,owner:true,action:'reviewWeightedRate',fields:['staff_id','week_start','request_id','expected_review_id','evidence_digest','review_note','reviewed','hourly_only_confirmed'],response:'review'},
+ '/api/owner/time/reopen':{method:'POST',kind:'staff',time:true,owner:true,action:'reopenSheet',fields:['id','request_id','note','reviewed'],response:'sheet'},
+ '/api/owner/time/export':{method:'GET',kind:'staff',time:true,owner:true,action:'exportWeek',query:['week_start'],response:'export'}
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
