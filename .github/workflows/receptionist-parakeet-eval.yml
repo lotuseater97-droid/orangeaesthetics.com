@@ -3,23 +3,23 @@ on:
   push:
     branches: ['feature/receptionist']
     paths:
-      - 'app/receptionist/zipformer_es_worker.py'
-      - 'app/receptionist/test_zipformer_es_worker.py'
+      - 'app/receptionist/full_vosk_es_worker.py'
+      - 'app/receptionist/test_full_vosk_es_worker.py'
       - '.github/workflows/receptionist-parakeet-eval.yml'
   workflow_dispatch:
     inputs:
       evaluation:
-        description: 'Explicit CPU diagnostic; Parakeet retained only for new evidence'
+        description: 'Explicit CPU diagnostic; prior models require new evidence'
         type: choice
-        options: [zipformer-es, parakeet-v8]
-        default: zipformer-es
+        options: [full-vosk-es, zipformer-es, parakeet-v8]
+        default: full-vosk-es
 permissions:
   contents: read
 jobs:
   parakeet:
     if: github.ref == 'refs/heads/feature/receptionist'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -85,7 +85,7 @@ jobs:
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --parakeet-model /tmp/oa-parakeet/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
           done
       - name: Install pinned Spanish-only streaming model into disposable runner
-        if: github.event_name == 'push' || inputs.evaluation == 'zipformer-es'
+        if: github.event_name == 'workflow_dispatch' && inputs.evaluation == 'zipformer-es'
         run: |
           python -m pip install 'sherpa-onnx==2.0.2'
           mkdir -p /tmp/oa-zipformer-es
@@ -100,7 +100,7 @@ jobs:
           sha256sum tokens.txt README.md
           python -m pip freeze
       - name: Compare explicit Spanish-only recognizer to the repaired default
-        if: github.event_name == 'push' || inputs.evaluation == 'zipformer-es'
+        if: github.event_name == 'workflow_dispatch' && inputs.evaluation == 'zipformer-es'
         run: |
           python -m unittest discover -s app/receptionist -p 'test_zipformer_es_worker.py'
           for dataset in dev8 v8; do
@@ -108,4 +108,25 @@ jobs:
             python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-$dataset.json --out /tmp/oa-$dataset-pcm --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset
             node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --zipformer-es /tmp/oa-zipformer-es
+          done
+      - name: Fetch checksum-pinned full Spanish Vosk static graph
+        if: github.event_name == 'push' || inputs.evaluation == 'full-vosk-es'
+        run: |
+          mkdir -p /tmp/oa-full-vosk
+          cd /tmp/oa-full-vosk
+          name=vosk-model-es-0.42
+          curl --fail --location --retry 1 --max-time 480 -o "$name.zip" "https://alphacephei.com/vosk/models/$name.zip"
+          echo "bbbfaf9239bed5dcb0d140886b5834fcc13c13c7fb2f2799ae790f03ff20bfce  $name.zip" | sha256sum -c -
+          unzip -q "$name.zip"
+          du -sh "$name"
+          free -m
+      - name: Compare full Spanish Vosk static graph with repaired guided default
+        if: github.event_name == 'push' || inputs.evaluation == 'full-vosk-es'
+        run: |
+          python -m unittest discover -s app/receptionist -p 'test_full_vosk_es_worker.py'
+          for dataset in dev8 v8; do
+            node app/receptionist/guided-task-benchmark.mjs --cases --$dataset > /tmp/oa-$dataset.json
+            python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-$dataset.json --out /tmp/oa-$dataset-pcm --en-voice /tmp/oa-piper/en_US-ljspeech-medium.onnx --es-voice /tmp/oa-piper/es_MX-ald-medium.onnx
+            node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset
+            node app/receptionist/guided-task-benchmark.mjs /tmp/oa-v3-vosk/vosk-model-small-en-us-0.15 /tmp/oa-v3-vosk/vosk-model-small-es-0.42 /tmp/oa-$dataset-pcm --$dataset --full-vosk-es /tmp/oa-full-vosk/vosk-model-es-0.42
           done

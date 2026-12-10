@@ -89,7 +89,7 @@ test("spoken language changes are main-menu-only and cannot reset an in-progress
    r=step(r.state,event("2025550101","keypad"),catalog);
    assert.equal(r.state.phase,"confirm");
    const pending=step(r.state,event(canonical),catalog);
-   assert.equal(pending.state.phase,"confirm");assert.equal(pending.state.phone,"2025550101");assert.equal(pending.state.service,"botox");assert.equal(pending.request,null);
+   assert.equal(pending.state.phase,"confirm");assert.equal(r.state.phone,"+12025550101");assert.equal(pending.state.phone,r.state.phone);assert.equal(pending.state.service,"botox");assert.equal(pending.request,null);
    assert.equal(step(pending.state,event("1","keypad"),catalog).request.service,"botox");
   }
   assert.equal(step(fresh(lang),event("9","keypad")).state.lang,lang==="en"?"es":"en");
