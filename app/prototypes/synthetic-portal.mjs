@@ -663,7 +663,43 @@ function renderSchedule(data){
  }));
  p.append(el('p','Up to '+data.limit+' requests for the chosen date. Reservation conflicts are checked on the server. Declining or cancelling releases the sample resources.','fine'));
 }
+
+function renderRecordedMemberDashboard(name,d,requests){
+ const safety=panel('Hosted candidate — recorded history only');
+ safety.append(el('p','Billing, redemption and automatic expiration remain disabled. Recorded payments and unused quantities are not treatment authorization. No actual payment processing or clinical clearance.','fine'));
+ const qty=v=>v===null?'Review required':v;
+ if(name==='membership'){
+  const p=panel('Membership options');table(p,['Plan','Monthly reference price','Included IV entitlement','Eligible discount'],d.plans.map(x=>[x.name,money(x.price_cents),x.credits,x.discount_percent+'%']));
+  const h=panel('Recorded subscriptions');table(h,['Plan','Status','Period start','Period end','Payment review'],d.subscriptions.map(s=>[human(s.plan),chip(s.state),textDate(s.period_start),textDate(s.period_end),s.period_review?'Missing or invalid period':'Not independently verified']));
+ }else if(name==='benefits'){
+  const p=panel('Retained entitlement history'),grid=el('div','','metrics');
+  metric(grid,'Recorded unused quantity',qty(d.recorded_unused_quantity));metric(grid,'Unused quantity from recorded paid orders',qty(d.recorded_paid_order_unused_quantity));metric(grid,'Redemption available',d.available_credits);
+  p.append(grid,el('p','Membership payment and legal expiration policy remain under review; historical quantities are not forfeited by this view.','fine'));
+  table(p,['Source','Benefit / plan','Recorded payment state','Issued','Used','Reversed history','Remaining','Recorded expiry'],d.grants.map(g=>[human(g.source),g.catalog_name??human(g.plan??'unclassified'),human(g.payment_state),g.quantity,g.used,g.reversed,qty(g.remaining),textDate(g.proposed_expiry)]));
+  const h=panel('Redemption history');table(h,['Date','Grant','Quantity','Recorded status'],d.redemptions.map(r=>[textDate(r.redeemed_at),r.grant_id.slice(-8),r.quantity,chip(r.status)]));
+ }else if(name==='memberVisits'){
+  renderServiceRequests(requests);
+  const p=panel('Your appointment history');table(p,['Requested time','Service','Status'],d.appointments.map(x=>[clinicDate(x.requested_at),human(x.service_code),chip(x.status)]));p.append(el('p','Contact staff to change a confirmed appointment.','fine'));
+ }else if(name==='receipts'){
+  const p=panel('Recorded invoices');table(p,['Invoice','Date','Status','Total','Balance'],d.invoices.map(x=>[x.id.slice(-8),textDate(x.created_at),chip(x.status),money(x.total_cents),money(x.balance_cents)]));
+  const h=panel('Recorded receipts');table(h,['Receipt','Invoice','Date','Status','Amount'],d.receipts.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),chip(x.status),money(x.amount_cents)]));
+  const o=panel('Recorded order history');for(const order of d.orders){const detail=el('details');detail.append(el('summary',order.id.slice(-8)+' · '+human(order.status)+' · '+money(order.total_cents)),el('p',order.payment_event_recorded?'Recorded checkout event; not independent payment verification.':'No recorded checkout completion.','fine'));table(detail,['Item','Kind','Quantity','Recorded unit price'],order.lines.map(l=>[l.name,human(l.kind),l.quantity,money(l.unit_price_cents)]));if(!order.lines_complete)detail.append(el('p','First 100 lines shown.','fine'));o.append(detail);}
+ }
+ if(!d.history_complete)content.append(el('p','Some histories exceed the display limit; quantities needing a complete review are not reported as totals.','fine'));
+}
+function renderRecordedMembershipReview(data){
+ const p=panel('Recorded membership administration');
+ p.append(el('p','Owner read-only review of canonical member history. No billing, credit issue, redemption, expiration or clinical authorization.','fine'));
+ table(p,['Member','Account status','Recorded plans','Unused quantity','Payment review','History'],data.records.map(r=>{
+  const details=el('details');details.append(el('summary','Review history'));
+  table(details,['Plan','State','Period end','Payment'],r.subscriptions.map(s=>[human(s.plan),chip(s.state),textDate(s.period_end),'Unverified']));
+  table(details,['Source','Benefit','Quantity','Used','Remaining','Recorded expiry','Payment state'],r.grants.map(g=>[human(g.source),g.catalog_name??human(g.plan??'unclassified'),g.quantity,g.used,g.remaining===null?'Review required':g.remaining,textDate(g.proposed_expiry),human(g.payment_state)]));
+  return [r.username,human(r.status),r.subscriptions.map(s=>human(s.plan)).join(', ')||'None',r.recorded_unused_quantity===null?'Review required':r.recorded_unused_quantity,r.payment_review?'Review required':'No pending flag',details];
+ }));
+ if(!data.complete)p.append(el('p','Showing up to 50 accounts and 50 records per history. No clinic-wide totals.','fine'));
+}
 function renderMemberDashboard(name,d,appointmentOptions){
+ if(d.mode==='hosted_candidate')return renderRecordedMemberDashboard(name,d,appointmentOptions);
  const safety=panel('Development preview');
  safety.append(el('p','Invented records only. Billing, treatment redemption and automatic expiration are disabled. Sample credits are not a treatment authorization.','fine'));
  if(name==='membership'){
@@ -1137,6 +1173,7 @@ function renderCommerceReview(data,stock,reviews){
  if(stock){const returns=panel('Physical skincare returns');table(returns,['Order','SKU','Qty','Disposition','Reason','When'],data.returns.map(x=>[x.purchase_id.slice(-8),human(x.sku),x.quantity,human(x.disposition),human(x.reason),textDate(x.recorded_at)]));if(!data.returns_complete)returns.append(el('p','Return controls paused because the displayed history is incomplete.','fine'));renderStockManagement(stock);}
 }
 function renderMembershipReview(data){
+ if(data.mode==='hosted_candidate')return renderRecordedMembershipReview(data);
  const p=panel('Membership administration');
  p.append(el('p','Free account, draft membership choice and verified sample subscription are separate. This is a read-only disposable ledger; real billing, enrollment, redemption and automatic expiry are disabled.','fine'));
  const grid=el('div','','metrics'),rows=data.records;

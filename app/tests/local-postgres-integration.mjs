@@ -8,6 +8,7 @@ import {createHostedBusinessCore} from '../lib/hosted-business-core.mjs';
 import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
 import {hostedCallbackGrantPlan} from '../db/hosted-review/callback-runtime-grants.mjs';
 import {hostedCheckinGrantPlan} from '../db/hosted-review/checkin-runtime-grants.mjs';
+import {hostedMemberHistoryGrantPlan} from '../db/hosted-review/member-history-runtime-grants.mjs';
 import {hashHostedSession} from '../lib/hosted-subject-verifier.mjs';
 import {businessLocalTime} from '../lib/business-local-time.mjs';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
@@ -396,4 +397,68 @@ test('hosted QR issuance and consumption uses authoritative sessions and isolate
  for(const sql of ['SELECT * FROM oa_private.checkin_sessions','SELECT * FROM oa_private.checkin_credentials','SELECT * FROM oa_private.checkin_scans'])await assert.rejects(()=>db.runtimePool.query(sql),{code:'42501'});
  for(const sql of ['UPDATE oa_private.checkin_sessions SET revoked_at=NULL','DELETE FROM oa_private.checkin_scans','SELECT * FROM public.oa_appointments','SELECT * FROM orange_app.orders','SELECT * FROM public.oa_payments'])await assert.rejects(()=>db.checkinPool.query(sql),{code:'42501'});
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.checkin_sessions')),{code:'42501'});
+});
+
+test('hosted canonical membership and order history is quantity-aware, scoped and read-only',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-membership-candidate'});t.after(()=>db.close());
+ const q=db.query,scalar=async(sql,p=[])=>Object.values((await q(sql,p)).rows[0])[0],at=Date.now(),issuer='https://identity.example.invalid',allowedOrigin='https://clinic.example.invalid';
+ const {publicKey,privateKey}=await generateKeyPair('RS256');
+ const issue=(sub,aud,mfa=false,sid)=>new SignJWT({amr:mfa?['pwd','mfa']:['pwd'],...(sid?{sid}:{}),role:'owner',organization_id:i.other}).setProtectedHeader({alg:'RS256'}).setSubject(sub).setIssuer(issuer).setAudience(aud).setIssuedAt().setExpirationTime('10m').sign(privateKey);
+ const a=u(201),b=u(202),other=u(203),contactB=u(204),subscription=u(205),incomplete=u(206),catalog=u(207),retail=u(208),order=u(209),item=u(210),grant=u(211),purchaseGrant=u(212),otherOrder=u(213),otherSub=u(214),refundOrder=u(215),refundItem=u(216),refundGrant=u(217);
+ await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Demo A'),($2,'Demo B')",[i.org,i.other]);
+ await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Member A'),($3,$2,'Member B'),($4,$5,'Other member')",[i.contact,i.org,contactB,i.otherContact,i.other]);
+ for(const [id,subject,org,contact] of [[a,'a',i.org,i.contact],[b,'b',i.org,contactB],[other,'other',i.other,i.otherContact]]){
+  await q("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,$2,$2,'active')",[id,subject]);
+  await q("INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)",[org,id,contact,issuer]);
+  await q("INSERT INTO oa_private.checkin_sessions(organization_id,member_id,session_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5)",[org,id,hashHostedSession({issuer,audience:'member',subject,sid:'session-'+subject}),new Date(at-1000),new Date(at+300000)]);
+ }
+ for(const [id,subject,role] of [[i.owner,'owner','owner'],[i.ma,'manager','manager']]){
+  await q("INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,$3,true)",[id,issuer,subject]);
+  await q("INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES($1,$2,$3)",[i.org,id,role]);
+ }
+ await q("INSERT INTO orange_app.memberships(id,member_id,plan_code,status,period_start,period_end,processor_subscription_id) VALUES($1,$2,'wellness','active',$3,$4,'sub_demo_not_exposed'),($5,$2,'elite','paused',NULL,NULL,NULL),($6,$7,'performance','active',$3,$4,NULL)",[subscription,a,new Date(at-86400000),new Date(at+86400000),incomplete,otherSub,other]);
+ await q("INSERT INTO orange_app.catalog_items(id,sku,name,kind,price_cents) VALUES($1,'demo-iv','Demo IV','service',5000),($2,'demo-retail','Demo skincare','retail',2000)",[catalog,retail]);
+ await q("INSERT INTO orange_app.orders(id,member_id,status,total_cents,processor_checkout_id) VALUES($1,$2,'paid',17000,'cs_test_demo_not_exposed'),($3,$4,'pending',2000,NULL),($5,$2,'paid',5000,'cs_test_demo_refund')",[order,a,otherOrder,other,refundOrder]);
+ await q("INSERT INTO orange_app.order_items(id,order_id,catalog_item_id,quantity,unit_price_cents) VALUES($1,$2,$3,3,5000),($4,$2,$5,1,2000),($6,$7,$5,1,2000),($8,$9,$3,1,5000)",[item,order,catalog,u(218),retail,u(219),otherOrder,refundItem,refundOrder]);
+ await q("INSERT INTO orange_app.payment_events(processor,event_id,event_type,order_id) VALUES('stripe','evt_demo_hidden','checkout.session.completed',$1),('stripe','evt_demo_refund','checkout.session.completed',$2)",[order,refundOrder]);
+ await q("INSERT INTO orange_app.benefit_grants(id,member_id,membership_id,quantity,created_at,expires_at) VALUES($1,$2,$3,5,$4,$5)",[grant,a,subscription,new Date(at-10*86400000),new Date(at-86400000)]);
+ await q("INSERT INTO orange_app.benefit_grants(id,member_id,order_item_id,catalog_item_id,quantity,created_at) VALUES($1,$2,$3,$4,3,$5),($6,$2,$7,$4,1,$5)",[purchaseGrant,a,item,catalog,new Date(at-86400000),refundGrant,refundItem]);
+ await q("UPDATE orange_app.orders SET status='refunded' WHERE id=$1",[refundOrder]);
+ await q("INSERT INTO orange_app.redemptions(member_id,grant_id,quantity,status,staff_subject) VALUES($1,$2,2,'completed','demo-staff-hidden'),($1,$2,1,'reversed','demo-staff-hidden')",[a,grant]);
+ await q("INSERT INTO public.oa_invoices(id,organization_id,contact_id,status,total_cents,balance_cents) VALUES($1,$2,$3,'issued',5000,5000),($4,$2,$3,'draft',4000,4000)",[i.invoice,i.org,i.contact,u(220)]);
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
+  for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org}))await query(sql);
+  for(const sql of hostedMemberHistoryGrantPlan({roleName:db.historyRole,organizationId:i.org}))await query(sql);
+ });
+ const core=createHostedCallbackCore({pool:db.runtimePool,historyPool:db.historyPool,organizationId:i.org,allowedOrigin,workforce:{issuer,audience:'workforce',jwksUrl:issuer+'/jwks',keySet:publicKey},member:{issuer,audience:'member',jwksUrl:issuer+'/jwks',keySet:publicKey},now:()=>at});
+ const call=async(path,token,method='GET')=>{const res=await core.handle({method,url:allowedOrigin+path,headers:token?{authorization:'Bearer '+token}:{}});return {status:res.status,headers:res.headers,json:JSON.parse(res.body)};};
+ const memberA=await issue('a','member',false,'session-a'),memberB=await issue('b','member',false,'session-b'),owner=await issue('owner','workforce',true),manager=await issue('manager','workforce',true);
+ const dashboard='/api/member/dashboard',review='/api/owner/membership-review';
+ assert.equal((await call(dashboard,await issue('a','member'))).status,401);
+ assert.equal((await call(dashboard,await issue('a','member',false,'missing'))).status,401);
+ assert.equal((await call(dashboard,await issue('other','member',false,'session-other'))).status,401);
+ assert.equal((await call(dashboard+'?member_id='+b,memberA)).status,400);
+ assert.equal((await call(review,manager)).status,403);
+ assert.equal((await call(review,memberA)).status,401);
+ const response=await call(dashboard,memberA);assert.equal(response.status,200);assert.equal(response.headers['cache-control'],'no-store');
+ const d=response.json.dashboard;
+ assert.equal(d.available_credits,0);assert.equal(d.expirationApproved,false);assert.equal(d.recorded_unused_quantity,7);assert.equal(d.recorded_paid_order_unused_quantity,3);
+ const membership=d.grants.find(g=>g.id===grant);assert.equal(membership.used,2);assert.equal(membership.reversed,1);assert.equal(membership.remaining,3);assert.equal(membership.expiry_passed,true);assert.equal(membership.expired,false);
+ assert.equal(d.grants.find(g=>g.id===purchaseGrant).proposed_expiry,null);
+ assert.equal(d.grants.find(g=>g.id===refundGrant).payment_state,'refund_review');
+ assert.equal(d.subscriptions.find(s=>s.id===subscription).payment_verified,false);assert.equal(d.subscriptions.find(s=>s.id===incomplete).period_review,true);
+ assert.equal(d.orders.length,2);assert.equal(d.orders.find(o=>o.id===order).lines.find(l=>l.kind==='retail').quantity,1);assert.equal(d.invoices.length,1);
+ const raw=JSON.stringify(d);for(const hidden of ['sub_demo_not_exposed','cs_test_demo_not_exposed','evt_demo_hidden','demo-staff-hidden','session-a'])assert.ok(!raw.includes(hidden));
+ assert.equal((await call(dashboard,memberB)).json.dashboard.grants.length,0);
+ const admin=await call(review,owner);assert.equal(admin.status,200);assert.equal(admin.json.review.records.length,2);
+ assert.equal(admin.json.review.records.find(r=>r.member_id===a).recorded_unused_quantity,7);
+ assert.equal((await call(dashboard,memberA,'POST')).status,405);
+ assert.equal((await call('/api/member/redeem',memberA,'POST')).status,404);
+ const scope=(await db.historyPool.query('SELECT count(*)::int AS n FROM oa_private.history_orders WHERE organization_id=$1',[i.other])).rows[0].n;assert.equal(scope,0);
+ for(const sql of ['SELECT * FROM orange_app.orders','SELECT * FROM orange_app.benefit_grants','SELECT * FROM oa_private.checkin_credentials','SELECT * FROM oa_private.checkin_sessions','UPDATE oa_private.history_subscriptions SET state=\'active\'','SELECT * FROM public.oa_payments'])await assert.rejects(()=>db.historyPool.query(sql),{code:'42501'});
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.history_grants')),{code:'42501'});
+ await q('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[i.org,a,new Date(at)]);
+ assert.equal((await call(dashboard,memberA)).status,401);
+ assert.equal(await scalar('SELECT count(*)::int FROM orange_app.benefit_grants'),3);
+ assert.equal(await scalar('SELECT count(*)::int FROM orange_app.redemptions'),2);
 });

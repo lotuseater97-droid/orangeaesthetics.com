@@ -29,3 +29,19 @@ export function expirationImpact({grants,redemptions=[],adjustments=[],now}) {
  const p=projectBenefits({grants,redemptions,adjustments,now,expirationApproved:true});
  return {affected:p.filter(g=>g.expired).map(g=>({grant_id:g.id,quantity:g.remaining,expires_at:g.expires_at})),total:p.filter(g=>g.expired).reduce((s,g)=>s+g.remaining,0)};
 }
+
+// Canonical Neon history stores quantities, not one row per credit. Never grant redemption
+// authority from this view; retain nullable expiry, reversals and ambiguous source evidence.
+export function projectRecordedGrant(g,now){
+ const current=timestamp(now),issued=timestamp(g.valid_from);
+ const expiry=g.expires_at===null?null:timestamp(g.expires_at);
+ const count=v=>{if(typeof v==='string'&&/^(0|[1-9]\d*)$/.test(v))v=Number(v);if(!integer(v))throw TypeError('Invalid recorded grant quantity');return v;};
+ const quantity=count(g.quantity),used=count(g.completed_quantity),reversed=count(g.reversed_quantity);
+ if(quantity===0||typeof g.id!=='string'||!g.id)throw TypeError('Invalid recorded grant');
+ const review=g.source_review===true||used>quantity||(expiry!==null&&expiry<=issued);
+ const remaining=review?null:quantity-used;
+ return {id:g.id,source:g.membership_id!==null?'membership':'order',plan:g.plan_code??null,catalog_name:g.catalog_name??null,catalog_kind:g.catalog_kind??null,
+  quantity,used,reversed,remaining,valid_from:g.valid_from,proposed_expiry:g.expires_at,
+  expiry_passed:expiry!==null&&current>=expiry,source_review:review,payment_state:review?'source_review':g.payment_state,
+  available:0,expired:false};
+}

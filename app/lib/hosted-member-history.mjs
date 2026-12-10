@@ -1,0 +1,75 @@
+// Protected read-only dashboard over canonical, clinic-scoped Neon history views.
+import {BusinessError} from './business-api.mjs';
+import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
+import {membershipOverview} from './membership-operations.mjs';
+import {projectRecordedGrant} from './benefit-history.mjs';
+import {readFileSync} from 'node:fs';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const fail=(code,message)=>{throw new BusinessError(code,message);};
+const iso=v=>v instanceof Date?v.toISOString():v;
+const cents=v=>{if(typeof v==='string'&&/^(0|[1-9]\d*)$/.test(v))v=Number(v);if(!Number.isSafeInteger(v)||v<0)throw Error('Invalid recorded amount');return v;};
+const names={wellness:'Wellness',performance:'Performance',elite:'Elite'};
+const plans=JSON.parse(readFileSync(new URL('../catalog.json',import.meta.url),'utf8')).memberships.map(({code,price_cents,credits,discount_percent})=>Object.freeze({code,name:names[code],price_cents,credits,discount_percent}));
+const viewQueries=Object.freeze({
+ subscriptions:'SELECT id,member_id,plan_code,state,period_start,period_end,created_at FROM oa_private.history_subscriptions WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51',
+ grants:'SELECT id,membership_id,order_item_id,catalog_name,catalog_kind,plan_code,quantity,valid_from,expires_at,completed_quantity,reversed_quantity,source_review,payment_state FROM oa_private.history_grants WHERE organization_id=$1 AND member_id=$2 ORDER BY expires_at NULLS LAST,id LIMIT 51',
+ redemptions:'SELECT id,grant_id,quantity,status,redeemed_at FROM oa_private.history_redemptions WHERE organization_id=$1 AND member_id=$2 ORDER BY redeemed_at DESC,id LIMIT 51',
+ orders:'SELECT id,status,currency,total_cents,created_at,payment_event_recorded,line_count,lines FROM oa_private.history_orders WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51',
+ appointments:'SELECT id,service_code,requested_at,status,starts_at,ends_at FROM oa_private.history_appointments WHERE organization_id=$1 AND member_id=$2 ORDER BY requested_at DESC,id LIMIT 51',
+ invoices:'SELECT id,status,total_cents,balance_cents,currency,created_at FROM oa_private.history_invoices WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51',
+ receipts:'SELECT id,invoice_id,amount_cents,status,created_at FROM oa_private.history_receipts WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51'
+});
+export function createHostedMemberHistory({pool,organizationId,now=Date.now}={}){
+ const org=organizationId;
+ if(typeof org!=='string'||!uuid.test(org)||typeof pool?.query!=='function'||typeof pool?.connect!=='function'||typeof now!=='function')throw TypeError('Dedicated member history database required');
+ const tx=createPostgresTransactionRunner({pool,repeatableRead:true});
+ function scoped(actor,role){if(actor?.role!==role||actor.active!==true||actor.organization_id!==org||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Verified scoped identity required');return actor.user_id;}
+ async function load(q,id,at,full){
+  const keys=full?Object.keys(viewQueries):['subscriptions','grants'];
+  const records={};for(const key of keys)records[key]=(await q(viewQueries[key],[org,id])).rows;
+  const complete=Object.fromEntries(keys.map(key=>[key,records[key].length<=50]));
+  for(const key of keys)records[key]=records[key].slice(0,50);
+  // Legacy period bounds may be absent. Keep such subscriptions visible for review.
+  const subs=records.subscriptions.map(s=>({...s,period_start:iso(s.period_start),period_end:iso(s.period_end),payment_verified:false}));
+  const valid=subs.filter(s=>Number.isFinite(Date.parse(s.period_start))&&Number.isFinite(Date.parse(s.period_end))&&Date.parse(s.period_end)>Date.parse(s.period_start));
+  const review=membershipOverview({member_id:id,subscriptions:valid,grants:[],redemptions:[],now:at,expirationApproved:false});
+  const byId=new Map(review.subscriptions.map(s=>[s.id,s]));
+  const subscriptions=subs.map(s=>({id:s.id,plan:s.plan_code,state:s.state,period_start:s.period_start,period_end:s.period_end,payment_verified:false,period_review:!byId.has(s.id),eligible:false}));
+  const grants=records.grants.map(g=>projectRecordedGrant({...g,valid_from:iso(g.valid_from),expires_at:iso(g.expires_at)},at));
+  const known=grants.filter(g=>!g.source_review&&g.remaining!==null);
+  const total=complete.grants&&known.length===grants.length?known.reduce((sum,g)=>sum+g.remaining,0):null;
+  if(total!==null&&!Number.isSafeInteger(total))throw Error('Invalid total grant balance');
+  const paid=complete.grants&&known.length===grants.length?known.filter(g=>g.payment_state==='paid_order_recorded').reduce((sum,g)=>sum+g.remaining,0):null;
+  const result={subscriptions,grants,recorded_unused_quantity:total,recorded_paid_order_unused_quantity:paid,available_credits:0,
+   payment_review:review.requires_payment_review||subscriptions.some(s=>s.period_review||s.state==='active')||grants.some(g=>g.source_review||g.payment_state!=='paid_order_recorded'),
+   history_complete:Object.values(complete).every(Boolean),complete_sections:complete,history_limit:50};
+  if(full)Object.assign(result,{
+   redemptions:records.redemptions.map(r=>({...r,redeemed_at:iso(r.redeemed_at)})),
+   orders:records.orders.map(o=>({...o,total_cents:cents(o.total_cents),created_at:iso(o.created_at),lines_complete:o.line_count<=100,lines:o.lines.map(l=>({...l,unit_price_cents:cents(l.unit_price_cents)}))})),
+   appointments:records.appointments.map(a=>({...a,requested_at:iso(a.requested_at),starts_at:iso(a.starts_at),ends_at:iso(a.ends_at),managed:false})),
+   invoices:records.invoices.map(a=>({...a,total_cents:cents(a.total_cents),balance_cents:cents(a.balance_cents),created_at:iso(a.created_at)})),
+   receipts:records.receipts.map(a=>({...a,amount_cents:cents(a.amount_cents),created_at:iso(a.created_at),manual_refunded_cents:null}))
+  });
+  return result;
+ }
+ async function dashboard(actor){
+  const id=scoped(actor,'member');
+  if(actor.hostedMember!==true||!Buffer.isBuffer(actor.sessionHash)||actor.sessionHash.length!==32||!Number.isSafeInteger(actor.sessionExpiresAt))fail('UNAUTHENTICATED','Active member session required');
+  return tx(async({query:q})=>{
+   const at=now(),stamp=new Date(at);
+   if(actor.sessionExpiresAt<=at||!(await q("SELECT m.member_id FROM oa_private.history_members m JOIN oa_private.history_sessions s ON s.organization_id=m.organization_id AND s.member_id=m.member_id WHERE m.organization_id=$1 AND m.member_id=$2 AND m.active AND m.status='active' AND s.session_hash=$3 AND s.revoked_at IS NULL AND s.issued_at<=$4 AND s.expires_at>$4",[org,id,actor.sessionHash,stamp])).rows.length)fail('UNAUTHENTICATED','Active member session required');
+   return {mode:'hosted_candidate',plans,billing:'disabled',redemption:'disabled',expirationApproved:false,...await load(q,id,stamp.toISOString(),true)};
+  });
+ }
+ async function review(actor){
+  const id=scoped(actor,'owner');if(actor.mfaVerified!==true)fail('FORBIDDEN','Verified owner required');
+  return tx(async({query:q})=>{
+   if(!(await q("SELECT user_id FROM oa_private.callback_staff_directory WHERE organization_id=$1 AND user_id=$2 AND role='owner'",[org,id])).rows.length)fail('FORBIDDEN','Owner access changed');
+   const rows=(await q('SELECT member_id,display_name,active,status FROM oa_private.history_members WHERE organization_id=$1 ORDER BY display_name,member_id LIMIT 51',[org])).rows;
+   const at=new Date(now()).toISOString(),records=[];
+   for(const m of rows.slice(0,50))records.push({member_id:m.member_id,username:m.display_name,active:m.active,status:m.status,...await load(q,m.member_id,at,false)});
+   return {mode:'hosted_candidate',records,complete:rows.length<=50&&records.every(r=>r.history_complete),limit:50,billing:'disabled',redemption:'disabled',expirationApproved:false};
+  });
+ }
+ return Object.freeze({dashboard,review});
+}
