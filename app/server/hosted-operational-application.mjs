@@ -1,7 +1,7 @@
 // One unpublished HTTP request composition for all verified operational candidates.
 // No listener, credentials, synthetic browser login, public intake, merchant or payroll provider.
 // Server-owned configuration only. Validate actual database login identity before accepting requests.
-import {createHostedCallbackCore} from './hosted-callback-core.mjs';
+import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
 const domains=Object.freeze({
  callback:{required:'oa_private.service_requests',denied:['oa_private.checkin_credentials','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states']},
  checkin:{required:'oa_private.checkin_credentials',denied:['oa_private.service_requests','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states']},
