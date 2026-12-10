@@ -1,0 +1,1690 @@
+{
+  "source": {
+    "project_id": "crimson-sunset-37796815",
+    "branch_id": "br-nameless-wave-bfsa2x6n",
+    "database": "neondb",
+    "branch_name": "development",
+    "capture_date_pacific": "2026-12-09",
+    "repository_checkpoint": "ffef4fe8cd5f0222d711bb709ebd0934ce68ec86",
+    "kind": "current schema-only forward baseline; not historical migration 001 or proof of migration execution",
+    "data_rows_read": false
+  },
+  "routine_body_comparison": [
+    {
+      "routine": "attach_checkout_session",
+      "latest_repository_definition": "007_neon_checkout_reservation.sql",
+      "blob_sha": "0b9261090aa453087fba79eee0bd5cb99022a31b",
+      "body_match": true
+    },
+    {
+      "routine": "confirm_paid_checkout",
+      "latest_repository_definition": "012_paid_checkout_distinct_event_idempotency.sql",
+      "blob_sha": "24d164e858128498a96455cb8f0bfe5b33897ec3",
+      "body_match": true
+    },
+    {
+      "routine": "redeem_credit",
+      "latest_repository_definition": null,
+      "body_match": null
+    },
+    {
+      "routine": "redeem_credit_v2",
+      "latest_repository_definition": "003_neon_idempotent_redemption.sql",
+      "blob_sha": "b603aefc7711c732188608b248fa0fe181c41f86",
+      "body_match": true
+    },
+    {
+      "routine": "reserve_checkout_order",
+      "latest_repository_definition": "011_checkout_total_ceiling.sql",
+      "blob_sha": "e1f4f19edbbff1badadcc75b337c46036fea5c34",
+      "body_match": true
+    },
+    {
+      "routine": "set_catalog_checkout_approval",
+      "latest_repository_definition": "010_owner_catalog_approval.sql",
+      "blob_sha": "c3b3267aa8d8246a99293e158b70d46872a3b519",
+      "body_match": true
+    },
+    {
+      "routine": "validate_grant_source",
+      "latest_repository_definition": "005_neon_purchase_credit_limits.sql",
+      "blob_sha": "cc1f62d9c8bd1bdfa603d64b52ee138613239a50",
+      "body_match": true
+    }
+  ],
+  "schema": [
+    {
+      "acl": "{neondb_owner=UC/neondb_owner}",
+      "owner": "neondb_owner",
+      "nspname": "orange_app",
+      "server_version": "18.7 (1a43115)"
+    }
+  ],
+  "columns": [
+    {
+      "name": "id",
+      "type": "bigint",
+      "identity": "a",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "audit_events",
+      "default_expression": null
+    },
+    {
+      "name": "actor_subject",
+      "type": "text",
+      "identity": "",
+      "not_null": false,
+      "position": 2,
+      "generated": "",
+      "table_name": "audit_events",
+      "default_expression": null
+    },
+    {
+      "name": "action",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "audit_events",
+      "default_expression": null
+    },
+    {
+      "name": "target_type",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 4,
+      "generated": "",
+      "table_name": "audit_events",
+      "default_expression": null
+    },
+    {
+      "name": "target_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": false,
+      "position": 5,
+      "generated": "",
+      "table_name": "audit_events",
+      "default_expression": null
+    },
+    {
+      "name": "happened_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 6,
+      "generated": "",
+      "table_name": "audit_events",
+      "default_expression": "now()"
+    },
+    {
+      "name": "request_id",
+      "type": "text",
+      "identity": "",
+      "not_null": false,
+      "position": 7,
+      "generated": "",
+      "table_name": "audit_events",
+      "default_expression": null
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "benefit_grants",
+      "default_expression": "gen_random_uuid()"
+    },
+    {
+      "name": "member_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 2,
+      "generated": "",
+      "table_name": "benefit_grants",
+      "default_expression": null
+    },
+    {
+      "name": "membership_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": false,
+      "position": 3,
+      "generated": "",
+      "table_name": "benefit_grants",
+      "default_expression": null
+    },
+    {
+      "name": "order_item_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": false,
+      "position": 4,
+      "generated": "",
+      "table_name": "benefit_grants",
+      "default_expression": null
+    },
+    {
+      "name": "catalog_item_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": false,
+      "position": 5,
+      "generated": "",
+      "table_name": "benefit_grants",
+      "default_expression": null
+    },
+    {
+      "name": "quantity",
+      "type": "integer",
+      "identity": "",
+      "not_null": true,
+      "position": 6,
+      "generated": "",
+      "table_name": "benefit_grants",
+      "default_expression": null
+    },
+    {
+      "name": "expires_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": false,
+      "position": 7,
+      "generated": "",
+      "table_name": "benefit_grants",
+      "default_expression": null
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 8,
+      "generated": "",
+      "table_name": "benefit_grants",
+      "default_expression": "now()"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": "gen_random_uuid()"
+    },
+    {
+      "name": "sku",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 2,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": null
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": null
+    },
+    {
+      "name": "kind",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 4,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": null
+    },
+    {
+      "name": "price_cents",
+      "type": "bigint",
+      "identity": "",
+      "not_null": true,
+      "position": 5,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": null
+    },
+    {
+      "name": "active",
+      "type": "boolean",
+      "identity": "",
+      "not_null": true,
+      "position": 6,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": "true"
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 7,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": "now()"
+    },
+    {
+      "name": "checkout_approved",
+      "type": "boolean",
+      "identity": "",
+      "not_null": true,
+      "position": 8,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": "false"
+    },
+    {
+      "name": "requires_clinical_review",
+      "type": "boolean",
+      "identity": "",
+      "not_null": true,
+      "position": 9,
+      "generated": "",
+      "table_name": "catalog_items",
+      "default_expression": "true"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "members",
+      "default_expression": "gen_random_uuid()"
+    },
+    {
+      "name": "auth_subject",
+      "type": "text",
+      "identity": "",
+      "not_null": false,
+      "position": 2,
+      "generated": "",
+      "table_name": "members",
+      "default_expression": null
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "members",
+      "default_expression": null
+    },
+    {
+      "name": "email",
+      "type": "text",
+      "identity": "",
+      "not_null": false,
+      "position": 4,
+      "generated": "",
+      "table_name": "members",
+      "default_expression": null
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 5,
+      "generated": "",
+      "table_name": "members",
+      "default_expression": "'active'::text"
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 6,
+      "generated": "",
+      "table_name": "members",
+      "default_expression": "now()"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "memberships",
+      "default_expression": "gen_random_uuid()"
+    },
+    {
+      "name": "member_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 2,
+      "generated": "",
+      "table_name": "memberships",
+      "default_expression": null
+    },
+    {
+      "name": "plan_code",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "memberships",
+      "default_expression": null
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 4,
+      "generated": "",
+      "table_name": "memberships",
+      "default_expression": null
+    },
+    {
+      "name": "period_start",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": false,
+      "position": 5,
+      "generated": "",
+      "table_name": "memberships",
+      "default_expression": null
+    },
+    {
+      "name": "period_end",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": false,
+      "position": 6,
+      "generated": "",
+      "table_name": "memberships",
+      "default_expression": null
+    },
+    {
+      "name": "processor_subscription_id",
+      "type": "text",
+      "identity": "",
+      "not_null": false,
+      "position": 7,
+      "generated": "",
+      "table_name": "memberships",
+      "default_expression": null
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 8,
+      "generated": "",
+      "table_name": "memberships",
+      "default_expression": "now()"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "order_items",
+      "default_expression": "gen_random_uuid()"
+    },
+    {
+      "name": "order_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 2,
+      "generated": "",
+      "table_name": "order_items",
+      "default_expression": null
+    },
+    {
+      "name": "catalog_item_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "order_items",
+      "default_expression": null
+    },
+    {
+      "name": "quantity",
+      "type": "integer",
+      "identity": "",
+      "not_null": true,
+      "position": 4,
+      "generated": "",
+      "table_name": "order_items",
+      "default_expression": null
+    },
+    {
+      "name": "unit_price_cents",
+      "type": "bigint",
+      "identity": "",
+      "not_null": true,
+      "position": 5,
+      "generated": "",
+      "table_name": "order_items",
+      "default_expression": null
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "orders",
+      "default_expression": "gen_random_uuid()"
+    },
+    {
+      "name": "member_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 2,
+      "generated": "",
+      "table_name": "orders",
+      "default_expression": null
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "orders",
+      "default_expression": "'pending'::text"
+    },
+    {
+      "name": "currency",
+      "type": "character(3)",
+      "identity": "",
+      "not_null": true,
+      "position": 4,
+      "generated": "",
+      "table_name": "orders",
+      "default_expression": "'USD'::bpchar"
+    },
+    {
+      "name": "total_cents",
+      "type": "bigint",
+      "identity": "",
+      "not_null": true,
+      "position": 5,
+      "generated": "",
+      "table_name": "orders",
+      "default_expression": null
+    },
+    {
+      "name": "processor_checkout_id",
+      "type": "text",
+      "identity": "",
+      "not_null": false,
+      "position": 6,
+      "generated": "",
+      "table_name": "orders",
+      "default_expression": null
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 7,
+      "generated": "",
+      "table_name": "orders",
+      "default_expression": "now()"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "payment_events",
+      "default_expression": "gen_random_uuid()"
+    },
+    {
+      "name": "processor",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 2,
+      "generated": "",
+      "table_name": "payment_events",
+      "default_expression": null
+    },
+    {
+      "name": "event_id",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "payment_events",
+      "default_expression": null
+    },
+    {
+      "name": "event_type",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 4,
+      "generated": "",
+      "table_name": "payment_events",
+      "default_expression": null
+    },
+    {
+      "name": "order_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": false,
+      "position": 5,
+      "generated": "",
+      "table_name": "payment_events",
+      "default_expression": null
+    },
+    {
+      "name": "received_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 6,
+      "generated": "",
+      "table_name": "payment_events",
+      "default_expression": "now()"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "redemptions",
+      "default_expression": "gen_random_uuid()"
+    },
+    {
+      "name": "member_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 2,
+      "generated": "",
+      "table_name": "redemptions",
+      "default_expression": null
+    },
+    {
+      "name": "grant_id",
+      "type": "uuid",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "redemptions",
+      "default_expression": null
+    },
+    {
+      "name": "quantity",
+      "type": "integer",
+      "identity": "",
+      "not_null": true,
+      "position": 4,
+      "generated": "",
+      "table_name": "redemptions",
+      "default_expression": null
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 5,
+      "generated": "",
+      "table_name": "redemptions",
+      "default_expression": "'completed'::text"
+    },
+    {
+      "name": "staff_subject",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 6,
+      "generated": "",
+      "table_name": "redemptions",
+      "default_expression": null
+    },
+    {
+      "name": "redeemed_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 7,
+      "generated": "",
+      "table_name": "redemptions",
+      "default_expression": "now()"
+    },
+    {
+      "name": "idempotency_key",
+      "type": "text",
+      "identity": "",
+      "not_null": false,
+      "position": 8,
+      "generated": "",
+      "table_name": "redemptions",
+      "default_expression": null
+    },
+    {
+      "name": "auth_subject",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 1,
+      "generated": "",
+      "table_name": "staff_roles",
+      "default_expression": null
+    },
+    {
+      "name": "role",
+      "type": "text",
+      "identity": "",
+      "not_null": true,
+      "position": 2,
+      "generated": "",
+      "table_name": "staff_roles",
+      "default_expression": null
+    },
+    {
+      "name": "active",
+      "type": "boolean",
+      "identity": "",
+      "not_null": true,
+      "position": 3,
+      "generated": "",
+      "table_name": "staff_roles",
+      "default_expression": "true"
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "identity": "",
+      "not_null": true,
+      "position": 4,
+      "generated": "",
+      "table_name": "staff_roles",
+      "default_expression": "now()"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "audit_events_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX audit_events_pkey ON orange_app.audit_events USING btree (id)",
+      "table_name": "audit_events"
+    },
+    {
+      "name": "benefit_grants_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX benefit_grants_pkey ON orange_app.benefit_grants USING btree (id)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "name": "idx_grants_member",
+      "valid": true,
+      "definition": "CREATE INDEX idx_grants_member ON orange_app.benefit_grants USING btree (member_id, expires_at)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "name": "idx_grants_order_item",
+      "valid": true,
+      "definition": "CREATE INDEX idx_grants_order_item ON orange_app.benefit_grants USING btree (order_item_id) WHERE (order_item_id IS NOT NULL)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "name": "catalog_items_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX catalog_items_pkey ON orange_app.catalog_items USING btree (id)",
+      "table_name": "catalog_items"
+    },
+    {
+      "name": "catalog_items_sku_key",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX catalog_items_sku_key ON orange_app.catalog_items USING btree (sku)",
+      "table_name": "catalog_items"
+    },
+    {
+      "name": "members_auth_subject_key",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX members_auth_subject_key ON orange_app.members USING btree (auth_subject)",
+      "table_name": "members"
+    },
+    {
+      "name": "members_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX members_pkey ON orange_app.members USING btree (id)",
+      "table_name": "members"
+    },
+    {
+      "name": "memberships_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX memberships_pkey ON orange_app.memberships USING btree (id)",
+      "table_name": "memberships"
+    },
+    {
+      "name": "memberships_processor_subscription_id_key",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX memberships_processor_subscription_id_key ON orange_app.memberships USING btree (processor_subscription_id)",
+      "table_name": "memberships"
+    },
+    {
+      "name": "idx_order_items_id_order",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX idx_order_items_id_order ON orange_app.order_items USING btree (id, order_id)",
+      "table_name": "order_items"
+    },
+    {
+      "name": "order_items_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX order_items_pkey ON orange_app.order_items USING btree (id)",
+      "table_name": "order_items"
+    },
+    {
+      "name": "idx_orders_member",
+      "valid": true,
+      "definition": "CREATE INDEX idx_orders_member ON orange_app.orders USING btree (member_id, created_at DESC)",
+      "table_name": "orders"
+    },
+    {
+      "name": "orders_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX orders_pkey ON orange_app.orders USING btree (id)",
+      "table_name": "orders"
+    },
+    {
+      "name": "orders_processor_checkout_id_key",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX orders_processor_checkout_id_key ON orange_app.orders USING btree (processor_checkout_id)",
+      "table_name": "orders"
+    },
+    {
+      "name": "payment_events_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX payment_events_pkey ON orange_app.payment_events USING btree (id)",
+      "table_name": "payment_events"
+    },
+    {
+      "name": "payment_events_processor_event_id_key",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX payment_events_processor_event_id_key ON orange_app.payment_events USING btree (processor, event_id)",
+      "table_name": "payment_events"
+    },
+    {
+      "name": "idx_redemptions_active_grant",
+      "valid": true,
+      "definition": "CREATE INDEX idx_redemptions_active_grant ON orange_app.redemptions USING btree (grant_id) WHERE (status = 'completed'::text)",
+      "table_name": "redemptions"
+    },
+    {
+      "name": "idx_redemptions_grant",
+      "valid": true,
+      "definition": "CREATE INDEX idx_redemptions_grant ON orange_app.redemptions USING btree (grant_id)",
+      "table_name": "redemptions"
+    },
+    {
+      "name": "redemptions_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX redemptions_pkey ON orange_app.redemptions USING btree (id)",
+      "table_name": "redemptions"
+    },
+    {
+      "name": "uq_redemptions_idempotency",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX uq_redemptions_idempotency ON orange_app.redemptions USING btree (idempotency_key) WHERE (idempotency_key IS NOT NULL)",
+      "table_name": "redemptions"
+    },
+    {
+      "name": "staff_roles_pkey",
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX staff_roles_pkey ON orange_app.staff_roles USING btree (auth_subject)",
+      "table_name": "staff_roles"
+    }
+  ],
+  "policies": [],
+  "routines": [
+    {
+      "acl": "{neondb_owner=X/neondb_owner}",
+      "name": "attach_checkout_session",
+      "owner": "neondb_owner",
+      "arguments": "p_order uuid, p_member uuid, p_session text",
+      "definition": "CREATE OR REPLACE FUNCTION orange_app.attach_checkout_session(p_order uuid, p_member uuid, p_session text)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'orange_app'\nAS $function$\nDECLARE v_count integer;\nBEGIN\n IF p_order IS NULL OR p_member IS NULL OR p_session IS NULL OR p_session !~ '^cs_test_[A-Za-z0-9_]+$' THEN RAISE EXCEPTION 'Invalid session'; END IF;\n UPDATE orange_app.orders SET processor_checkout_id=p_session WHERE id=p_order AND member_id=p_member AND status='pending' AND (processor_checkout_id IS NULL OR processor_checkout_id=p_session);\n GET DIAGNOSTICS v_count=ROW_COUNT;\n IF v_count<>1 THEN RAISE EXCEPTION 'Checkout attach conflict'; END IF;\n RETURN true;\nEND $function$\n"
+    },
+    {
+      "acl": "{neondb_owner=X/neondb_owner}",
+      "name": "confirm_paid_checkout",
+      "owner": "neondb_owner",
+      "arguments": "p_event_id text, p_checkout_id text, p_amount_cents bigint, p_currency text",
+      "definition": "CREATE OR REPLACE FUNCTION orange_app.confirm_paid_checkout(p_event_id text, p_checkout_id text, p_amount_cents bigint, p_currency text)\n RETURNS uuid\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'orange_app'\nAS $function$\nDECLARE v_order orange_app.orders%ROWTYPE;v_calculated bigint;v_existing uuid;v_item record;\nBEGIN\n IF p_event_id IS NULL OR p_event_id !~ '^evt_[A-Za-z0-9]+$'\n OR p_checkout_id IS NULL OR p_checkout_id !~ '^cs_test_[A-Za-z0-9_]+$'\n OR p_amount_cents IS NULL OR p_amount_cents NOT BETWEEN 1 AND 99999999\n OR p_currency IS DISTINCT FROM 'USD' THEN RAISE EXCEPTION 'Invalid verified checkout'; END IF;\n SELECT order_id INTO v_existing FROM orange_app.payment_events WHERE processor='stripe' AND event_id=p_event_id;\n IF FOUND THEN\n  SELECT * INTO v_order FROM orange_app.orders WHERE id=v_existing;\n  IF NOT FOUND OR v_order.processor_checkout_id IS DISTINCT FROM p_checkout_id OR v_order.total_cents<>p_amount_cents OR v_order.currency<>'USD' OR v_order.status<>'paid'\n  THEN RAISE EXCEPTION 'Conflicting duplicate event'; END IF;\n  RETURN v_order.id;\n END IF;\n SELECT * INTO v_order FROM orange_app.orders WHERE processor_checkout_id=p_checkout_id FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Unknown checkout session'; END IF;\n SELECT order_id INTO v_existing FROM orange_app.payment_events WHERE processor='stripe' AND event_id=p_event_id;\n IF FOUND THEN\n  IF v_existing IS DISTINCT FROM v_order.id OR v_order.status<>'paid' OR v_order.total_cents<>p_amount_cents THEN RAISE EXCEPTION 'Conflicting duplicate event'; END IF;\n  RETURN v_order.id;\n END IF;\n IF v_order.status NOT IN ('pending','paid') OR v_order.total_cents<>p_amount_cents OR v_order.currency<>'USD' THEN RAISE EXCEPTION 'Order mismatch'; END IF;\n SELECT coalesce(sum(oi.quantity*oi.unit_price_cents),0) INTO v_calculated FROM orange_app.order_items oi WHERE oi.order_id=v_order.id;\n IF v_calculated<>v_order.total_cents THEN RAISE EXCEPTION 'Line item total mismatch'; END IF;\n IF v_order.status='paid' THEN\n  IF NOT EXISTS (SELECT 1 FROM orange_app.payment_events WHERE processor='stripe' AND order_id=v_order.id AND event_type='checkout.session.completed')\n  THEN RAISE EXCEPTION 'Paid order without recorded payment'; END IF;\n  RETURN v_order.id;\n END IF;\n UPDATE orange_app.orders SET status='paid' WHERE id=v_order.id;\n INSERT INTO orange_app.payment_events(processor,event_id,event_type,order_id) VALUES('stripe',p_event_id,'checkout.session.completed',v_order.id);\n FOR v_item IN SELECT oi.id,oi.catalog_item_id,oi.quantity FROM orange_app.order_items oi JOIN orange_app.catalog_items c ON c.id=oi.catalog_item_id WHERE oi.order_id=v_order.id AND c.kind IN ('service','addon') LOOP\n  IF NOT EXISTS (SELECT 1 FROM orange_app.benefit_grants WHERE order_item_id=v_item.id) THEN\n   INSERT INTO orange_app.benefit_grants(member_id,order_item_id,catalog_item_id,quantity)\n   VALUES(v_order.member_id,v_item.id,v_item.catalog_item_id,v_item.quantity);\n  END IF;\n END LOOP;\n INSERT INTO orange_app.audit_events(action,target_type,target_id) VALUES('checkout.paid','order',v_order.id);\n RETURN v_order.id;\nEND $function$\n"
+    },
+    {
+      "acl": "{neondb_owner=X/neondb_owner}",
+      "name": "redeem_credit",
+      "owner": "neondb_owner",
+      "arguments": "p_grant_id uuid, p_member_id uuid, p_quantity integer, p_staff_subject text",
+      "definition": "CREATE OR REPLACE FUNCTION orange_app.redeem_credit(p_grant_id uuid, p_member_id uuid, p_quantity integer, p_staff_subject text)\n RETURNS uuid\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'orange_app'\nAS $function$ DECLARE v_grant orange_app.benefit_grants%ROWTYPE; v_used bigint; v_staff_role text; v_id uuid; BEGIN IF p_quantity IS NULL OR p_quantity <= 0 OR nullif(trim(p_staff_subject),'') IS NULL THEN RAISE EXCEPTION 'Invalid redemption request'; END IF; SELECT role INTO v_staff_role FROM orange_app.staff_roles WHERE auth_subject=p_staff_subject AND active=true; IF v_staff_role IS NULL THEN RAISE EXCEPTION 'Staff not authorized'; END IF; SELECT * INTO v_grant FROM orange_app.benefit_grants WHERE id=p_grant_id AND member_id=p_member_id FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'Credit not found for member'; END IF; IF v_grant.expires_at IS NOT NULL AND v_grant.expires_at <= now() THEN RAISE EXCEPTION 'Credit expired'; END IF; SELECT coalesce(sum(quantity),0) INTO v_used FROM orange_app.redemptions WHERE grant_id=p_grant_id AND status='completed'; IF v_used+p_quantity>v_grant.quantity THEN RAISE EXCEPTION 'Insufficient credit'; END IF; INSERT INTO orange_app.redemptions(member_id,grant_id,quantity,staff_subject) VALUES(p_member_id,p_grant_id,p_quantity,p_staff_subject) RETURNING id INTO v_id; INSERT INTO orange_app.audit_events(actor_subject,action,target_type,target_id) VALUES(p_staff_subject,'credit.redeemed','redemption',v_id); RETURN v_id; END $function$\n"
+    },
+    {
+      "acl": "{neondb_owner=X/neondb_owner}",
+      "name": "redeem_credit_v2",
+      "owner": "neondb_owner",
+      "arguments": "p_grant_id uuid, p_member_id uuid, p_quantity integer, p_staff_subject text, p_idempotency_key text",
+      "definition": "CREATE OR REPLACE FUNCTION orange_app.redeem_credit_v2(p_grant_id uuid, p_member_id uuid, p_quantity integer, p_staff_subject text, p_idempotency_key text)\n RETURNS uuid\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'orange_app'\nAS $function$\nDECLARE g orange_app.benefit_grants%ROWTYPE; existing orange_app.redemptions%ROWTYPE; used bigint; result_id uuid;\nBEGIN\n IF p_quantity IS NULL OR p_quantity<=0 OR nullif(btrim(p_staff_subject),'') IS NULL OR nullif(btrim(p_idempotency_key),'') IS NULL OR length(p_idempotency_key)>128 THEN\n  RAISE EXCEPTION 'Invalid redemption request';\n END IF;\n IF NOT EXISTS (SELECT 1 FROM orange_app.staff_roles WHERE auth_subject=p_staff_subject AND active=true) THEN RAISE EXCEPTION 'Staff not authorized'; END IF;\n SELECT * INTO g FROM orange_app.benefit_grants WHERE id=p_grant_id AND member_id=p_member_id FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Credit not found for member'; END IF;\n SELECT * INTO existing FROM orange_app.redemptions WHERE idempotency_key=p_idempotency_key;\n IF FOUND THEN\n  IF existing.grant_id<>p_grant_id OR existing.member_id<>p_member_id OR existing.quantity<>p_quantity OR existing.staff_subject<>p_staff_subject THEN RAISE EXCEPTION 'Idempotency key reused for different request'; END IF;\n  RETURN existing.id;\n END IF;\n IF g.expires_at IS NOT NULL AND g.expires_at<=now() THEN RAISE EXCEPTION 'Credit expired'; END IF;\n IF g.order_item_id IS NOT NULL AND NOT EXISTS (\n  SELECT 1 FROM orange_app.order_items oi JOIN orange_app.orders o ON o.id=oi.order_id\n  WHERE oi.id=g.order_item_id AND o.member_id=p_member_id AND o.status='paid'\n ) THEN RAISE EXCEPTION 'Purchase not paid'; END IF;\n IF g.membership_id IS NOT NULL AND NOT EXISTS (\n  SELECT 1 FROM orange_app.memberships m WHERE m.id=g.membership_id AND m.member_id=p_member_id\n  AND m.status='active' AND (m.period_end IS NULL OR m.period_end>now())\n ) THEN RAISE EXCEPTION 'Membership not active'; END IF;\n SELECT coalesce(sum(quantity),0) INTO used FROM orange_app.redemptions WHERE grant_id=p_grant_id AND status='completed';\n IF used+p_quantity>g.quantity THEN RAISE EXCEPTION 'Insufficient credit'; END IF;\n INSERT INTO orange_app.redemptions(member_id,grant_id,quantity,staff_subject,idempotency_key)\n VALUES(p_member_id,p_grant_id,p_quantity,p_staff_subject,p_idempotency_key) RETURNING id INTO result_id;\n INSERT INTO orange_app.audit_events(actor_subject,action,target_type,target_id) VALUES(p_staff_subject,'credit.redeemed','redemption',result_id);\n RETURN result_id;\nEND $function$\n"
+    },
+    {
+      "acl": "{neondb_owner=X/neondb_owner}",
+      "name": "reserve_checkout_order",
+      "owner": "neondb_owner",
+      "arguments": "p_member uuid, p_sku text, p_quantity integer, p_expected_price bigint",
+      "definition": "CREATE OR REPLACE FUNCTION orange_app.reserve_checkout_order(p_member uuid, p_sku text, p_quantity integer, p_expected_price bigint)\n RETURNS TABLE(id uuid, status text, member_id uuid, total_cents bigint, currency text)\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'orange_app'\nAS $function$\nDECLARE v_item orange_app.catalog_items%ROWTYPE;v_id uuid;\nBEGIN\n IF p_member IS NULL OR p_sku IS NULL OR p_quantity NOT BETWEEN 1 AND 10 OR p_expected_price IS NULL OR p_expected_price<=0 THEN RAISE EXCEPTION 'Invalid checkout request'; END IF;\n IF p_expected_price > 99999999 / p_quantity THEN RAISE EXCEPTION 'Checkout total exceeds limit'; END IF;\n PERFORM 1 FROM orange_app.members m WHERE m.id=p_member AND m.status='active';\n IF NOT FOUND THEN RAISE EXCEPTION 'Inactive or unknown member'; END IF;\n SELECT * INTO v_item FROM orange_app.catalog_items c WHERE c.sku=p_sku AND c.active=true AND c.kind='addon' AND c.checkout_approved=true AND c.requires_clinical_review=false FOR SHARE;\n IF NOT FOUND OR v_item.price_cents<>p_expected_price THEN RAISE EXCEPTION 'Catalog mismatch'; END IF;\n INSERT INTO orange_app.orders(member_id,status,currency,total_cents) VALUES(p_member,'pending','USD',v_item.price_cents*p_quantity) RETURNING orange_app.orders.id INTO v_id;\n INSERT INTO orange_app.order_items(order_id,catalog_item_id,quantity,unit_price_cents) VALUES(v_id,v_item.id,p_quantity,v_item.price_cents);\n RETURN QUERY SELECT o.id,o.status,o.member_id,o.total_cents,o.currency::text FROM orange_app.orders o WHERE o.id=v_id;\nEND $function$\n"
+    },
+    {
+      "acl": "{neondb_owner=X/neondb_owner}",
+      "name": "set_catalog_checkout_approval",
+      "owner": "neondb_owner",
+      "arguments": "p_actor_subject text, p_item uuid, p_approved boolean, p_requires_clinical_review boolean, p_request_id text",
+      "definition": "CREATE OR REPLACE FUNCTION orange_app.set_catalog_checkout_approval(p_actor_subject text, p_item uuid, p_approved boolean, p_requires_clinical_review boolean, p_request_id text)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'orange_app'\nAS $function$\nDECLARE v_item orange_app.catalog_items%ROWTYPE;\nBEGIN\n IF p_actor_subject IS NULL OR length(p_actor_subject)<3 OR p_item IS NULL OR p_approved IS NULL OR p_requires_clinical_review IS NULL OR p_request_id IS NULL OR length(p_request_id)<8 OR length(p_request_id)>128 THEN\n  RAISE EXCEPTION 'Invalid approval request';\n END IF;\n IF NOT EXISTS (SELECT 1 FROM orange_app.staff_roles WHERE auth_subject=p_actor_subject AND active=true AND role='owner') THEN\n  RAISE EXCEPTION 'Owner authorization required';\n END IF;\n SELECT * INTO v_item FROM orange_app.catalog_items WHERE id=p_item FOR UPDATE;\n IF NOT FOUND THEN RAISE EXCEPTION 'Unknown catalog item'; END IF;\n IF p_approved AND (v_item.kind<>'addon' OR NOT v_item.active OR p_requires_clinical_review) THEN\n  RAISE EXCEPTION 'Ineligible catalog item';\n END IF;\n UPDATE orange_app.catalog_items SET checkout_approved=p_approved,requires_clinical_review=p_requires_clinical_review WHERE id=p_item;\n INSERT INTO orange_app.audit_events(actor_subject,action,target_type,target_id,request_id)\n VALUES(p_actor_subject,CASE WHEN p_approved THEN 'catalog_checkout_approved' ELSE 'catalog_checkout_revoked' END,'catalog_item',p_item,p_request_id);\n RETURN true;\nEND $function$\n"
+    },
+    {
+      "acl": "{neondb_owner=X/neondb_owner}",
+      "name": "validate_grant_source",
+      "owner": "neondb_owner",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION orange_app.validate_grant_source()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'orange_app'\nAS $function$\nDECLARE source_member uuid; source_catalog uuid; purchased_qty integer; granted_qty bigint;\nBEGIN\n IF (NEW.membership_id IS NULL) = (NEW.order_item_id IS NULL) THEN RAISE EXCEPTION 'Grant must have exactly one source'; END IF;\n IF NEW.order_item_id IS NOT NULL THEN\n  SELECT o.member_id,oi.catalog_item_id,oi.quantity INTO source_member,source_catalog,purchased_qty\n  FROM orange_app.order_items oi JOIN orange_app.orders o ON o.id=oi.order_id\n  WHERE oi.id=NEW.order_item_id AND o.status='paid' FOR UPDATE OF oi;\n  IF NOT FOUND THEN RAISE EXCEPTION 'Grant requires paid order'; END IF;\n  IF NEW.catalog_item_id IS DISTINCT FROM source_catalog THEN RAISE EXCEPTION 'Grant catalog item mismatch'; END IF;\n  SELECT coalesce(sum(quantity),0) INTO granted_qty FROM orange_app.benefit_grants\n  WHERE order_item_id=NEW.order_item_id AND id IS DISTINCT FROM NEW.id;\n  IF granted_qty+NEW.quantity>purchased_qty THEN RAISE EXCEPTION 'Grant quantity exceeds paid purchase quantity'; END IF;\n ELSE\n  SELECT member_id INTO source_member FROM orange_app.memberships\n  WHERE id=NEW.membership_id AND status='active';\n  IF NOT FOUND THEN RAISE EXCEPTION 'Grant requires active membership'; END IF;\n END IF;\n IF source_member IS DISTINCT FROM NEW.member_id THEN RAISE EXCEPTION 'Grant member mismatch'; END IF;\n RETURN NEW;\nEND $function$\n"
+    }
+  ],
+  "triggers": [
+    {
+      "name": "check_grant_source",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER check_grant_source BEFORE INSERT OR UPDATE OF member_id, membership_id, order_item_id, catalog_item_id ON orange_app.benefit_grants FOR EACH ROW EXECUTE FUNCTION orange_app.validate_grant_source()",
+      "table_name": "benefit_grants"
+    }
+  ],
+  "relations": [
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "audit_events",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": null,
+      "rls": false,
+      "kind": "S",
+      "name": "audit_events_id_seq",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "benefit_grants",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "catalog_items",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "members",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "memberships",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "order_items",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "orders",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "payment_events",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "redemptions",
+      "owner": "neondb_owner",
+      "force_rls": false
+    },
+    {
+      "acl": "{neondb_owner=arwdDxtm/neondb_owner}",
+      "rls": false,
+      "kind": "r",
+      "name": "staff_roles",
+      "owner": "neondb_owner",
+      "force_rls": false
+    }
+  ],
+  "sequences": [
+    {
+      "max": "9223372036854775807",
+      "min": "1",
+      "name": "audit_events_id_seq",
+      "type": "bigint",
+      "cache": "1",
+      "cycle": false,
+      "start": "1",
+      "increment": "1",
+      "owning_table": "audit_events",
+      "owning_column": "id",
+      "dependency_type": "i"
+    }
+  ],
+  "constraints": [
+    {
+      "kind": "n",
+      "name": "audit_events_action_not_null",
+      "validated": true,
+      "definition": "NOT NULL action",
+      "table_name": "audit_events"
+    },
+    {
+      "kind": "n",
+      "name": "audit_events_happened_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL happened_at",
+      "table_name": "audit_events"
+    },
+    {
+      "kind": "n",
+      "name": "audit_events_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "audit_events"
+    },
+    {
+      "kind": "p",
+      "name": "audit_events_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "audit_events"
+    },
+    {
+      "kind": "n",
+      "name": "audit_events_target_type_not_null",
+      "validated": true,
+      "definition": "NOT NULL target_type",
+      "table_name": "audit_events"
+    },
+    {
+      "kind": "f",
+      "name": "benefit_grants_catalog_item_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (catalog_item_id) REFERENCES orange_app.catalog_items(id)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "c",
+      "name": "benefit_grants_check",
+      "validated": true,
+      "definition": "CHECK (membership_id IS NOT NULL OR order_item_id IS NOT NULL)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "n",
+      "name": "benefit_grants_created_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL created_at",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "n",
+      "name": "benefit_grants_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "f",
+      "name": "benefit_grants_member_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (member_id) REFERENCES orange_app.members(id)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "n",
+      "name": "benefit_grants_member_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL member_id",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "f",
+      "name": "benefit_grants_membership_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (membership_id) REFERENCES orange_app.memberships(id)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "f",
+      "name": "benefit_grants_order_item_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (order_item_id) REFERENCES orange_app.order_items(id)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "p",
+      "name": "benefit_grants_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "c",
+      "name": "benefit_grants_quantity_check",
+      "validated": true,
+      "definition": "CHECK (quantity > 0)",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "n",
+      "name": "benefit_grants_quantity_not_null",
+      "validated": true,
+      "definition": "NOT NULL quantity",
+      "table_name": "benefit_grants"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_active_not_null",
+      "validated": true,
+      "definition": "NOT NULL active",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_checkout_approved_not_null",
+      "validated": true,
+      "definition": "NOT NULL checkout_approved",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_created_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL created_at",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "c",
+      "name": "catalog_items_kind_check",
+      "validated": true,
+      "definition": "CHECK (kind = ANY (ARRAY['service'::text, 'retail'::text, 'membership'::text, 'addon'::text]))",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_kind_not_null",
+      "validated": true,
+      "definition": "NOT NULL kind",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_name_not_null",
+      "validated": true,
+      "definition": "NOT NULL name",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "p",
+      "name": "catalog_items_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "c",
+      "name": "catalog_items_price_cents_check",
+      "validated": true,
+      "definition": "CHECK (price_cents >= 0)",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_price_cents_not_null",
+      "validated": true,
+      "definition": "NOT NULL price_cents",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_requires_clinical_review_not_null",
+      "validated": true,
+      "definition": "NOT NULL requires_clinical_review",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "u",
+      "name": "catalog_items_sku_key",
+      "validated": true,
+      "definition": "UNIQUE (sku)",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "n",
+      "name": "catalog_items_sku_not_null",
+      "validated": true,
+      "definition": "NOT NULL sku",
+      "table_name": "catalog_items"
+    },
+    {
+      "kind": "u",
+      "name": "members_auth_subject_key",
+      "validated": true,
+      "definition": "UNIQUE (auth_subject)",
+      "table_name": "members"
+    },
+    {
+      "kind": "n",
+      "name": "members_created_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL created_at",
+      "table_name": "members"
+    },
+    {
+      "kind": "n",
+      "name": "members_display_name_not_null",
+      "validated": true,
+      "definition": "NOT NULL display_name",
+      "table_name": "members"
+    },
+    {
+      "kind": "n",
+      "name": "members_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "members"
+    },
+    {
+      "kind": "p",
+      "name": "members_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "members"
+    },
+    {
+      "kind": "c",
+      "name": "members_status_check",
+      "validated": true,
+      "definition": "CHECK (status = ANY (ARRAY['active'::text, 'inactive'::text, 'blocked'::text]))",
+      "table_name": "members"
+    },
+    {
+      "kind": "n",
+      "name": "members_status_not_null",
+      "validated": true,
+      "definition": "NOT NULL status",
+      "table_name": "members"
+    },
+    {
+      "kind": "n",
+      "name": "memberships_created_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL created_at",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "n",
+      "name": "memberships_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "f",
+      "name": "memberships_member_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (member_id) REFERENCES orange_app.members(id)",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "n",
+      "name": "memberships_member_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL member_id",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "p",
+      "name": "memberships_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "n",
+      "name": "memberships_plan_code_not_null",
+      "validated": true,
+      "definition": "NOT NULL plan_code",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "u",
+      "name": "memberships_processor_subscription_id_key",
+      "validated": true,
+      "definition": "UNIQUE (processor_subscription_id)",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "c",
+      "name": "memberships_status_check",
+      "validated": true,
+      "definition": "CHECK (status = ANY (ARRAY['trialing'::text, 'active'::text, 'paused'::text, 'past_due'::text, 'canceled'::text]))",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "n",
+      "name": "memberships_status_not_null",
+      "validated": true,
+      "definition": "NOT NULL status",
+      "table_name": "memberships"
+    },
+    {
+      "kind": "f",
+      "name": "order_items_catalog_item_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (catalog_item_id) REFERENCES orange_app.catalog_items(id)",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "n",
+      "name": "order_items_catalog_item_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL catalog_item_id",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "n",
+      "name": "order_items_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "f",
+      "name": "order_items_order_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (order_id) REFERENCES orange_app.orders(id)",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "n",
+      "name": "order_items_order_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL order_id",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "p",
+      "name": "order_items_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "c",
+      "name": "order_items_quantity_check",
+      "validated": true,
+      "definition": "CHECK (quantity > 0)",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "n",
+      "name": "order_items_quantity_not_null",
+      "validated": true,
+      "definition": "NOT NULL quantity",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "c",
+      "name": "order_items_unit_price_cents_check",
+      "validated": true,
+      "definition": "CHECK (unit_price_cents >= 0)",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "n",
+      "name": "order_items_unit_price_cents_not_null",
+      "validated": true,
+      "definition": "NOT NULL unit_price_cents",
+      "table_name": "order_items"
+    },
+    {
+      "kind": "n",
+      "name": "orders_created_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL created_at",
+      "table_name": "orders"
+    },
+    {
+      "kind": "n",
+      "name": "orders_currency_not_null",
+      "validated": true,
+      "definition": "NOT NULL currency",
+      "table_name": "orders"
+    },
+    {
+      "kind": "n",
+      "name": "orders_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "orders"
+    },
+    {
+      "kind": "f",
+      "name": "orders_member_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (member_id) REFERENCES orange_app.members(id)",
+      "table_name": "orders"
+    },
+    {
+      "kind": "n",
+      "name": "orders_member_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL member_id",
+      "table_name": "orders"
+    },
+    {
+      "kind": "p",
+      "name": "orders_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "orders"
+    },
+    {
+      "kind": "u",
+      "name": "orders_processor_checkout_id_key",
+      "validated": true,
+      "definition": "UNIQUE (processor_checkout_id)",
+      "table_name": "orders"
+    },
+    {
+      "kind": "c",
+      "name": "orders_status_check",
+      "validated": true,
+      "definition": "CHECK (status = ANY (ARRAY['pending'::text, 'paid'::text, 'refunded'::text, 'partially_refunded'::text, 'canceled'::text]))",
+      "table_name": "orders"
+    },
+    {
+      "kind": "n",
+      "name": "orders_status_not_null",
+      "validated": true,
+      "definition": "NOT NULL status",
+      "table_name": "orders"
+    },
+    {
+      "kind": "c",
+      "name": "orders_total_cents_check",
+      "validated": true,
+      "definition": "CHECK (total_cents >= 0)",
+      "table_name": "orders"
+    },
+    {
+      "kind": "n",
+      "name": "orders_total_cents_not_null",
+      "validated": true,
+      "definition": "NOT NULL total_cents",
+      "table_name": "orders"
+    },
+    {
+      "kind": "n",
+      "name": "payment_events_event_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL event_id",
+      "table_name": "payment_events"
+    },
+    {
+      "kind": "n",
+      "name": "payment_events_event_type_not_null",
+      "validated": true,
+      "definition": "NOT NULL event_type",
+      "table_name": "payment_events"
+    },
+    {
+      "kind": "n",
+      "name": "payment_events_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "payment_events"
+    },
+    {
+      "kind": "f",
+      "name": "payment_events_order_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (order_id) REFERENCES orange_app.orders(id)",
+      "table_name": "payment_events"
+    },
+    {
+      "kind": "p",
+      "name": "payment_events_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "payment_events"
+    },
+    {
+      "kind": "u",
+      "name": "payment_events_processor_event_id_key",
+      "validated": true,
+      "definition": "UNIQUE (processor, event_id)",
+      "table_name": "payment_events"
+    },
+    {
+      "kind": "n",
+      "name": "payment_events_processor_not_null",
+      "validated": true,
+      "definition": "NOT NULL processor",
+      "table_name": "payment_events"
+    },
+    {
+      "kind": "n",
+      "name": "payment_events_received_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL received_at",
+      "table_name": "payment_events"
+    },
+    {
+      "kind": "f",
+      "name": "redemptions_grant_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (grant_id) REFERENCES orange_app.benefit_grants(id)",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "n",
+      "name": "redemptions_grant_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL grant_id",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "n",
+      "name": "redemptions_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL id",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "f",
+      "name": "redemptions_member_id_fkey",
+      "validated": true,
+      "definition": "FOREIGN KEY (member_id) REFERENCES orange_app.members(id)",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "n",
+      "name": "redemptions_member_id_not_null",
+      "validated": true,
+      "definition": "NOT NULL member_id",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "p",
+      "name": "redemptions_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "c",
+      "name": "redemptions_quantity_check",
+      "validated": true,
+      "definition": "CHECK (quantity > 0)",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "n",
+      "name": "redemptions_quantity_not_null",
+      "validated": true,
+      "definition": "NOT NULL quantity",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "n",
+      "name": "redemptions_redeemed_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL redeemed_at",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "n",
+      "name": "redemptions_staff_subject_not_null",
+      "validated": true,
+      "definition": "NOT NULL staff_subject",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "c",
+      "name": "redemptions_status_check",
+      "validated": true,
+      "definition": "CHECK (status = ANY (ARRAY['completed'::text, 'reversed'::text]))",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "n",
+      "name": "redemptions_status_not_null",
+      "validated": true,
+      "definition": "NOT NULL status",
+      "table_name": "redemptions"
+    },
+    {
+      "kind": "n",
+      "name": "staff_roles_active_not_null",
+      "validated": true,
+      "definition": "NOT NULL active",
+      "table_name": "staff_roles"
+    },
+    {
+      "kind": "n",
+      "name": "staff_roles_auth_subject_not_null",
+      "validated": true,
+      "definition": "NOT NULL auth_subject",
+      "table_name": "staff_roles"
+    },
+    {
+      "kind": "n",
+      "name": "staff_roles_created_at_not_null",
+      "validated": true,
+      "definition": "NOT NULL created_at",
+      "table_name": "staff_roles"
+    },
+    {
+      "kind": "p",
+      "name": "staff_roles_pkey",
+      "validated": true,
+      "definition": "PRIMARY KEY (auth_subject)",
+      "table_name": "staff_roles"
+    },
+    {
+      "kind": "c",
+      "name": "staff_roles_role_check",
+      "validated": true,
+      "definition": "CHECK (role = ANY (ARRAY['ma'::text, 'clinician'::text, 'manager'::text, 'owner'::text]))",
+      "table_name": "staff_roles"
+    },
+    {
+      "kind": "n",
+      "name": "staff_roles_role_not_null",
+      "validated": true,
+      "definition": "NOT NULL role",
+      "table_name": "staff_roles"
+    }
+  ]
+}
