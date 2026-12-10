@@ -1,0 +1,30 @@
+name: Receptionist own compact dialogue pilot
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa-dialogue*.mjs'
+      - '.github/workflows/receptionist-own-dialogue.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify safe proposal-only dialogue contracts
+        run: node --test app/receptionist/oa-dialogue-tests.mjs
+      - name: Actually train and evaluate own bilingual text model
+        run: node app/receptionist/oa-dialogue-train.mjs --synthetic /tmp/oa-dialogue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-own-dialogue-diagnostic
+          path: /tmp/oa-dialogue/
+          retention-days: 14
+          if-no-files-found: error
