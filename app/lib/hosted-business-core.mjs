@@ -87,7 +87,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    const match=/^\/api\/business\/expenses\/([0-9a-f-]+)\/transition$/i.exec(url.pathname);
    const taskMatch=/^\/api\/business\/tasks\/([0-9a-f-]+)\/(transition|reassign)$/i.exec(url.pathname);
    const invoiceMatch=/^\/api\/business\/invoices\/([0-9a-f-]+)\/(transition|receipt)$/i.exec(url.pathname);
-   const recognitionMatch=/^\/api\/business\/receipts\/([0-9a-f-]+)\/recognition$/i.exec(url.pathname);
+   const recognitionMatch=/^\/api\/business\/receipts\/([0-9a-f-]+)\/(recognition|refund-evidence)$/i.exec(url.pathname);
    if(invoiceMatch&&!invoiceReview||recognitionMatch&&!receiptRecognition)return reply(404,'NOT_FOUND');
    const taskRoute=url.pathname==='/api/business/tasks'||!!taskMatch,vendorRoute=url.pathname==='/api/business/vendors';
    if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match&&!taskRoute&&!vendorRoute&&!invoiceMatch&&!recognitionMatch)return reply(404,'NOT_FOUND');
@@ -107,7 +107,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
    const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
    let result;
    if(recognitionMatch){
-    result=await receiptRecognition.review({actor,id:recognitionMatch[1],payload,key});
+    result=await receiptRecognition.review({actor,id:recognitionMatch[1],payload,key,action:recognitionMatch[2]==='refund-evidence'?'manual_receipt_refund':'manual_receipt_review'});
    }else if(invoiceMatch){
     result=await invoiceReview({actor,action:invoiceMatch[2]==='transition'?'invoice_change':'invoice_receipt',id:invoiceMatch[1],payload,key});
    }else if(taskRoute||vendorRoute){

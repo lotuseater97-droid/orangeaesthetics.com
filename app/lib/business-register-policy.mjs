@@ -14,3 +14,12 @@ export function manualReceiptAllocation({gross,refunded,earned}={}){
  return {earned_cents:earned,deferred_cents:gross-refunded-earned};
 }
 export const manualInvoiceReviewLockKey=(organizationId,invoiceId)=>'oa-manual-invoice-review:'+organizationId+':'+invoiceId;
+
+// Shared allocation for evidence of funds already returned, never refund execution.
+export function manualReceiptRefundAllocation({gross,refunded,earned,amount,earnedRefund}={}){
+ const prior=manualReceiptAllocation({gross,refunded,earned});
+ if(!prior||![amount,earnedRefund].every(n=>Number.isSafeInteger(n)&&n>=0)||amount===0||earnedRefund>amount||earnedRefund>earned||amount-earnedRefund>prior.deferred_cents)return null;
+ const deferredRefund=amount-earnedRefund,next=manualReceiptAllocation({gross,refunded:refunded+amount,earned:earned-earnedRefund});
+ if(!next)return null;
+ return {refund_amount_cents:amount,earned_refund_cents:earnedRefund,deferred_refund_cents:deferredRefund,refunded_cents:refunded+amount,...next};
+}

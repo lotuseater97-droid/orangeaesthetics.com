@@ -1400,10 +1400,18 @@ function hostedReceiptRecognitionControls(record,options){
  if(!review)return 'Not eligible for manual recognition';
  const p=el('details');p.append(el('summary','Review receipt recognition'));
  p.append(el('p',review.review_id?'Reviewed earned: '+recordedMoney(review.earned_cents)+' · Reviewed deferred: '+recordedMoney(review.deferred_cents)+' · Revision '+review.revision:'Unreviewed receipt: '+recordedMoney(review.unreviewed_cents),'fine'));
- p.append(el('p','Recognition records reviewed earned and deferred amounts only. It does not collect money, record a refund or change invoice balances.','fine'));
+ p.append(el('p','Recognition allocates the net recorded receipt. A separate reviewed correction below records evidence of already-returned invented funds only. No money is moved.','fine'));
+ const net=review.amount_cents-review.refunded_cents;
+ if(review.refunded_cents>0)p.append(el('p','Retained returned amount: '+recordedMoney(review.refunded_cents)+' · Net receipt: '+recordedMoney(net),'fine'));
  const earned=timeInput('text','Reviewed earned receipt amount USD',review.earned_cents===null?'0.00':(review.earned_cents/100).toFixed(2));earned.inputMode='decimal';p.append(earned);
  const f=financialReviewFields(p);
- p.append(action('Save reviewed receipt recognition',()=>{const cents=reviewCents(earned,true);if(cents===null||cents>review.amount_cents||!f.check.checked||!f.note.value.trim()){setStatus('Review the evidence and enter earned cents within the recorded amount.');return;}beginWrite('/api/business/receipts/'+record.id+'/recognition',{expected_review_id:review.review_id,expected_amount_cents:review.amount_cents,earned_cents:cents,review_note:f.note.value,reviewed:true});}));
+ p.append(action('Save reviewed receipt recognition',()=>{const cents=reviewCents(earned,true);if(cents===null||cents>net||!f.check.checked||!f.note.value.trim()){setStatus('Review the evidence and enter earned cents within the recorded amount.');return;}beginWrite('/api/business/receipts/'+record.id+'/recognition',{expected_review_id:review.review_id,expected_amount_cents:review.amount_cents,earned_cents:cents,review_note:f.note.value,reviewed:true});}));
+ if(review.review_id&&net>0){
+  p.append(el('p','Record already-returned synthetic funds and the corresponding reopened receivable. Original receipt stays unchanged.','fine'));
+  const returned=timeInput('text','Already returned synthetic amount USD'),earnedReturned=timeInput('text','Returned earned amount USD','0.00');returned.inputMode=earnedReturned.inputMode='decimal';p.append(returned,earnedReturned);
+  const reopen=hostedReviewCheck(p,'I confirm the invented funds were already returned and the receivable must reopen.');
+  p.append(action('Save reviewed returned-funds evidence',()=>{const amount=reviewCents(returned,false),part=reviewCents(earnedReturned,true);if(amount===null||part===null||amount>net||part>amount||part>review.earned_cents||amount-part>review.deferred_cents||!f.check.checked||!f.note.value.trim()||!reopen.checked){setStatus('Review returned funds, allocation and reopened receivable evidence.');return;}beginWrite('/api/business/receipts/'+record.id+'/refund-evidence',{expected_review_id:review.review_id,expected_amount_cents:review.amount_cents,expected_refunded_cents:review.refunded_cents,amount_cents:amount,earned_refund_cents:part,receivable_reopened:true,review_note:f.note.value,reviewed:true});}));
+ }
  return p;
 }
 function renderHostedRegister(name,data,options){

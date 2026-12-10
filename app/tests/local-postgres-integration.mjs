@@ -1150,7 +1150,7 @@ test('canonical manual receipt recognition retains exact earned and deferred rev
  assert.equal((await post(path,{...input,earned_cents:-1})).status,400);
  assert.equal((await post(path,{...input,expected_amount_cents:5000})).status,409);
  assert.equal((await post(path,{...input,refund_amount_cents:1})).status,400);
- const initial=(await read()).json.records;assert.equal(initial.length,1);assert.deepEqual(initial[0],{id:first,invoice_id:invoice,amount_cents:4000,review_id:null,revision:0,earned_cents:null,deferred_cents:null,unreviewed_cents:4000,reviewed_at:null});
+ const initial=(await read()).json.records;assert.equal(initial.length,1);assert.deepEqual(initial[0],{id:first,invoice_id:invoice,amount_cents:4000,refunded_cents:0,review_id:null,revision:0,earned_cents:null,deferred_cents:null,unreviewed_cents:4000,reviewed_at:null});
  const key=randomUUID(),same=await Promise.all([post(path,input,key),post(path,input,key)]);assert.equal(same[0].status,200);assert.deepEqual(same[0],same[1]);
  const v1=same[0].json.record;assert.equal(v1.revision,1);assert.equal(v1.earned_cents,1500);assert.equal(v1.deferred_cents,2500);assert.equal(v1.supersedes_id,null);assert.ok(!Object.hasOwn(v1,'review_note'));
  assert.equal((await post(path,{...input,earned_cents:1501},key)).status,409);
@@ -1185,4 +1185,67 @@ test('canonical manual receipt recognition retains exact earned and deferred rev
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
  await q('UPDATE oa_private.workforce_identities SET active=false WHERE id=$1',[f.ids.owner]);assert.equal((await read()).status,401);assert.equal((await post(path,revise)).status,401);
+});
+
+test('retained manual refund evidence reopens only reconciled receivables and preserves gross receipt history',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',businessRecords:true,businessDrafts:true,invoiceReview:true});
+ const q=db.query,org=f.ids.org,origin=f.configuration.allowedOrigin,other=f.ids.other;
+ await q("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-refund','Demo retained correction',10000,true)",[org]);
+ const app=await createHostedOperationalApplication(f.configuration),owner=await f.issue('owner'),manager=await f.issue('manager'),clinician=await f.issue('clinician'),ma=await f.issue('ma'),member=await f.issue('member','member',false,'session-a');
+ const base='/api/business/invoices',collection='/api/owner/records?collection=manualReceiptRecognition';
+ async function post(path,body,key=randomUUID(),token=owner,target=app,extra={}){
+  const res=await target.handle(new Request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json','idempotency-key':key,...(token?{authorization:'Bearer '+token}:{}),...extra},body:JSON.stringify(body)}));return {status:res.status,json:await res.json()};
+ }
+ const created=await post(base,{customer_id:f.ids.contact,currency:'USD',line_items:[{code:'demo-refund',quantity:1}],reviewed:true});assert.equal(created.status,200);const invoice=created.json.record.id;
+ assert.equal((await post(base+'/'+invoice+'/transition',{expected_status:'draft',to:'issued',review_note:'Invented invoice reviewed',reviewed:true})).status,200);
+ async function receipt(amount,balance){const r=await post(base+'/'+invoice+'/receipt',{expected_balance_cents:balance,amount_cents:amount,method:'cash',review_note:'Invented previously received evidence',reviewed:true});assert.equal(r.status,200);return r.json.record.payment_id;}
+ const payment=await receipt(10000,10000),path='/api/business/receipts/'+payment;
+ const recognition={expected_review_id:null,expected_amount_cents:10000,earned_cents:6000,review_note:'Invented earned evidence',reviewed:true};
+ const v1=await post(path+'/recognition',recognition);assert.equal(v1.status,200);
+ const input={expected_review_id:v1.json.record.review_id,expected_amount_cents:10000,expected_refunded_cents:0,amount_cents:2500,earned_refund_cents:1000,receivable_reopened:true,review_note:'Invented already returned evidence',reviewed:true};
+ const refund=path+'/refund-evidence';
+ const {businessWrite,...reader}=f.databases,disabled=await createHostedOperationalApplication({...f.configuration,databases:reader,allowSyntheticInvoiceReview:false});
+ assert.equal((await post(refund,input,randomUUID(),owner,disabled)).status,404);
+ for(const token of [manager,clinician,ma])assert.equal((await post(refund,input,randomUUID(),token)).status,403);
+ for(const token of [member,null])assert.equal((await post(refund,input,randomUUID(),token)).status,401);
+ assert.equal((await post(refund,input,randomUUID(),owner,app,{origin:'https://other.example.invalid'})).status,403);
+ assert.equal((await post(refund,{...input,receivable_reopened:false})).status,400);
+ assert.equal((await post(refund,{...input,amount_cents:5000,earned_refund_cents:0})).status,409);
+ assert.equal((await post(refund,{...input,amount_cents:7000,earned_refund_cents:7000})).status,409);
+ assert.equal((await post(refund,{...input,expected_refunded_cents:1})).status,409);
+ assert.equal((await post(refund,{...input,expected_review_id:randomUUID()})).status,409);
+ assert.equal((await db.businessWritePool.query("UPDATE public.oa_invoices SET status='issued',balance_cents=total_cents WHERE organization_id=$1 AND id=$2 RETURNING id",[org,invoice])).rowCount,0);
+ const grant='UPDATE (status,balance_cents) ON public.oa_invoices';
+ await q('REVOKE '+grant+' FROM "'+db.businessWriteRole+'"');
+ try{assert.equal((await post(refund,input)).status,500);}finally{await q('GRANT '+grant+' TO "'+db.businessWriteRole+'"');}
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind'='manual_receipt_refund'")).rows[0].n,0);
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_audit_events WHERE action='reviewed_manual_refund'")).rows[0].n,0);
+ const key=randomUUID(),same=await Promise.all([post(refund,input,key),post(refund,input,key)]);assert.equal(same[0].status,200);assert.deepEqual(same[0],same[1]);
+ const v2=same[0].json.record;assert.equal(v2.revision,2);assert.equal(v2.refunded_cents,2500);assert.equal(v2.earned_cents,5000);assert.equal(v2.deferred_cents,2500);assert.equal(v2.balance_cents,2500);assert.equal(v2.invoice_status,'partially_paid');assert.ok(!Object.hasOwn(v2,'audit_id'));
+ assert.equal((await post(refund,input)).status,409);
+ assert.equal((await post(refund,{...input,review_note:'Different evidence'},key)).status,409);
+ const later=await post(path+'/recognition',{...recognition,expected_review_id:v2.review_id,earned_cents:4000});assert.equal(later.status,200);const v3=later.json.record;assert.equal(v3.refunded_cents,2500);assert.equal(v3.deferred_cents,3500);
+ const final={...input,expected_review_id:v3.review_id,expected_refunded_cents:2500,amount_cents:7500,earned_refund_cents:4000};
+ const racing=await Promise.all([post(refund,final),post(refund,final)]);assert.deepEqual(racing.map(x=>x.status).sort(),[200,409]);
+ const v4=racing.find(x=>x.status===200).json.record;assert.equal(v4.refunded_cents,10000);assert.equal(v4.earned_cents,0);assert.equal(v4.deferred_cents,0);assert.equal(v4.invoice_status,'issued');assert.equal(v4.balance_cents,10000);
+ const replacement=await receipt(10000,10000);assert.notEqual(replacement,payment);
+ const replacementReview=await post('/api/business/receipts/'+replacement+'/recognition',{...recognition,earned_cents:10000});assert.equal(replacementReview.status,200);
+ const listing=await app.handle(new Request(origin+collection,{headers:{authorization:'Bearer '+owner}}));assert.equal(listing.status,200);const rows=(await listing.json()).records;assert.equal(rows.length,2);
+ assert.equal(rows.find(r=>r.id===payment).review_id,v4.review_id);assert.equal(rows.find(r=>r.id===payment).refunded_cents,10000);assert.equal(rows.find(r=>r.id===replacement).earned_cents,10000);
+ const history=(await q("SELECT result_json FROM public.oa_idempotency_keys WHERE organization_id=$1 AND result_ref=$2 AND result_json->>'evidence_kind' IN ('manual_receipt_review','manual_receipt_refund') ORDER BY (result_json->>'revision')::int",[org,payment])).rows.map(r=>r.result_json);
+ assert.equal(history.length,4);assert.equal(history[0].earned_cents,6000);assert.equal(history[1].refund_amount_cents,2500);assert.equal(history[3].refund_amount_cents,7500);assert.equal(history[3].supersedes_id,v3.review_id);assert.ok(history[1].audit_id&&history[3].audit_id);
+ const stored=(await q('SELECT status,balance_cents,total_cents FROM public.oa_invoices WHERE id=$1',[invoice])).rows[0];assert.equal(stored.status,'paid');assert.equal(Number(stored.balance_cents),0);assert.equal(Number(stored.total_cents),10000);
+ const gross=(await q('SELECT id,amount_cents,status,external_reference,deposited_at FROM public.oa_payments WHERE invoice_id=$1',[invoice])).rows;assert.equal(gross.length,2);assert.equal(gross.reduce((n,r)=>n+Number(r.amount_cents),0),20000);assert.ok(gross.every(r=>r.status==='succeeded'&&r.external_reference===null&&r.deposited_at===null));
+ assert.equal((await db.businessWritePool.query("UPDATE public.oa_invoices SET status='issued',balance_cents=total_cents WHERE organization_id=$1 AND id=$2 RETURNING id",[org,invoice])).rowCount,0);
+ for(const sql of ["UPDATE public.oa_payments SET status='refunded'","DELETE FROM public.oa_payments","UPDATE public.oa_idempotency_keys SET result_json='{}' WHERE status='committed' RETURNING id"]) {
+  if(sql.includes('idempotency'))assert.equal((await db.businessWritePool.query(sql)).rowCount,0);else await assert.rejects(()=>db.businessWritePool.query(sql),e=>e.code==='42501');
+ }
+ const historical=randomUUID(),hp=randomUUID(),foreign=randomUUID(),fp=randomUUID();
+ await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Other clinic contact')",[i.otherContact,other]);
+ await q("INSERT INTO public.oa_invoices(id,organization_id,contact_id,status,total_cents,balance_cents) VALUES($1,$2,$3,'paid',10000,0),($4,$5,$6,'paid',10000,0)",[historical,org,f.ids.contact,foreign,other,i.otherContact]);
+ await q("INSERT INTO public.oa_payments(id,organization_id,invoice_id,amount_cents,method,status) VALUES($1,$2,$3,10000,'cash','succeeded'),($4,$5,$6,10000,'cash','succeeded')",[hp,org,historical,fp,other,foreign]);
+ assert.equal((await post('/api/business/receipts/'+hp+'/refund-evidence',input)).status,409);assert.equal((await post('/api/business/receipts/'+fp+'/refund-evidence',input)).status,404);
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_audit_events WHERE action='reviewed_manual_refund'")).rows[0].n,2);
+ assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
 });

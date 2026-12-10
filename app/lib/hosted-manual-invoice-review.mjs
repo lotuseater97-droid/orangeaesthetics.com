@@ -2,7 +2,7 @@
 import {BusinessError} from './business-api.mjs';
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {createPostgresIdempotencyAdapter} from './postgres-idempotency.mjs';
-import {createPostgresPaymentReconciliation} from './postgres-payment-reconciliation.mjs';
+import {inspectHostedManualInvoice} from './hosted-manual-refund-evidence.mjs';
 import {isReviewNote,manualInvoiceTransitionAllowed,manualReceiptMethods,manualInvoiceReviewLockKey} from './business-register-policy.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,msg)=>{throw new BusinessError(code,msg);};
@@ -36,8 +36,8 @@ export function createHostedManualInvoiceReview({pool,organizationId}={}){
    }
    // RLS requires original draft provenance; preserve any commerce-linked record.
    if((await q('SELECT invoice_id FROM oa_private.retail_pickups WHERE organization_id=$1 AND invoice_id=$2',[org,id])).rows.length)fail('CONFLICT','Retail invoice is controlled by original ledger');
-   const recon=await createPostgresPaymentReconciliation({query:q}).inspectInvoice({organization_id:org,invoice_id:id});
-   if(!recon.balanced)fail('CONFLICT','Invoice reconciliation required');
+   const inspection=await inspectHostedManualInvoice({query:q,organization_id:org,invoice_id:id}),recon=inspection.recon;
+   if(!inspection.balanced)fail('CONFLICT','Invoice reconciliation required');
    const total=money(row.total_cents),balance=money(row.balance_cents);
    const unproven=(await q("SELECT count(*)::int AS n FROM public.oa_payments p WHERE p.organization_id=$1 AND p.invoice_id=$2 AND NOT EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id=p.organization_id AND k.status='committed' AND k.result_json->>'evidence_kind'='invoice_receipt' AND k.result_json->>'payment_id'=p.id::text AND k.result_json->>'id'=p.invoice_id::text AND k.result_json->>'amount_cents'=p.amount_cents::text AND k.result_json->>'method'=p.method)",[org,id])).rows[0].n;
    if(unproven!==0)fail('CONFLICT','Existing payment evidence requires separate reconciliation');

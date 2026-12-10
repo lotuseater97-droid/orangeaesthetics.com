@@ -1,4 +1,5 @@
-// Disposable review only: canonical business register reads, not financial writes.
+// Disposable review only: canonical business register access and restricted synthetic evidence.
+import {manualRefundTotalSql,manualInvoiceNetSql} from '../../lib/hosted-manual-refund-evidence.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function hostedBusinessReadGrantPlan({roleName,organizationId}={}){
  if(typeof roleName!=='string'||!/^oa_fixture_business_[a-f0-9]{24}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Explicit disposable business login and clinic required');
@@ -41,12 +42,13 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInv
  const role='"'+roleName+'"',org="'"+organizationId+"'::uuid",scope='organization_id='+org;
  // Existing draft transaction evidence and absence of retail linkage are required, not inferred from status.
  const manualProof=invoice=>"EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id="+invoice+".organization_id AND k.result_ref="+invoice+".id::text AND k.status='committed' AND k.result_json->>'status'='draft' AND k.result_json->>'currency'='USD') AND EXISTS(SELECT 1 FROM public.oa_audit_events a WHERE a.organization_id="+invoice+".organization_id AND a.entity_id="+invoice+".id AND a.entity_type='invoice' AND a.action='create') AND NOT EXISTS(SELECT 1 FROM oa_private.retail_pickups p WHERE p.organization_id="+invoice+".organization_id AND p.invoice_id="+invoice+".id)";
+ const retainedRefunds=manualRefundTotalSql('oa_invoices'),netReceipt=manualInvoiceNetSql('oa_invoices');
  const insertChecks={
   oa_expenses:scope+" AND status='draft'",
   oa_invoices:scope+" AND status='draft' AND balance_cents=total_cents",
   oa_invoice_lines:scope+" AND EXISTS(SELECT 1 FROM public.oa_invoices i WHERE i.organization_id=oa_invoice_lines.organization_id AND i.id=oa_invoice_lines.invoice_id AND i.status='draft')",
   oa_idempotency_keys:scope+" AND status='pending'",
-  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign'))"+(includeInvoiceReview?" OR (entity_type='invoice' AND action='reviewed_transition') OR (entity_type='payment' AND action IN ('recorded_manual_receipt','reviewed_manual_recognition'))":"")+")",
+  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign'))"+(includeInvoiceReview?" OR (entity_type='invoice' AND action='reviewed_transition') OR (entity_type='payment' AND action IN ('recorded_manual_receipt','reviewed_manual_recognition','reviewed_manual_refund'))":"")+")",
   oa_vendors:scope+" AND name LIKE 'Demo: %'",
   oa_tasks:scope+" AND status='open' AND title LIKE 'Demo: %' AND (assigned_to IS NULL OR EXISTS(SELECT 1 FROM public.oa_team_members m WHERE m.organization_id=oa_tasks.organization_id AND m.user_id=oa_tasks.assigned_to AND m.active AND m.role IN ('manager','clinician','ma')))"
  };
@@ -79,7 +81,7 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInv
  `GRANT INSERT (organization_id,invoice_id,amount_cents,method,status) ON public.oa_payments TO ${role};`,
  `CREATE POLICY oa_manual_review_payment_insert ON public.oa_payments FOR INSERT TO ${role} WITH CHECK (${scope} AND status='succeeded' AND method IN ('cash','check','other') AND deposited_at IS NULL AND external_reference IS NULL AND EXISTS(SELECT 1 FROM public.oa_invoices i WHERE i.organization_id=oa_payments.organization_id AND i.id=oa_payments.invoice_id AND i.status IN ('issued','partially_paid') AND i.balance_cents>=oa_payments.amount_cents AND (${manualProof('i')})));`,
  `GRANT UPDATE (status,balance_cents) ON public.oa_invoices TO ${role};`,
- `CREATE POLICY oa_manual_review_invoice_update ON public.oa_invoices FOR UPDATE TO ${role} USING (${scope} AND status IN ('draft','issued','partially_paid') AND (${manualProof('oa_invoices')})) WITH CHECK (${scope} AND (${manualProof('oa_invoices')}) AND ((status IN ('issued','void') AND balance_cents=total_cents) OR (status='partially_paid' AND balance_cents>0 AND balance_cents<total_cents) OR (status='paid' AND balance_cents=0)));`
+ `CREATE POLICY oa_manual_review_invoice_update ON public.oa_invoices FOR UPDATE TO ${role} USING (${scope} AND (status IN ('draft','issued','partially_paid') OR (status='paid' AND ${retainedRefunds}>0 AND ${netReceipt}<total_cents)) AND (${manualProof('oa_invoices')})) WITH CHECK (${scope} AND (${manualProof('oa_invoices')}) AND ((status IN ('issued','void') AND balance_cents=total_cents) OR (status='partially_paid' AND balance_cents>0 AND balance_cents<total_cents) OR (status='paid' AND balance_cents=0)) AND (${retainedRefunds}=0 OR (balance_cents=total_cents-${netReceipt} AND status=CASE WHEN ${netReceipt}=0 THEN 'issued' WHEN balance_cents=0 THEN 'paid' ELSE 'partially_paid' END)));`
  ]:[])
  ];
 }

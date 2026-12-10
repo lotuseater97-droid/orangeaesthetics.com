@@ -1,6 +1,6 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
-import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed,manualInvoiceTransitionAllowed,manualReceiptMethods,manualReceiptAllocation} from '../lib/business-register-policy.mjs';
+import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed,manualInvoiceTransitionAllowed,manualReceiptMethods,manualReceiptAllocation,manualReceiptRefundAllocation} from '../lib/business-register-policy.mjs';
 import {cashDepositEvidence} from './local-cash-deposit-evidence.mjs';
 import {merchantEvidence} from './local-merchant-evidence.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
@@ -216,13 +216,13 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    const current=(await q('SELECT amount_cents,status,created_at FROM public.oa_payments WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.payment_id])).rows[0];
    const refunded=await manualRefundTotal(q,p.payment_id),prior=await latestManualReview(q,p.payment_id),gross=number(current.amount_cents),net=gross-refunded;
    if(current.status!=='succeeded'||gross!==p.expected_amount_cents||refunded!==p.expected_refunded_cents||net<p.amount_cents||!['partially_paid','paid'].includes(row.status)||!prior||prior.request_id!==p.expected_review_id||Date.parse(prior.recorded_at)>Date.parse(at)||Date.parse(current.created_at)>Date.parse(at)||prior.result.expected_amount_cents!==gross||(prior.result.refunded_cents??0)!==refunded||prior.result.earned_cents+prior.result.deferred_cents!==net)fail('CONFLICT','Receipt refund or recognition evidence changed');
-   const deferred_refund_cents=p.amount_cents-p.earned_refund_cents;
-   if(p.earned_refund_cents>prior.result.earned_cents||deferred_refund_cents>prior.result.deferred_cents)fail('CONFLICT','Refund allocation exceeds reviewed earned or deferred balance');
+   const allocation=manualReceiptRefundAllocation({gross,refunded,earned:prior.result.earned_cents,amount:p.amount_cents,earnedRefund:p.earned_refund_cents});
+   if(!allocation)fail('CONFLICT','Refund allocation exceeds reviewed earned or deferred balance');
    const remaining=number(row.balance_cents)+p.amount_cents,invoiceNet=recon.observed_succeeded_cents-manual_refunded_cents-p.amount_cents;
    if(remaining>number(row.total_cents)||invoiceNet<0||number(row.total_cents)-invoiceNet!==remaining)fail('CONFLICT','Reopened receivable exceeds original invoice');
    const status=invoiceNet===0?'issued':'partially_paid';
    await q('UPDATE public.oa_invoices SET status=$3,balance_cents=$4 WHERE organization_id=$1 AND id=$2',[org,row.id,status,remaining]);
-   return {id:p.payment_id,invoice_id:row.id,revision:prior.result.revision+1,supersedes_id:prior.request_id,expected_amount_cents:gross,refund_amount_cents:p.amount_cents,earned_refund_cents:p.earned_refund_cents,deferred_refund_cents,refunded_cents:refunded+p.amount_cents,earned_cents:prior.result.earned_cents-p.earned_refund_cents,deferred_cents:prior.result.deferred_cents-deferred_refund_cents,invoice_status:status,balance_cents:remaining,mode:'synthetic_test'};
+   return {id:p.payment_id,invoice_id:row.id,revision:prior.result.revision+1,supersedes_id:prior.request_id,expected_amount_cents:gross,...allocation,invoice_status:status,balance_cents:remaining,mode:'synthetic_test'};
   });
  }
  async function expenseDateReview(actor,p){
