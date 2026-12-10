@@ -1,0 +1,43 @@
+"""Own compact nonlinear text model; PyTorch only during training."""
+import argparse,base64,hashlib,json,time
+from pathlib import Path
+import os
+for key in ("OPENBLAS_NUM_THREADS","OMP_NUM_THREADS","MKL_NUM_THREADS"):os.environ[key]="2"
+import numpy as np
+import torch
+from torch import nn
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--synthetic",action="store_true",required=True);p.add_argument("--initial",type=Path,required=True);p.add_argument("--data",type=Path,required=True);p.add_argument("--out",type=Path,required=True);a=p.parse_args()
+    torch.set_num_threads(2);torch.set_num_interop_threads(1);torch.manual_seed(20261219)
+    m=json.loads((a.data/"manifest.json").read_text());rows=json.loads((a.data/"train.json").read_text())
+    if m["synthetic"] is not True or m["schema"]!="oa-own-dialogue-mlp-v2" or (m["dimension"],m["width"])!=(2048,96) or not 0<len(rows)<=20000 or len(rows)!=m["trainRows"]:raise ValueError("Invalid corpus")
+    labels=m["labels"];x=np.zeros((len(rows),2048),np.float32);y=np.zeros((len(rows),len(labels)),np.float32)
+    for i,r in enumerate(rows):
+        ids=r["ids"]
+        if not ids or len(set(ids))!=len(ids) or any(type(j) is not int or not 0<=j<2048 for j in ids):raise ValueError("Invalid encoded row")
+        x[i,ids]=1/np.sqrt(len(ids))
+        for label in r["labels"]:y[i,labels.index(label)]=1
+    x=torch.from_numpy(x);y=torch.from_numpy(y)
+    model=nn.Sequential(nn.Linear(2048,96),nn.ReLU(),nn.Dropout(.12),nn.Linear(96,len(labels)))
+    prior=json.loads(a.initial.read_text(encoding="utf8"))
+    raw=base64.b64decode(prior["weights"],validate=True)
+    if hashlib.sha256(raw).hexdigest()!="c9aaab5f52c1294b57645bf7811ba6c1cef46e5867115c52a4acb23e6f8152c5" or m["initialWeightsSha256"]!=prior["weightsSha256"] or prior["labels"]!=labels or len(raw)!=197771*4:raise ValueError("Changed initial learned weights")
+    arr=np.frombuffer(raw,dtype="<f4");offset=0
+    with torch.no_grad():
+        for par in model.parameters():
+            n=par.numel();par.copy_(torch.from_numpy(arr[offset:offset+n].copy()).reshape(par.shape));offset+=n
+    if offset!=len(arr) or not np.isfinite(arr).all():raise ValueError("Invalid initial learned weights")
+    opt=torch.optim.AdamW(model.parameters(),lr=.001,weight_decay=.001)
+    pos=y.sum(0);weights=((len(rows)-pos)/pos.clamp(min=1)).sqrt().clamp(1,5)
+    rng=np.random.default_rng(20261219);t=time.perf_counter()
+    for ep in range(20):
+        losses=[]
+        for ids in np.array_split(rng.permutation(len(rows)),max(1,(len(rows)+127)//128)):
+            logits=model(x[ids]);loss=nn.functional.binary_cross_entropy_with_logits(logits,y[ids],pos_weight=weights)
+            opt.zero_grad(set_to_none=True);loss.backward();opt.step();losses.append(float(loss.detach()))
+        if ep==0 or (ep+1)%5==0:print("OA_LANGUAGE_V3_EPOCH "+json.dumps({"epoch":ep+1,"loss":sum(losses)/len(losses)}),flush=True)
+    model.eval();arrays=[p.detach().cpu().numpy().astype("<f4").ravel() for p in model.parameters()];blob=np.concatenate(arrays).astype("<f4").tobytes()
+    bundle={**m,"parameters":len(blob)//4,"weightsSha256":hashlib.sha256(blob).hexdigest(),"weights":base64.b64encode(blob).decode(),"epochs":20,"elapsedSeconds":round(time.perf_counter()-t,3)}
+    a.out.mkdir(parents=True,exist_ok=False);(a.out/"model.json").write_text(json.dumps(bundle),encoding="utf8")
+    print("OA_LANGUAGE_V3_TRAIN "+json.dumps({k:v for k,v in bundle.items() if k!="weights"}),flush=True)
+if __name__=="__main__":main()

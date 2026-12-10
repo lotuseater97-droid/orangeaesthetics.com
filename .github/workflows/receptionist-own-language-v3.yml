@@ -1,0 +1,60 @@
+name: Receptionist own dialogue V3 continued training
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_language_v3*'
+      - 'app/receptionist/tests/own-dialogue-v3.test.mjs'
+      - '.github/workflows/receptionist-own-language-v3.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test app/receptionist/tests/own-dialogue-v3.test.mjs app/receptionist/tests/own-dialogue-contracts.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v2-data
+          run-id: 48511730022
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v2-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v2-model
+          run-id: 48511730022
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v2-model
+      - name: Append contrastive statement and complete question examples
+        run: node app/receptionist/oa_language_v3_data.mjs --synthetic /tmp/oa-v2-data /tmp/oa-v2-model /tmp/oa-v3-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-language-v3-data
+          path: /tmp/oa-v3-data
+          retention-days: 14
+      - name: Install CPU-only numeric training libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Continue our exact V2 trained parameters
+        run: python app/receptionist/oa_language_v3_train.py --synthetic --initial /tmp/oa-v2-model/model.json --data /tmp/oa-v3-data --out /tmp/oa-v3-model
+      - name: Compare unchanged prior and new statement holdouts
+        run: node app/receptionist/oa_language_v3_eval.mjs --synthetic /tmp/oa-v2-model /tmp/oa-v3-data /tmp/oa-v3-model
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-language-v3-model
+          path: /tmp/oa-v3-model
+          retention-days: 14
+          if-no-files-found: warn

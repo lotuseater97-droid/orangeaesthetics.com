@@ -9,7 +9,22 @@ export const LABELS=Object.freeze(["price","service_info","service_request","cal
 export const SERVICE_KEYS=Object.freeze(["botox","dysport","xeomin","fillers","microneedling","prp","laser","iv","nad"]);
 const source=JSON.parse(readFileSync(new URL("./guided-phrases.json",import.meta.url),"utf8"));
 export const normalize=s=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-const ALIASES=Object.freeze(Object.fromEntries(["en","es"].map(lang=>[lang,Object.fromEntries(Object.entries(source.selection[lang]).map(([key,values],i)=>[SERVICE_KEYS[i],values.map(normalize)]))])));
+const ALIAS_KEYS=Object.freeze({en:{botox:"botox",dysport:"dysport",xeomin:"xeomin",fillers:"fillers",microneedling:"micro needling",prp:"prp",laser:"laser hair removal",iv:"iv therapy",nad:"nad plus"},es:{botox:"botox",dysport:"dysport",xeomin:"xeomin",fillers:"rellenos",microneedling:"micro agujas",prp:"prp",laser:"depilacion laser",iv:"terapia intravenosa",nad:"nad plus"}});
+export function serviceAliases(definitions){
+ return Object.freeze(Object.fromEntries(["en","es"].map(lang=>{
+  const selection=definitions?.selection?.[lang];
+  if(!selection||Object.keys(selection).length!==SERVICE_KEYS.length)throw Error("Invalid approved service alias keys");
+  const rows=SERVICE_KEYS.map(key=>{
+   const values=selection[ALIAS_KEYS[lang][key]];
+   if(!Array.isArray(values)||!values.length||values.some(v=>typeof v!=="string"||!normalize(v)))throw Error("Invalid approved service aliases");
+   return [key,Object.freeze([...new Set(values.map(normalize))])]
+  });
+  const seen=new Map();
+  for(const [k,vals] of rows)for(const v of vals){if(seen.has(v)&&seen.get(v)!==k)throw Error("Conflicting approved service aliases");seen.set(v,k)}
+  return [lang,Object.freeze(Object.fromEntries(rows))]
+ })))
+}
+const ALIASES=serviceAliases(source);
 const SIGMOID=x=>1/(1+Math.exp(-Math.max(-30,Math.min(30,x))));
 const hash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h=Math.imul(h^s.charCodeAt(i),16777619)>>>0}return h%DIM};
 export function vector(lang,text){
