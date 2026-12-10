@@ -1448,6 +1448,9 @@ test('anonymous synthetic skincare order shares member stock and settlement evid
  const link=(await db.query('SELECT * FROM oa_private.fixture_commerce_invoice_links WHERE purchase_id=$1',[order.id])).rows[0];assert.equal(link.member_id,null);assert.equal(link.guest_draft_id,pair[0].data.draft.id);
  const contacts=await auth.guestRetail.list(owner);assert.equal(contacts.records.length,1);assert.equal(contacts.records[0].order_id,order.id);assert.equal(contacts.records[0].invoice_id,link.invoice_id);assert.equal(contacts.records[0].marketing_eligible,false);
  assert.equal((await auth.checkoutReview.owner(owner)).records.find(r=>r.id===order.id).state,'paid');
+ const pickupActor={role:'manager',user_id:i.manager,organization_id:i.org,active:true,mfaVerified:true};
+ const pickups=await auth.retailOperations.pickupQueue(pickupActor);assert.equal(pickups.records.length,1);assert.equal(pickups.records[0].id,order.id);assert.equal(pickups.records[0].can_handoff,true);assert.deepEqual(pickups.records[0].items.map(x=>[x.sku,x.quantity]),[[sku,1]]);assert.ok(!JSON.stringify(pickups).includes(payload.email)&&!JSON.stringify(pickups).includes(payload.checkout_token));
+ await assert.rejects(()=>auth.retailOperations.pickupQueue({...pickupActor,role:'ma',user_id:i.ma}),{code:'FORBIDDEN'});await assert.rejects(()=>auth.retailOperations.pickupQueue({...pickupActor,organization_id:i.otherOrg}),{code:'FORBIDDEN'});
  const username=name(),password=fakePassword();await auth.register({username,password,plan_interest:'undecided'});
  let memberToken=(await auth.login({username,password})).token;const member=await auth.verify(memberToken);
  assert.equal((await auth.checkoutReview.own(member)).records.length,0);
@@ -1455,7 +1458,8 @@ test('anonymous synthetic skincare order shares member stock and settlement evid
  await auth.cart.change(member,{operation:'replace',expected_revision:0,items:[[sku,1]]});
  await assert.rejects(()=>auth.purchaseCheckout.reserve(member,{expected_revision:1}),{code:'CONFLICT'});
  await assert.rejects(()=>auth.checkoutReview.confirm(member,{kind:'purchase',order_id:order.id,expected_amount_cents:29000}),{code:'NOT_FOUND'});
- await auth.retailOperations.fulfill(owner,{order_id:order.id});assert.equal((await stock()).on_hand,0);
+ await auth.retailOperations.fulfill(pickupActor,{order_id:order.id});assert.equal((await stock()).on_hand,0);
+ assert.equal((await auth.retailOperations.pickupQueue(pickupActor)).records.length,0);assert.equal((await auth.retailOperations.pickupQueue(pickupActor,{order_id:order.id})).records[0].status,'fulfilled');
  const refund=await auth.checkoutReview.refund(owner,{kind:'purchase',order_id:order.id,request_id:randomUUID(),amount_cents:29000,expected_refunded_cents:0,reason:'customer_request'});assert.equal(refund.state,'refunded');assert.equal((await stock()).on_hand,0);
  const back={order_id:order.id,sku,quantity:1,disposition:'resellable',reason:'customer_return',request_id:randomUUID(),reviewed:true};
  await auth.retailOperations.recordReturn(owner,back);await auth.retailOperations.recordReturn(owner,back);assert.equal((await stock()).on_hand,1);
@@ -1464,6 +1468,7 @@ test('anonymous synthetic skincare order shares member stock and settlement evid
  await auth.guestRetail.suppress(owner,{draft_id:link.guest_draft_id});
  const second=(await post(reserve,{...payload,request_id:randomUUID(),checkout_token:randomBytes(32).toString('hex')}));assert.equal(second.status,200);
  const history=await auth.guestRetail.list(owner);assert.equal(history.records.length,2);assert.ok(history.records.every(r=>r.email_preference==='suppressed'&&!r.marketing_eligible));
+ assert.equal((await auth.guestRetail.list(owner,{search:email})).records.length,2);assert.equal((await auth.guestRetail.list(owner,{search:order.id})).records.length,1);assert.equal((await auth.guestRetail.list(owner,{search:'not-a-real-match'})).records.length,0);assert.equal((await auth.guestRetail.list(owner,{offset:1})).records.length,1);
  now+=31*60000;assert.equal((await stock()).available,1);
  const expired=await post(recover,{order_id:second.data.draft.checkout.id,checkout_token:payload.checkout_token});assert.equal(expired.status,404);
  memberToken=(await auth.login({username,password})).token; // previous session expired while testing reservation expiry
@@ -1477,6 +1482,9 @@ test('anonymous synthetic skincare order shares member stock and settlement evid
  const secondName=name(),secondPassword=fakePassword();await auth.register({username:secondName,password:secondPassword,plan_interest:'undecided'});const otherToken=(await auth.login({username:secondName,password:secondPassword})).token,other=await auth.verify(otherToken);
  assert.equal((await post(claim,claimBody,otherToken)).status,409);assert.equal((await auth.checkoutReview.own(other)).records.length,0);assert.equal((await auth.dashboard(other)).invoices.length,0);
  auth=createLocalMemberAuth(config);await start();
+ const directory=await auth.guestRetail.accounts(owner,{search:username});assert.equal(directory.records.length,1);assert.equal(directory.records[0].retail_order_count,1);
+ const accountHistory=await auth.guestRetail.accountHistory(owner,{member_id:member.user_id});assert.equal(accountHistory.records.length,1);assert.equal(accountHistory.records[0].id,order.id);assert.equal(accountHistory.records[0].source,'explicit_guest_history_link');assert.equal(accountHistory.records[0].invoice_id,link.invoice_id);assert.equal(accountHistory.identity_merged,false);assert.ok(!JSON.stringify(accountHistory).includes(payload.email)&&!JSON.stringify(accountHistory).includes(payload.checkout_token));assert.equal((await auth.guestRetail.accountHistory(owner,{member_id:other.user_id})).records.length,0);
+ await assert.rejects(()=>auth.guestRetail.accounts(pickupActor),{code:'FORBIDDEN'});await assert.rejects(()=>auth.guestRetail.accountHistory(pickupActor,{member_id:member.user_id}),{code:'FORBIDDEN'});
  const claimed=(await auth.checkoutReview.own(member)).records;assert.equal(claimed.length,1);assert.equal(claimed[0].id,order.id);assert.equal(claimed[0].status,'refunded');
  const dash=await auth.dashboard(member);assert.equal(dash.invoices.length,1);assert.equal(dash.invoices[0].id,link.invoice_id);assert.equal(dash.receipts.length,1);assert.equal(dash.receipts[0].id,link.payment_id);assert.equal(dash.appointments.length,0);
  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.fixture_guest_purchase_claims')).rows[0].n,1);

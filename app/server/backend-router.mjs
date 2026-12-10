@@ -36,6 +36,8 @@ const registrationRoutes=Object.freeze([
  {method:'POST',path:'/api/member/cart/update',access:'own registered demo member; draft only'},
  {method:'POST',path:'/api/demo-guest-retail/checkout',access:'same-origin disposable retail-only draft'},
  {method:'GET',path:'/api/owner/guest-retail',access:'MFA fixture owner; demo contacts only'},
+ {method:'GET',path:'/api/owner/test-customer-accounts',access:'MFA fixture owner; registered administrative retail lookup'},
+ {method:'GET',path:'/api/owner/test-customer-history',access:'MFA fixture owner; exact account and explicit retail history links'},
  {method:'GET',path:'/api/owner/membership-review',access:'MFA fixture owner; disposable plan and retained ledger review'},
  {method:'POST',path:'/api/owner/guest-retail/suppress',access:'MFA fixture owner; suppress only'},
  {method:'POST',path:'/api/member/check-in/issue',access:'own registered demo member; opaque short-lived code'},
@@ -95,6 +97,7 @@ function readJson(req){
 function queryParams(url,keys){
  if([...url.searchParams.keys()].some(k=>!keys.includes(k))||keys.some(k=>url.searchParams.getAll(k).length>1))fail('VALIDATION','Invalid query');
 }
+function offsetValue(url){const v=url.searchParams.get('offset');if(v===null)return 0;if(!/^(0|[1-9]\d{0,5})$/.test(v)||Number(v)>100000)fail('VALIDATION','Invalid page offset');return Number(v);}
 function limitValue(url){
  const v=url.searchParams.get('limit');
  if(v===null)return 50;
@@ -108,7 +111,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
  if(memberAuth?.checkoutReview&&memberAuth?.retailOperations)routes.push({method:'POST',path:'/api/demo-guest-retail/test-reserve',access:'same-origin synthetic retail reservation only'},{method:'POST',path:'/api/demo-guest-retail/test-confirm',access:'same-origin synthetic guest capability confirmation'},{method:'POST',path:'/api/demo-guest-retail/test-recover',access:'same-origin synthetic guest capability recovery'},{method:'POST',path:'/api/member/test-guest-order-link',access:'authenticated fixture member and private guest order code; history only'});
  if(memberAuth?.purchaseCheckout)routes.push({method:'POST',path:'/api/member/test-purchase-checkout',access:'explicit disposable test only; own cart'});
  if(memberAuth?.checkoutReview)routes.push({method:'GET',path:'/api/member/test-orders',access:'own disposable test orders'},{method:'POST',path:'/api/member/test-checkout-confirm',access:'explicit local simulator only'},{method:'GET',path:'/api/owner/test-commerce',access:'MFA owner disposable accounting'},{method:'POST',path:'/api/owner/test-refund',access:'MFA owner explicit synthetic refund'},{method:'POST',path:'/api/member/test-membership-cancel',access:'own disposable renewal cancellation'});
- if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/member/test-stock',access:'own demo member stock availability'},{method:'GET',path:'/api/owner/test-retail',access:'MFA owner retail stock'},{method:'POST',path:'/api/owner/test-retail-receive',access:'MFA owner test stock receipt'},{method:'POST',path:'/api/owner/test-retail-return',access:'MFA owner reviewed physical return'},{method:'POST',path:'/api/staff/test-retail-fulfill',access:'MFA owner or manager test skincare handoff'});
+ if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/member/test-stock',access:'own demo member stock availability'},{method:'GET',path:'/api/owner/test-retail',access:'MFA owner retail stock'},{method:'POST',path:'/api/owner/test-retail-receive',access:'MFA owner test stock receipt'},{method:'POST',path:'/api/owner/test-retail-return',access:'MFA owner reviewed physical return'},{method:'POST',path:'/api/staff/test-retail-fulfill',access:'MFA owner or manager test skincare handoff'},{method:'GET',path:'/api/staff/test-retail-pickups',access:'MFA owner or manager minimal skincare pickup queue'});
  if(memberAuth?.retailOperations)routes.push({method:'GET',path:'/api/staff/test-purchasing',access:'MFA owner/manager disposable procurement'},{method:'POST',path:'/api/staff/test-purchase-create',access:'MFA owner/manager reviewed purchase request'},{method:'POST',path:'/api/staff/test-purchase-change',access:'independent approved purchase transition'},{method:'POST',path:'/api/owner/test-purchase-receive',access:'reviewed partial supplier receipt'},{method:'POST',path:'/api/owner/test-reorder-policy',access:'MFA owner inventory reorder policy'},{method:'POST',path:'/api/owner/test-purchase-reduce',access:'MFA owner reviewed undelivered quantity reduction'});
  if(memberAuth?.paidIvFulfillment)routes.push({method:'GET',path:'/api/staff/test-paid-iv',access:'verified test staff IV workflow'},{method:'POST',path:'/api/staff/test-paid-iv/authorize',access:'fixture clinician separate review'},{method:'POST',path:'/api/staff/test-paid-iv/complete',access:'fixture clinician separate completion'});
  if(memberAuth?.staffTimekeeping)routes.push({method:'GET',path:'/api/staff/test-time',access:'own staff time records'},{method:'POST',path:'/api/staff/test-time/clock',access:'own server-time punch'},{method:'POST',path:'/api/staff/test-time/correction',access:'own correction request'},{method:'GET',path:'/api/owner/test-time',access:'owner workforce time review'},{method:'POST',path:'/api/owner/test-time/correction',access:'owner reviewed correction'},{method:'POST',path:'/api/owner/test-time/rate',access:'owner fixture pay rate'},{method:'GET',path:'/api/staff/test-time/week',access:'own or owner weekly wage preview'},{method:'POST',path:'/api/staff/test-time/submit',access:'own weekly submission'},{method:'POST',path:'/api/owner/test-time/offboard-submit',access:'owner reviewed preparation for revoked staff'},{method:'POST',path:'/api/owner/test-time/offboard-correction',access:'owner reviewed correction request for revoked staff'},{method:'GET',path:'/api/staff/test-time/sheets',access:'own or owner timesheet review'},{method:'POST',path:'/api/owner/test-time/decide',access:'owner timesheet and premium review'},{method:'GET',path:'/api/owner/test-time/export',access:'owner current approved payroll preparation'});
@@ -228,9 +231,15 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
    if(path==='/api/owner/membership-review'){
     queryParams(url,[]);await owner(token);return json(200,{review:await memberAuth.membershipReview(actor)});
    }
+   if(path==='/api/owner/test-customer-accounts'||path==='/api/owner/test-customer-history'){
+    await owner(token);
+    if(path.endsWith('accounts')){queryParams(url,['search','offset']);return json(200,{directory:await memberAuth.guestRetail.accounts(actor,{search:url.searchParams.get('search')??'',offset:offsetValue(url)})});}
+    queryParams(url,['member_id','offset']);return json(200,{history:await memberAuth.guestRetail.accountHistory(actor,{member_id:url.searchParams.get('member_id'),offset:offsetValue(url)})});
+   }
    if(path==='/api/owner/guest-retail'||path==='/api/owner/guest-retail/suppress'){
-    queryParams(url,[]);await owner(token);
-    if(path==='/api/owner/guest-retail')return json(200,await memberAuth.guestRetail.list(actor));
+    await owner(token);
+    if(path==='/api/owner/guest-retail'){queryParams(url,['search','offset']);return json(200,await memberAuth.guestRetail.list(actor,{search:url.searchParams.get('search')??'',offset:offsetValue(url)}));}
+    queryParams(url,[]);
     if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');
     const payload=await readJson(req);
     if(!exact(payload,['draft_id']))fail('VALIDATION','Invalid suppression fields');
@@ -283,6 +292,7 @@ export function createSyntheticRouter({store,sessions,memberAuth=null,now=()=>Da
     if(!exact(body,['order_id','reviewed_completion']))fail('VALIDATION','Invalid synthetic IV completion');return json(200,{iv:await memberAuth.paidIvFulfillment.complete(actor,body)});
    }
    if(path==='/api/member/test-stock'){queryParams(url,[]);return json(200,{stock:await memberAuth.retailOperations.availability(actor)});}
+   if(path==='/api/staff/test-retail-pickups'){queryParams(url,['order_id','offset']);await workforce(token);return json(200,{pickups:await memberAuth.retailOperations.pickupQueue(actor,{order_id:url.searchParams.get('order_id'),offset:offsetValue(url)})});}
    if(path==='/api/owner/test-retail'){queryParams(url,[]);await owner(token);return json(200,{stock:await memberAuth.retailOperations.owner(actor)});}
    if(path==='/api/owner/test-retail-return'){
     queryParams(url,[]);await owner(token);if(req.headers.origin!==origin)fail('FORBIDDEN','Explicit same origin required');const payload=await readJson(req);

@@ -36,6 +36,34 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
  }
  async function owner(actor){worker(actor,['owner']);return {records:await list(),mode:'synthetic_test'};}
  async function purchasingStock(actor){worker(actor,['owner','manager']);return list();}
+ // Dedicated staff worklist: no amounts, emails, clinical selections, recovery secrets or marketing data.
+ async function pickupQueue(actor,{order_id=null,offset=0}={}){
+  worker(actor,['owner','manager']);
+  if(order_id!==null&&!uuid.test(order_id)||!Number.isSafeInteger(offset)||offset<0||offset>100000||order_id!==null&&offset!==0)fail('VALIDATION','Invalid skincare pickup lookup');
+  const rows=(await db.query(`SELECT p.id,p.state,p.paid_at,
+    CASE WHEN p.member_id IS NULL THEN 'guest' ELSE 'registered' END AS source,
+    COALESCE(a.username,d.first_name||' '||d.last_name,'Unavailable') AS customer_label,
+    EXISTS(SELECT 1 FROM oa_private.fixture_test_purchase_refunds x WHERE x.purchase_id=p.id) AS refund_review,
+    EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l JOIN public.oa_payments y ON y.organization_id=l.organization_id AND y.id=l.payment_id AND y.invoice_id=l.invoice_id JOIN public.oa_invoices i ON i.organization_id=l.organization_id AND i.id=l.invoice_id WHERE l.organization_id=$1 AND l.purchase_id=p.id AND l.member_id IS NOT DISTINCT FROM p.member_id AND l.guest_draft_id IS NOT DISTINCT FROM p.guest_draft_id AND y.amount_cents=p.amount_cents AND y.status='succeeded' AND i.total_cents=p.amount_cents AND i.balance_cents=0 AND i.status='paid') AS settlement_verified,
+    (SELECT count(*)::int FROM oa_private.fixture_retail_reservations r WHERE r.organization_id=$1 AND r.purchase_id=p.id) AS reserved_rows,
+    (SELECT count(*)::int FROM oa_private.fixture_retail_reservations r WHERE r.organization_id=$1 AND r.purchase_id=p.id AND r.movement_id IS NOT NULL) AS fulfilled_rows,
+    (SELECT max(r.fulfilled_at) FROM oa_private.fixture_retail_reservations r WHERE r.organization_id=$1 AND r.purchase_id=p.id) AS fulfilled_at,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('sku',x->>'sku','quantity',(x->>'quantity')::int) ORDER BY x->>'sku') FROM jsonb_array_elements(p.lines) x WHERE x->>'kind'='retail'),'[]'::jsonb) AS items,
+    (SELECT count(*)::int FROM oa_private.fixture_retail_reservations r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id WHERE r.organization_id=$1 AND r.purchase_id=p.id AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.lines) x WHERE x->>'kind'='retail' AND x->>'sku'=i.sku AND (x->>'quantity')::int=r.quantity)) AS matching_rows
+    FROM oa_private.fixture_member_test_purchases p
+    LEFT JOIN oa_private.fixture_member_accounts a ON a.id=p.member_id
+    LEFT JOIN oa_private.fixture_guest_retail_drafts d ON d.id=p.guest_draft_id AND d.organization_id=$1
+    WHERE p.stock_managed AND (p.member_id IS NOT NULL OR d.id IS NOT NULL)
+     AND EXISTS(SELECT 1 FROM jsonb_array_elements(p.lines) x WHERE x->>'kind'='retail')
+     AND (($2::uuid IS NOT NULL AND p.id=$2 AND p.state IN ('paid','refunded')) OR ($2::uuid IS NULL AND p.state='paid' AND (NOT EXISTS(SELECT 1 FROM oa_private.fixture_retail_reservations r WHERE r.organization_id=$1 AND r.purchase_id=p.id) OR EXISTS(SELECT 1 FROM oa_private.fixture_retail_reservations r WHERE r.organization_id=$1 AND r.purchase_id=p.id AND r.movement_id IS NULL))))
+    ORDER BY p.paid_at,p.id LIMIT 51 OFFSET $3`,[org,order_id,offset])).rows;
+  const records=rows.slice(0,50).map(r=>{
+   const consistent=r.items.length===r.reserved_rows&&r.reserved_rows===r.matching_rows;
+   const status=!consistent?'inventory_review':r.fulfilled_rows===r.reserved_rows?'fulfilled':r.state==='refunded'?'released':r.refund_review?'refund_review':!r.settlement_verified?'settlement_review':r.fulfilled_rows?'inventory_review':'ready';
+   return {id:r.id,source:r.source,customer_label:r.customer_label,paid_at:r.paid_at,fulfilled_at:r.fulfilled_at,status,items:r.items.map(x=>({...x,name:retail.has(x.sku)?retail.get(x.sku).name+' '+retail.get(x.sku).size:x.sku})),can_handoff:status==='ready'};
+  });
+  return {records,offset,next_offset:rows.length>50?offset+50:null,order_id,mode:'synthetic_test'};
+ }
  // Called INSIDE purchase reservation transaction, after member/cart lock. SKU locks are always ordered.
  async function reserve(query,order,lines){
   const items=lines.filter(x=>x.kind==='retail').sort((a,b)=>a.sku.localeCompare(b.sku));
@@ -87,6 +115,9 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
    if(rows.length!==requested.length||rows.some(r=>!requested.some(l=>l.sku===r.sku&&l.quantity===r.quantity)))fail('CONFLICT','Inventory reservation mismatch');
    if(rows.every(r=>r.movement_id))return {order_id,retail_status:'fulfilled',iv_pending:order.lines.some(l=>l.kind==='iv'),mode:'synthetic_test'};
    if(rows.some(r=>r.movement_id)||order.state!=='paid'||(await q('SELECT 1 FROM oa_private.fixture_test_purchase_refunds WHERE purchase_id=$1',[order_id])).rows.length)fail('CONFLICT','Refunded, unpaid or inconsistent order requires review');
+   // Verify the already-posted settlement inside the existing fulfillment transaction before moving stock.
+   const posted=(await q("SELECT 1 FROM oa_private.fixture_commerce_invoice_links l JOIN public.oa_payments y ON y.organization_id=l.organization_id AND y.id=l.payment_id AND y.invoice_id=l.invoice_id JOIN public.oa_invoices i ON i.organization_id=l.organization_id AND i.id=l.invoice_id WHERE l.organization_id=$1 AND l.purchase_id=$2 AND l.member_id IS NOT DISTINCT FROM $3::uuid AND l.guest_draft_id IS NOT DISTINCT FROM $4::uuid AND y.amount_cents=$5 AND y.status='succeeded' AND i.total_cents=$5 AND i.balance_cents=0 AND i.status='paid'",[org,order_id,order.member_id,order.guest_draft_id??null,order.amount_cents])).rows[0];
+   if(!posted)fail('CONFLICT','Verified posted skincare settlement required');
    const when=at();
    for(const row of rows){
     await q('SELECT id FROM public.oa_inventory_items WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,row.item_id]);
@@ -124,5 +155,5 @@ export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
    return {request_id,order_id,sku,quantity,disposition,movement_id:movement,mode:'synthetic_test'};
   });
  }
- return Object.freeze({availability,owner,purchasingStock,reserve,verifyPayment,receive,receiveInTransaction,fulfill,recordReturn});
+ return Object.freeze({availability,owner,purchasingStock,pickupQueue,reserve,verifyPayment,receive,receiveInTransaction,fulfill,recordReturn});
 }

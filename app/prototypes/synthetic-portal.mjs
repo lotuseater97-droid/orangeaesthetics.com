@@ -4,13 +4,14 @@ import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',team:'Employee administration (test)',vendors:'Suppliers (test)'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',customerRecords:'Registered customers',pickups:'Skincare pickups (test)',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',team:'Employee administration (test)',vendors:'Suppliers (test)'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
 let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!planIntent;
 let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,procurementEnabled=false,paidIvFulfillment=false,staffTimekeeping=false,persistentExpenses=false,persistentRegisters=false;
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
+let guestSearch='',guestOffset=0,accountSearch='',accountOffset=0,pickupOrder='',pickupOffset=0;
 let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
 window.addEventListener('pagehide',()=>{stopCheckinCamera();stopReceptionPolling();});
@@ -22,7 +23,7 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(persistentRegisters&&['owner','manager'].includes(role)?['team','vendors']:[]),...(guestRetailEnabled?['customers','membershipReview']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
+const activeViews=()=>{const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(persistentRegisters&&['owner','manager'].includes(role)?['team','vendors']:[]),...(guestRetailEnabled?['customers','customerRecords','membershipReview']:[]),...(procurementEnabled?['pickups']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
 const viewLabel=name=>name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
@@ -41,7 +42,7 @@ function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
  if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;procurementEnabled=false;paidIvFulfillment=false;staffTimekeeping=false;persistentExpenses=false;persistentRegisters=false;
- guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
+ guestSearch=accountSearch=pickupOrder='';guestOffset=accountOffset=pickupOffset=0;guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
 function stopReceptionPolling(){
@@ -1131,8 +1132,10 @@ function renderMembershipReview(data){
   r.username,human(r.plan_interest),r.draft_plan?human(r.draft_plan):'None',r.eligible_plans.map(human).join(', ')||'None',r.current_sample_credits,r.retained_paid_credits,r.payment_review?'Review required':'—',history(r)
  ]));
 }
+function pageButtons(parent,offset,next,size,go){if(offset>0)parent.append(action('Previous page',()=>go(Math.max(0,offset-size))));if(next!==null)parent.append(action('Next page',()=>go(next)));}
 function renderCustomers(data){
  const p=panel('Guest retail contacts');
+ const search=timeInput('text','Find guest contact or order',data.search??'');search.maxLength=80;p.append(search,action('Search guest contacts',()=>{guestSearch=search.value.trim();guestOffset=0;show('customers');}),action('Clear guest search',()=>{guestSearch='';guestOffset=0;show('customers');}));
  const grid=el('div','','metrics');metric(grid,'Displayed guest contacts',data.records.length);metric(grid,'Marketing-ready recipients',data.eligible_recipients);p.append(grid);
  p.append(el('p','Demo contact records and linked simulated purchases, not verified identities. No campaigns, SMS, email delivery, account linking or clinical information. A requested email preference is not permission to send until verification and review.','fine'));
  table(p,['Name','Email','Reference subtotal','Purchase status','Order / invoice','Email preference','Recorded','Action'],data.records.map(r=>{
@@ -1146,7 +1149,41 @@ function renderCustomers(data){
   });b.disabled=r.email_preference==='suppressed';
   return [r.first_name+' '+r.last_name,r.email,money(r.reference_subtotal_cents),chip(r.status),r.order_id?r.order_id.slice(-8)+' / '+(r.invoice_id?.slice(-8)??'—'):'—',chip(r.email_preference),textDate(r.preference_recorded_at),b];
  }));
- p.append(el('p','Up to '+data.limit+' recent guest submissions. Unverified repeated addresses are not merged into accounts. Suppression persists across subsequent requests.','fine'));
+ p.append(el('p','Up to '+data.limit+' guest submissions per page. Unverified repeated addresses are not merged into accounts. Suppression persists across subsequent requests.','fine'));
+ pageButtons(p,data.offset,data.next_offset,100,n=>{guestOffset=n;show('customers');});
+}
+function renderCustomerRecords(directory){
+ const p=panel('Registered customer retail history');
+ p.append(el('p','Administrative lookup only. Free registered accounts remain separate from unverified guest contacts. An explicit purchase-history grant is not verified real-world identity. No clinical selections or marketing permissions.','fine'));
+ const search=timeInput('text','Find registered username or account ID',directory.search);search.maxLength=80;p.append(search,action('Search registered customers',()=>{accountSearch=search.value.trim();accountOffset=0;show('customerRecords');}),action('Clear registered search',()=>{accountSearch='';accountOffset=0;show('customerRecords');}));
+ const result=el('div');
+ const load=async(member_id,offset=0)=>{
+  if(busy||pending)return;const stamp=epoch;lock(true);
+  try{const {history:h}=await api('/api/owner/test-customer-history?'+new URLSearchParams({member_id,offset}));if(stamp!==epoch)return;
+   result.replaceChildren(el('h3',h.account.username+' — recorded skincare purchases'));
+   table(result,['Order / invoice','Source','Recorded state','Skincare items','Paid date'],h.records.map(r=>[r.id+' / '+(r.invoice_id??'—'),human(r.source),human(r.payment_status),r.items.map(x=>human(x.sku)+' × '+x.quantity).join('; '),textDate(r.paid_at)]));
+   if(!h.records.length)result.append(el('p','No linked settled skincare purchases.'));
+   pageButtons(result,h.offset,h.next_offset,50,n=>load(member_id,n));setStatus('Registered customer history loaded.');
+  }catch(e){if(stamp===epoch){result.replaceChildren();if(e.status===401)signout(errorText(e));else setStatus(errorText(e));}}finally{if(stamp===epoch)lock(false);}
+ };
+ table(p,['Username','Account ID','Created','Recorded skincare orders','History'],directory.records.map(r=>[r.username,r.id,textDate(r.created_at),r.retail_order_count,action('View skincare history',()=>load(r.id))]));
+ if(!directory.records.length)p.append(el('p','No matching registered accounts.'));
+ pageButtons(p,directory.offset,directory.next_offset,50,n=>{accountOffset=n;show('customerRecords');});p.append(result);
+}
+function renderPickups(data){
+ const p=panel('Paid skincare pickup queue');
+ p.append(el('p','Staff-only test handoffs. Match the exact order reference and verify the invented customer separately. This is not a real identity check, actual delivery, payment operation, shipping or treatment clearance.','fine'));
+ const search=timeInput('text','Exact skincare order ID',data.order_id??'');search.maxLength=36;p.append(search,action('Find skincare order',()=>{pickupOrder=search.value.trim();pickupOffset=0;show('pickups');}),action('Show outstanding pickups',()=>{pickupOrder='';pickupOffset=0;show('pickups');}));
+ for(const r of data.records){
+  const d=el('div','','metric');d.dataset.pickupOrder=r.id;
+  d.append(el('h3',r.customer_label+' · '+human(r.source)),el('p','Order '+r.id),el('p','Paid '+textDate(r.paid_at)+' · '+human(r.status)));
+  table(d,['Skincare product','Quantity'],r.items.map(x=>[x.name,x.quantity]));
+  if(r.can_handoff){const reviewed=el('input'),label=el('label','I matched this invented order and customer and reviewed the reserved skincare items. ');reviewed.type='checkbox';label.append(reviewed);d.append(label,action('Complete reviewed skincare pickup',()=>{if(!reviewed.checked){setStatus('Review the exact order and skincare items before handoff.');return;}stockWrite('/api/staff/test-retail-fulfill',{order_id:r.id},'Reviewed skincare pickup recorded.');}));}
+  else d.append(el('p',r.status==='fulfilled'?'Recorded handoff '+textDate(r.fulfilled_at):'Hold for owner review. No stock may be handed over from this record.','fine'));
+  p.append(d);
+ }
+ if(!data.records.length)p.append(el('p',data.order_id?'No matching settled skincare order.':'No outstanding paid skincare pickups.'));
+ pageButtons(p,data.offset,data.next_offset,50,n=>{pickupOffset=n;show('pickups');});
 }
 function renderMemberCheckin(){
  const p=panel('My check-in code');
@@ -1219,7 +1256,7 @@ async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
  stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
-  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='team'?await api('/api/staff/test-team'):name==='vendors'?await api('/api/staff/test-vendors'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail'):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
+  const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='team'?await api('/api/staff/test-team'):name==='vendors'?await api('/api/staff/test-vendors'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset})):name==='customerRecords'?await api('/api/owner/test-customer-accounts?'+new URLSearchParams({search:accountSearch,offset:accountOffset})):name==='pickups'?await api('/api/staff/test-retail-pickups?'+new URLSearchParams(pickupOrder?{order_id:pickupOrder}:{offset:pickupOffset})):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests'):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
   const orders=checkoutSimulation&&['cart','receipts','membership'].includes(name)?(await api('/api/member/test-orders')).orders:null;
   const sheets=name==='staffTime'?(await api('/api/staff/test-time/sheets')).sheets:null;
   const matches=name==='staffTime'&&role==='owner'?(await api('/api/owner/test-time/payroll-matches')).matches:null;
@@ -1238,6 +1275,8 @@ async function show(name,message=''){
   else if(name==='staffTime')renderStaffTime(data.time,sheets,matches);
   else if(name==='membershipReview')renderMembershipReview(data.review);
   else if(name==='customers')renderCustomers(data);
+  else if(name==='customerRecords')renderCustomerRecords(data.directory);
+  else if(name==='pickups')renderPickups(data.pickups);
   else if(name==='memberCheckin')renderMemberCheckin();
   else if(name==='staffCheckin')renderStaffCheckin(data);
   else if(name==='reception')renderReception(data.reception);
