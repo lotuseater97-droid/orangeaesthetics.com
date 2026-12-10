@@ -1,0 +1,62 @@
+name: Receptionist saved phonetic sequence diagnostics
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_phone_metrics*.py'
+      - '.github/workflows/receptionist-own-phone-metrics.yml'
+  workflow_dispatch:
+    inputs:
+      comparison_run:
+        description: 'Verified sequence comparison run (optional; default original)'
+        required: false
+        type: string
+      comparison_artifact:
+        description: 'oa-sequence-precision-comparison or oa-sequence-more-comparison'
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  metrics:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python app/receptionist/oa_phone_metrics_tests.py
+      - name: Verify explicit diagnostic input
+        env:
+          RUN_ID: ${{ inputs.comparison_run }}
+          ARTIFACT: ${{ inputs.comparison_artifact }}
+        run: |
+          [[ -z "$RUN_ID" || "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ -z "$ARTIFACT" || "$ARTIFACT" == oa-sequence-precision-comparison || "$ARTIFACT" == oa-sequence-more-comparison ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-seq-ref
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.comparison_artifact || 'oa-sequence-precision-comparison' }}
+          run-id: ${{ inputs.comparison_run || '48508647415' }}
+          github-token: ${{ github.token }}
+          path: /tmp/oa-seq-results
+      - name: Score exact saved results without regenerating audio or loading model
+        run: |
+          node app/receptionist/oa-sequence-cases.mjs > /tmp/oa-cases.json
+          python app/receptionist/oa_phone_metrics.py --synthetic --base /tmp/oa-seq-ref/manifest.json --results /tmp/oa-seq-results --cases /tmp/oa-cases.json --out /tmp/oa-phone-metrics
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-phone-metrics
+          path: /tmp/oa-phone-metrics
+          retention-days: 14

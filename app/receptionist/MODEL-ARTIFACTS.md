@@ -30,7 +30,10 @@ Purpose: retain exact independently trained model/data lineage and avoid recreat
 | [48512113341](https://github.com/lotuseater97-droid/orangeaesthetics.com/actions/runs/48512113341) | oa-own-combined-resource-windows-latest | 16387466413 | Windows model-only runtime evidence |
 | 48512113341 | oa-own-combined-resource-ubuntu-latest | 16386656396 | Linux model-only runtime evidence |
 | [48512113230](https://github.com/lotuseater97-droid/orangeaesthetics.com/actions/runs/48512113230) | receptionist-portable-172bc73f75af5db222fed92ae83b2e78b3ba520b | 16385941868 | Legacy typed/voice source ZIP and checksum |
-| [48511275792](https://github.com/lotuseater97-droid/orangeaesthetics.com/actions/runs/48511275792) | pending | — | Active sequence continuation; register completed shards/checkpoint/export/eval when available |
+| [48511275792](https://github.com/lotuseater97-droid/orangeaesthetics.com/actions/runs/48511275792) | oa-sequence-more-shards | 16386914501 | Verified 10 new profiles, 4,996 examples; extension manifest 761163d0e7dba11e996bf54451df2e007a486a0603626c19cb6074dd17d6c162, expires Dec24 |
+| 48511275792 | pending | — | Continued model/optimizer/export/eval active, register after verified |
+| [48515227755](https://github.com/lotuseater97-droid/orangeaesthetics.com/actions/runs/48515227755) | oa-language-v3-data | 16387214681 | 8,777 training rows and three disjoint dev sets |
+| 48515227755 | oa-language-v3-model | 16387519378 | V3 own trained weights/comparison; SHA a52e698accdc8a57b9e5314a212530d073e90af4d293cbb39e65612ad6dcc76c |
 
 ## Preserve and restore procedure (manual / existing authorized storage)
 

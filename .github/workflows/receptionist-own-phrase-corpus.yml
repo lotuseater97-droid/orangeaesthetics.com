@@ -1,0 +1,84 @@
+name: Receptionist own full-question and response phonetic corpus
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_phrase*.py'
+      - 'app/receptionist/oa_response_cases.mjs'
+      - '.github/workflows/receptionist-own-phrase-corpus.yml'
+  workflow_dispatch:
+    inputs:
+      resume_run:
+        type: string
+        required: false
+        description: 'Matching prior phrase corpus run ID'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  corpus:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python app/receptionist/oa_phrase_frontend_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-seq-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v3-data
+          run-id: 48515227755
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v3-data
+      - name: Install authorized training-only phonetic and audio generators
+        run: |
+          python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+      - name: Prepare complete questions and actual approved synthetic controller replies
+        run: |
+          node app/receptionist/oa_response_cases.mjs > /tmp/oa-responses.json
+          python app/receptionist/oa_phrase_prepare.py --synthetic --base /tmp/oa-seq-base/manifest.json --language /tmp/oa-v3-data --responses /tmp/oa-responses.json --out /tmp/oa-phrase-plan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          path: /tmp/oa-phrase-plan/
+          retention-days: 14
+      - name: Validate optional resume identifier
+        env:
+          RUN_ID: ${{ inputs.resume_run }}
+        run: '[[ -z "$RUN_ID" || "$RUN_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@v4
+        if: inputs.resume_run != ''
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: ${{ inputs.resume_run }}
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrase-corpus
+      - name: Generate new complete-question and approved-response training audio
+        timeout-minutes: 23
+        env:
+          RUN_ID: ${{ inputs.resume_run }}
+        run: |
+          args=()
+          [ -z "$RUN_ID" ] || args=(--resume)
+          python app/receptionist/oa_phrase_speech.py --synthetic --plan /tmp/oa-phrase-plan --assets /tmp/oa-phrase-voices --out /tmp/oa-phrase-corpus "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-phrase-native-corpus
+          path: /tmp/oa-phrase-corpus/
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: warn
