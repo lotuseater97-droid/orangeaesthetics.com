@@ -3,6 +3,7 @@
 import {createHostedSubjectVerifier} from './hosted-subject-verifier.mjs';
 import {createServiceRequestWorkflow} from './service-request-workflow.mjs';
 import {BusinessError} from './business-api.mjs';
+import {createHostedStaffSchedule} from './hosted-staff-schedule.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const routes=Object.freeze({
@@ -10,17 +11,27 @@ const routes=Object.freeze({
  '/api/member/service-requests/create':{method:'POST',kind:'member',action:'request',fields:['service_code','callback_phone','request_id']},
  '/api/staff/service-requests':{method:'GET',kind:'staff',action:'queue'},
  '/api/staff/service-requests/summary':{method:'GET',kind:'staff',action:'summary'},
- '/api/staff/service-requests/change':{method:'POST',kind:'staff',action:'change',fields:['id','from_status','to_status']}
+ '/api/staff/service-requests/change':{method:'POST',kind:'staff',action:'change',fields:['id','from_status','to_status']},
+ '/api/staff/service-requests/slots':{method:'GET',kind:'staff',schedule:true,action:'callbackSlots',query:['id','date'],response:'options'},
+ '/api/staff/service-requests/book':{method:'POST',kind:'staff',schedule:true,action:'bookCallback',fields:['id','starts_at','resource','agreed'],response:'appointment'},
+ '/api/staff/schedule':{method:'GET',kind:'staff',schedule:true,action:'list',query:['date'],response:'schedule'},
+ '/api/staff/schedule/reschedule-slots':{method:'GET',kind:'staff',schedule:true,action:'rescheduleSlots',query:['appointment_id','date'],response:'options'},
+ '/api/staff/schedule/reschedule':{method:'POST',kind:'staff',schedule:true,action:'reschedule',fields:['request_id','appointment_id','expected_starts_at','expected_resource','expected_revision','starts_at','resource','review_note','reviewed','agreed'],response:'appointment'},
+ '/api/staff/schedule/handoff':{method:'POST',kind:'staff',schedule:true,action:'handoff',fields:['request_id','appointment_id','expected_status','expected_resource','resource','review_note','reviewed','agreed'],response:'appointment'},
+ '/api/staff/schedule/change':{method:'POST',kind:'staff',schedule:true,action:'change',fields:['appointment_id','from_status','to_status','resource'],response:'appointment'},
+ '/api/staff/reception':{method:'GET',kind:'staff',schedule:true,action:'reception',response:'reception'},
+ '/api/staff/reception/arrive':{method:'POST',kind:'staff',schedule:true,action:'arrive',fields:['appointment_id','scan_id','reviewed'],response:'arrival'}
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,now=()=>Date.now()}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=()=>Date.now()}={}){
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function'||!uuid.test(organizationId??''))throw TypeError('Dedicated callback database pool and clinic required');
  const origin=new URL(allowedOrigin);if(origin.protocol!=='https:'||origin.origin!==allowedOrigin||origin.username||origin.password)throw Error('Explicit HTTPS origin required');
  if(!workforce||!member||(workforce.issuer===member.issuer&&workforce.audience===member.audience))throw Error('Distinct workforce and member OIDC audiences required');
  const verifyStaff=createHostedSubjectVerifier({...workforce,requireMfa:true}),verifyMember=createHostedSubjectVerifier({...member,requireMfa:false});
  const query=(sql,values)=>pool.query(sql,values);
  const service=createServiceRequestWorkflow({db:{pool,query},organizationId,mode:'hosted',now});
+ const schedule=schedulePolicy===undefined?null:createHostedStaffSchedule({db:{pool,query},organizationId,policy:schedulePolicy,now});
  async function actor(kind,token){
   const identity=await (kind==='staff'?verifyStaff:verifyMember)(token);
   if(!identity)fail('UNAUTHENTICATED','Verified session required');
@@ -37,14 +48,14 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
    let url;try{url=new URL(request?.url);}catch{return response(400,{error:'VALIDATION'});}
    if(url.origin!==allowedOrigin)return response(403,{error:'FORBIDDEN'});
    const route=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
-   if(!route)return response(404,{error:'NOT_FOUND'});
+   if(!route||(route.schedule&&!schedule))return response(404,{error:'NOT_FOUND'});
    if(request.method!==route.method)return response(405,{error:'METHOD_NOT_ALLOWED'});
    const header=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const suppliedOrigin=header('origin'),site=header('sec-fetch-site');
    if((suppliedOrigin!==null&&suppliedOrigin!==allowedOrigin)||(site!==null&&!['same-origin','none'].includes(site))||(route.method==='POST'&&suppliedOrigin!==allowedOrigin))return response(403,{error:'FORBIDDEN'});
    const authorization=header('authorization');
    if(typeof authorization!=='string'||!authorization.startsWith('Bearer '))fail('UNAUTHENTICATED','Verified session required');
-   const params=url.searchParams,keys=route.action==='queue'?['status','offset','search']:[];
+   const params=url.searchParams,keys=route.action==='queue'?['status','offset','search']:(route.query??[]);
    if([...params.keys()].some(k=>!keys.includes(k)||params.getAll(k).length!==1))fail('VALIDATION','Invalid request parameters');
    let payload;
    if(route.method==='POST'){
@@ -58,9 +69,10 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
     const offset=params.get('offset')??'0';if(!/^\d{1,6}$/.test(offset))fail('VALIDATION','Invalid offset');
     payload={status:params.get('status')??'all',offset:Number(offset),search:params.get('search')??''};
    }
+   if(route.query){if(route.query.some(k=>!params.has(k)))fail('VALIDATION','Missing query field');payload=Object.fromEntries(route.query.map(k=>[k,params.get(k)]));}
    const identity=await actor(route.kind,authorization.slice(7));
-   const value=await service[route.action](identity,payload);
-   return response(200,{[route.action==='summary'?'summary':['own','queue'].includes(route.action)?'requests':'request']:value});
+   const value=await (route.schedule?schedule:service)[route.action](identity,payload);
+   return response(200,{[route.response??(route.action==='summary'?'summary':['own','queue'].includes(route.action)?'requests':'request')]:value});
   }catch(error){const code=error instanceof BusinessError?error.code:'INTERNAL';return response(statuses[code]??500,{error:statuses[code]?code:'INTERNAL'});}
  }});
 }

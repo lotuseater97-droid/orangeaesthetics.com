@@ -13,6 +13,7 @@ const sqlPaths=Object.freeze(['db/local-postgres-bootstrap.sql','business-schema
 export const localSqlPaths=()=>[...sqlPaths];
 const hostedCandidatePaths=Object.freeze(['db/hosted-review/orange-app-forward-baseline.sql','db/hosted-review/business-core.sql']);
 const hostedCallbackPaths=Object.freeze([...hostedCandidatePaths,'db/hosted-review/business-callbacks.sql']);
+const hostedSchedulePaths=Object.freeze([...hostedCallbackPaths,'db/hosted-review/business-scheduling.sql']);
 export function requireDisposableConfig(env=process.env){
  if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');
  if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');
@@ -27,8 +28,8 @@ async function transaction(pool,work){
 }
 export async function startDisposablePostgres({env=process.env,schemaMode='local-demo'}={}){
  const config=requireDisposableConfig(env);
- if(!['local-demo','hosted-candidate','hosted-callback-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
- const selectedPaths=schemaMode==='local-demo'?sqlPaths:schemaMode==='hosted-callback-candidate'?hostedCallbackPaths:hostedCandidatePaths;
+ if(!['local-demo','hosted-candidate','hosted-callback-candidate','hosted-schedule-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
+ const selectedPaths=schemaMode==='local-demo'?sqlPaths:schemaMode==='hosted-schedule-candidate'?hostedSchedulePaths:schemaMode==='hosted-callback-candidate'?hostedCallbackPaths:hostedCandidatePaths;
  const admin=new Pool(config);
  let database,owner,runtimeRole,createdDatabase=false,createdOwner=false,createdRuntime=false,pool,inspectionPool,runtimePool,closed=false;
  const close=async()=>{
@@ -74,7 +75,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
   const sources=await Promise.all(selectedPaths.map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')));
   const migrate=()=>transaction(pool,async client=>{for(const sql of sources)await client.query(sql);});
   await migrate();
-  if(schemaMode==='hosted-callback-candidate'){
+  if(['hosted-callback-candidate','hosted-schedule-candidate'].includes(schemaMode)){
    runtimeRole='oa_fixture_runtime_'+suffix;const runtimePassword=randomBytes(24).toString('hex');
    await admin.query("CREATE ROLE "+safeName(runtimeRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+runtimePassword+"'");createdRuntime=true;
    runtimePool=new Pool({...config,database,user:runtimeRole,password:runtimePassword,max:4});
