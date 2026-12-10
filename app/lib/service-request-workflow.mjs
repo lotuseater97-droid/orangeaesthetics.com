@@ -12,8 +12,8 @@ const mappings=Object.freeze({
  hosted:Object.freeze({requests:'oa_private.service_requests',events:'oa_private.service_request_events',members:'oa_private.callback_member_directory',name:'a.display_name',memberKey:'a.member_id',links:'oa_private.callback_appointments',appointments:'oa_private.appointment_requests'})
 });
 const validHostedPhone=value=>typeof value==='string'&&value.length>=7&&value.length<=35&&/^[+0-9(). -]+$/.test(value)&&value.replace(/[^0-9]/g,'').length>=7&&value.replace(/[^0-9]/g,'').length<=15;
-export function createServiceRequestWorkflow({db,organizationId:org,mode,now=()=>Date.now()}={}){
- if(!Object.hasOwn(mappings,mode)||!uuid.test(org??'')||typeof db?.query!=='function'||typeof now!=='function')throw TypeError('Explicit server callback adapters required');
+export function createServiceRequestWorkflow({db,organizationId:org,mode,now=()=>Date.now(),allowSyntheticPublicIntake=false}={}){
+ if(typeof allowSyntheticPublicIntake!=='boolean'||!Object.hasOwn(mappings,mode)||!uuid.test(org??'')||typeof db?.query!=='function'||typeof now!=='function')throw TypeError('Explicit server callback adapters required');
  const tables=mappings[mode],local=mode==='disposable';
  const base=actor=>actor?.active===true&&actor.organization_id===org&&uuid.test(actor.user_id??'');
  function member(actor){if(!base(actor)||actor.role!=='member'||(local?actor.localMember!==true:actor.hostedMember!==true))fail('FORBIDDEN','Registered member required');return actor.user_id;}
@@ -49,7 +49,7 @@ export function createServiceRequestWorkflow({db,organizationId:org,mode,now=()=
  // Identical real-form contract, but accepts prescribed fictional data only.
  // Never return a customer/request identifier or indicate whether an account exists.
  async function guestRequest({name,email,phone,service,website}){
-  if(!local)fail('FORBIDDEN','Public hosted intake is disabled');
+  if(!local&&!allowSyntheticPublicIntake)fail('FORBIDDEN','Public hosted intake is disabled');
   if(typeof website!=='string')fail('VALIDATION','Invalid guest fields');
   if(website)return;
   const serviceCode=services.find(s=>s.label===service)?.code;
@@ -64,7 +64,15 @@ export function createServiceRequestWorkflow({db,organizationId:org,mode,now=()=
    if(old)return;
    const count=(await q(`SELECT count(*)::int AS n FROM ${tables.requests} WHERE organization_id=$1 AND member_id IS NULL AND status IN ('new','contacted')`,[org])).rows[0].n;
    if(count>=100)fail('RATE_LIMIT','Disposable callback queue is full');
-   const row=(await q(`INSERT INTO ${tables.requests}(organization_id,member_id,guest_name,guest_email,request_id,service_code,callback_phone,created_at) VALUES($1,NULL,$2,$3,gen_random_uuid(),$4,$5,$6) RETURNING id`,[org,name,email,serviceCode,phone,stamp()])).rows[0];
+   let row;
+   if(local){
+    row=(await q(`INSERT INTO ${tables.requests}(organization_id,member_id,guest_name,guest_email,request_id,service_code,callback_phone,created_at) VALUES($1,NULL,$2,$3,gen_random_uuid(),$4,$5,$6) RETURNING id`,[org,name,email,serviceCode,phone,stamp()])).rows[0];
+   }else{
+    // One new unverified administrative contact per accepted request, not an identity match.
+    // Transaction and clinic lock prevent orphan contacts on failure or open-request replay.
+    const contact=(await q('INSERT INTO public.oa_contacts(organization_id,display_name,email,phone) VALUES($1,$2,$3,$4) RETURNING id',[org,name,email,phone])).rows[0];
+    row=(await q(`INSERT INTO ${tables.requests}(organization_id,member_id,guest_name,guest_email,guest_contact_id,request_id,service_code,callback_phone,created_at) VALUES($1,NULL,$2,$3,$4,gen_random_uuid(),$5,$6,$7) RETURNING id`,[org,name,email,contact.id,serviceCode,phone,stamp()])).rows[0];
+   }
    await event(q,row.id,row.id,'guest',null,'new');
   });
  }
@@ -95,5 +103,5 @@ export function createServiceRequestWorkflow({db,organizationId:org,mode,now=()=
    await event(q,id,actorId,'staff',from_status,to_status);return view(row);
   });
  }
- return Object.freeze({request,...(local?{guestRequest}:{}),own,queue,summary,change});
+ return Object.freeze({request,...((local||allowSyntheticPublicIntake)?{guestRequest}:{}),own,queue,summary,change});
 }

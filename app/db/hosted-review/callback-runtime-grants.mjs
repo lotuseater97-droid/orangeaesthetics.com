@@ -1,7 +1,8 @@
 // Reviewed grant-plan candidate for one dedicated clinic callback runtime login.
  // Does not connect, create accounts or execute SQL. Apply only after approval, as schema owner.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduling=false}={}){
+export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduling=false,includePublicIntake=false}={}){
+ if(typeof includePublicIntake!=='boolean'||(includePublicIntake&&!includeScheduling))throw TypeError('Explicit scheduled synthetic intake grant required');
  if(typeof includeScheduling!=='boolean')throw TypeError('Explicit scheduling grant flag required');
  if(typeof roleName!=='string'||!/^oa_[a-z0-9_]{3,59}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Explicit dedicated callback login and clinic scope required');
  const role='"'+roleName+'"',org="'"+organizationId+"'::uuid";
@@ -32,6 +33,12 @@ export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduli
  `CREATE POLICY oa_callback_event_insert ON oa_private.service_request_events FOR INSERT TO ${role} WITH CHECK (${scope} AND actor_type IN ('member','staff'));`
 ,
  // Additional privileges only when the caller deliberately selects the scheduling candidate.
+ ...(includePublicIntake?[
+  `GRANT INSERT (email,phone) ON public.oa_contacts TO ${role};`,
+  `GRANT INSERT (guest_name,guest_email,guest_contact_id) ON oa_private.service_requests TO ${role};`,
+  `CREATE POLICY oa_callback_guest_insert ON oa_private.service_requests FOR INSERT TO ${role} WITH CHECK (${scope} AND member_id IS NULL AND guest_contact_id IS NOT NULL AND status='new');`,
+  `CREATE POLICY oa_callback_guest_event_insert ON oa_private.service_request_events FOR INSERT TO ${role} WITH CHECK (${scope} AND actor_type='guest' AND actor_id=service_request_id AND from_status IS NULL AND to_status='new');`
+ ]:[]),
  ...(includeScheduling?[
   `CREATE VIEW oa_private.schedule_member_directory WITH (security_barrier=true) AS SELECT l.organization_id,l.member_id,l.contact_id,l.active,m.status,m.display_name FROM oa_private.member_business_links l JOIN orange_app.members m ON m.id=l.member_id WHERE l.organization_id=${org};`,
   `CREATE VIEW oa_private.reception_scan_evidence WITH (security_barrier=true) AS SELECT s.organization_id,s.id,s.member_id,s.scanned_at FROM oa_private.checkin_scans s JOIN oa_private.checkin_credentials c ON c.organization_id=s.organization_id AND c.member_id=s.member_id AND c.id=s.credential_id WHERE s.organization_id=${org} AND c.consumed_at=s.scanned_at AND c.revoked_at IS NULL;`,

@@ -1,5 +1,5 @@
 // Unpublished HTTP composition for callback-only member and workforce workflows.
- // No listener, external notifications, guest intake, self-scheduling or merchant calls.
+ // No listener, external notifications, real guest intake, self-scheduling or merchant calls.
 import {createHostedSubjectVerifier} from './hosted-subject-verifier.mjs';
 import {createServiceRequestWorkflow} from './service-request-workflow.mjs';
 import {BusinessError} from './business-api.mjs';
@@ -12,6 +12,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const routes=Object.freeze({
  '/api/private/session':{method:'GET',session:true},
+ '/api/appointment-request':{method:'POST',publicIntake:true},
  '/api/member/service-requests':{method:'GET',kind:'member',action:'own'},
  '/api/member/service-requests/create':{method:'POST',kind:'member',action:'request',fields:['service_code','callback_phone','request_id']},
  '/api/staff/service-requests':{method:'GET',kind:'staff',action:'queue'},
@@ -58,13 +59,13 @@ const routes=Object.freeze({
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now()}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false}={}){
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function'||!uuid.test(organizationId??''))throw TypeError('Dedicated callback database pool and clinic required');
  const origin=new URL(allowedOrigin);if(origin.protocol!=='https:'||origin.origin!==allowedOrigin||origin.username||origin.password)throw Error('Explicit HTTPS origin required');
  if(!workforce||!member||(workforce.issuer===member.issuer&&workforce.audience===member.audience))throw Error('Distinct workforce and member OIDC audiences required');
  const verifyStaff=createHostedSubjectVerifier({...workforce,requireMfa:true}),verifyMember=createHostedSubjectVerifier({...member,requireMfa:false});
  const query=(sql,values)=>pool.query(sql,values);
- const service=createServiceRequestWorkflow({db:{pool,query},organizationId,mode:'hosted',now});
+ const service=createServiceRequestWorkflow({db:{pool,query},organizationId,mode:'hosted',now,allowSyntheticPublicIntake});
  const schedule=schedulePolicy===undefined?null:createHostedStaffSchedule({db:{pool,query},organizationId,policy:schedulePolicy,now});
  const hasCheckin=checkinPool!==undefined;
  if(hasCheckin&&(!schedule||checkinPool===pool||typeof checkinPool?.query!=='function'||typeof checkinPool?.connect!=='function'))throw TypeError('Separate QR pool and schedule required');
@@ -95,12 +96,23 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
    let url;try{url=new URL(request?.url);}catch{return response(400,{error:'VALIDATION'});}
    if(url.origin!==allowedOrigin)return response(403,{error:'FORBIDDEN'});
    const route=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
-   if(!route||(route.session&&(!history||!checkin||!schedule||!retail||!time))||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.retail&&!retail)||(route.time&&!time))return response(404,{error:'NOT_FOUND'});
+   if(!route||(route.publicIntake&&!allowSyntheticPublicIntake)||(route.session&&(!history||!checkin||!schedule||!retail||!time))||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.retail&&!retail)||(route.time&&!time))return response(404,{error:'NOT_FOUND'});
    if(request.method!==route.method)return response(405,{error:'METHOD_NOT_ALLOWED'});
    const header=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const suppliedOrigin=header('origin'),site=header('sec-fetch-site');
    if((suppliedOrigin!==null&&suppliedOrigin!==allowedOrigin)||(site!==null&&!['same-origin','none'].includes(site))||(route.method==='POST'&&suppliedOrigin!==allowedOrigin))return response(403,{error:'FORBIDDEN'});
    const authorization=header('authorization');
+   if(route.publicIntake){
+    if(authorization!==null||header('cookie')!==null)return response(403,{error:'FORBIDDEN'});
+    if(url.search)return response(400,{error:'VALIDATION'});
+    if(!/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?\s*$/i.test(header('content-type')??''))return response(415,{error:'VALIDATION'});
+    const raw=request.rawBody;if(typeof raw!=='string')fail('VALIDATION','JSON body required');
+    if(Buffer.byteLength(raw,'utf8')>4096)return response(413,{error:'VALIDATION'});
+    let form;try{form=JSON.parse(raw);}catch{fail('VALIDATION','Invalid JSON');}
+    if(!form||typeof form!=='object'||Array.isArray(form)||Object.keys(form).some(k=>!['name','email','phone','service','website'].includes(k))||!['name','email','phone','service'].every(k=>typeof form[k]==='string'))fail('VALIDATION','Invalid contact-only fields');
+    await service.guestRequest({...form,website:Object.hasOwn(form,'website')?form.website:''});
+    return response(200,{message:'Received'});
+   }
    if(typeof authorization!=='string'||!authorization.startsWith('Bearer '))fail('UNAUTHENTICATED','Verified session required');
    const params=url.searchParams,keys=route.action==='queue'?['status','offset','search']:(route.query??[]);
    if([...params.keys()].some(k=>!keys.includes(k)||params.getAll(k).length!==1))fail('VALIDATION','Invalid request parameters');

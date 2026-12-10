@@ -771,3 +771,50 @@ test('complete hosted operational candidate composes all five restricted logins 
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
 });
+
+test('explicit disposable hosted public intake persists one canonical contact and callback through staff booking and arrival',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',browserWindows:true,publicIntake:true});
+ const q=db.query,origin=f.configuration.allowedOrigin,manager=await f.issue('manager'),member=await f.issue('member','member',false,'session-a');
+ let clock=f.at;
+ const app=await createHostedOperationalApplication({...f.configuration,now:()=>clock});
+ const disabled=await createHostedOperationalApplication({...f.configuration,allowSyntheticPublicIntake:false});
+ const form={name:'Demo Customer Hosted',email:'demo-hosted@example.invalid',phone:'202-555-0104',service:'Laser',website:''};
+ async function call(path,body,token,extra={},target=app){
+  const res=await target.handle(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin,'content-type':'application/json'}),...extra},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+  return {status:res.status,json:await res.json(),cache:res.headers.get('cache-control')};
+ }
+ const intake='/api/appointment-request';
+ assert.equal((await call(intake,form,null,{},disabled)).status,404);
+ assert.equal((await call(intake,form,null,{origin:'https://other.example.invalid'})).status,403);
+ assert.equal((await call(intake,form,member)).status,403);
+ assert.equal((await call(intake,{...form,medical_notes:'invented'})).status,400);
+ assert.equal((await call(intake,{...form,name:'Not Synthetic'})).status,400);
+ assert.equal((await call(intake,{...form,website:'bot'})).status,200);
+ const attempts=await Promise.all([call(intake,form),call(intake,form)]);
+ for(const attempt of attempts)assert.deepEqual(attempt,{status:200,json:{message:'Received'},cache:'no-store'});
+ const saved=(await q("SELECT r.id,r.guest_contact_id,c.display_name,c.email,c.phone FROM oa_private.service_requests r JOIN public.oa_contacts c ON c.organization_id=r.organization_id AND c.id=r.guest_contact_id WHERE r.organization_id=$1 AND r.member_id IS NULL",[f.ids.org])).rows;
+ assert.equal(saved.length,1);assert.equal(saved[0].display_name,form.name);assert.equal(saved[0].email,form.email);assert.equal(saved[0].phone,form.phone);
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_contacts WHERE organization_id=$1",[f.ids.org])).rows[0].n,2);
+ assert.equal((await q("SELECT count(*)::int AS n FROM oa_private.service_request_events WHERE service_request_id=$1 AND actor_type='guest'",[saved[0].id])).rows[0].n,1);
+ assert.equal((await q("SELECT count(*)::int AS n FROM orange_app.members")).rows[0].n,1);
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_appointments WHERE organization_id=$1",[f.ids.org])).rows[0].n,1);
+ assert.equal((await call('/api/staff/service-requests',undefined,member)).status,401);
+ const queue=await call('/api/staff/service-requests',undefined,manager);
+ assert.equal(queue.status,200);assert.equal(queue.json.requests.records.find(r=>r.id===saved[0].id)?.source,'public_guest');
+ const id=saved[0].id;
+ assert.equal((await call('/api/staff/service-requests/change',{id,from_status:'new',to_status:'contacted'},manager)).status,200);
+ const slots=await call('/api/staff/service-requests/slots?id='+id+'&date='+f.bookDate,undefined,manager);
+ assert.equal(slots.status,200);assert.ok(slots.json.options.slots.length>0);
+ const slot=slots.json.options.slots[0];
+ const booking=await call('/api/staff/service-requests/book',{id,starts_at:slot.start_at,resource:slot.resource,agreed:true},manager);
+ assert.equal(booking.status,200);
+ const appointment=booking.json.appointment.id;
+ assert.equal((await q('SELECT contact_id FROM public.oa_appointments WHERE id=$1',[appointment])).rows[0].contact_id,saved[0].guest_contact_id);
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_contacts WHERE organization_id=$1",[f.ids.org])).rows[0].n,2);
+ clock=Date.parse(slot.start_at);
+ assert.equal((await call('/api/staff/reception/arrive',{appointment_id:appointment,scan_id:null,reviewed:true},manager)).status,200);
+ assert.equal((await q("SELECT count(*)::int AS n FROM oa_private.appointment_arrivals WHERE appointment_id=$1",[appointment])).rows[0].n,1);
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_payments")).rows[0].n,0);
+ assert.equal((await q("SELECT count(*)::int AS n FROM orange_app.payment_events")).rows[0].n,0);
+});

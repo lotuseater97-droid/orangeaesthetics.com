@@ -1,5 +1,5 @@
 // One unpublished HTTP request composition for all verified operational candidates.
-// No listener, credentials, synthetic browser login, public intake, merchant or payroll provider.
+// No listener, credentials, synthetic browser login, real public intake, merchant or payroll provider.
 // Server-owned configuration only. Validate actual database login identity before accepting requests.
 import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
 const domains=Object.freeze({
@@ -10,8 +10,9 @@ const domains=Object.freeze({
  time:{required:'oa_private.staff_time_states',denied:['oa_private.checkin_credentials','oa_private.service_requests','oa_private.history_grants','oa_private.retail_cost_allocations']}
 });
 const response=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
-export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now}={}){
+export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false}={}){
  if(mode!=='review_candidate'||typeof database!=='string'||!database||typeof databases!=='object'||databases===null||Object.keys(databases).length!==5||schedulePolicy===undefined)throw TypeError('Explicit complete hosted review configuration required');
+ if(typeof allowSyntheticPublicIntake!=='boolean'||(allowSyntheticPublicIntake&&!/^oa_fixture_[a-z0-9_]+$/.test(database)))throw TypeError('Synthetic intake requires a disposable database');
  const actualRoles=new Set(),pools={};
  for(const [name,domain] of Object.entries(domains)){
   const config=databases[name];
@@ -25,7 +26,7 @@ export async function createHostedOperationalApplication({mode,database,database
   if(access?.required!==true||access.forbidden!==false)throw Error('Unsafe operational database privileges');
   actualRoles.add(identity.role);pools[name]=config.pool;
  }
- const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now});
+ const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake});
  return Object.freeze({async handle(request){
   if(!(request instanceof Request))return response(400,'VALIDATION');
   if(request.signal.aborted)return response(400,'VALIDATION');

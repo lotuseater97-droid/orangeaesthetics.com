@@ -20,6 +20,10 @@ CREATE TABLE oa_private.service_requests (
  member_id uuid,
  guest_name text,
  guest_email text,
+ -- Nullable for historical unlinked guest requests. Never link by unverified email.
+ guest_contact_id uuid,
+ CHECK (member_id IS NULL OR guest_contact_id IS NULL),
+ FOREIGN KEY(organization_id,guest_contact_id) REFERENCES public.oa_contacts(organization_id,id),
  is_guest boolean GENERATED ALWAYS AS (member_id IS NULL) STORED,
  CHECK ((member_id IS NOT NULL AND guest_name IS NULL AND guest_email IS NULL) OR
         (member_id IS NULL AND guest_name IS NOT NULL AND length(guest_name) BETWEEN 2 AND 100
