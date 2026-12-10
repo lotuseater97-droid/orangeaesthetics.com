@@ -11,6 +11,7 @@ const localFixtures=new WeakSet();
 export const isDisposablePostgres=value=>localFixtures.has(value);
 const sqlPaths=Object.freeze(['db/local-postgres-bootstrap.sql','business-schema.staging.sql','idempotency-migration.staging.sql','invoice-pricing-migration.staging.sql','booking-reservations.staging.sql','db/local-member-fixture.sql','db/local-member-dashboard-fixture.sql','db/local-member-cart-fixture.sql','db/local-guest-retail-fixture.sql','db/local-checkin-fixture.sql','db/local-appointment-fixture.sql','db/local-staff-time-fixture.sql']);
 export const localSqlPaths=()=>[...sqlPaths];
+const hostedCandidatePaths=Object.freeze(['db/hosted-review/orange-app-forward-baseline.sql','db/hosted-review/business-core.sql']);
 export function requireDisposableConfig(env=process.env){
  if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');
  if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');
@@ -23,8 +24,10 @@ async function transaction(pool,work){
  catch(error){try{await c.query('ROLLBACK');}catch{discard=true;}throw error;}
  finally{c.release(discard);}
 }
-export async function startDisposablePostgres({env=process.env}={}){
+export async function startDisposablePostgres({env=process.env,schemaMode='local-demo'}={}){
  const config=requireDisposableConfig(env);
+ if(!['local-demo','hosted-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
+ const selectedPaths=schemaMode==='local-demo'?sqlPaths:hostedCandidatePaths;
  const admin=new Pool(config);
  let database,owner,createdDatabase=false,createdOwner=false,pool,inspectionPool,closed=false;
  const close=async()=>{
@@ -66,7 +69,7 @@ export async function startDisposablePostgres({env=process.env}={}){
   inspectionPool=new Pool({...config,database,max:2});
   const identity=await pool.query('SELECT current_database() AS db,current_user AS usr,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user');
   if(identity.rows[0]?.db!==database||identity.rows[0]?.usr!==owner||identity.rows[0]?.rolsuper!==false||identity.rows[0]?.rolbypassrls!==false)throw Error('Unsafe fixture application role');
-  const sources=await Promise.all(sqlPaths.map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')));
+  const sources=await Promise.all(selectedPaths.map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')));
   const migrate=()=>transaction(pool,async client=>{for(const sql of sources)await client.query(sql);});
   await migrate();
   // Separate admin connection only for SET LOCAL ROLE negative browser tests.
@@ -79,7 +82,7 @@ export async function startDisposablePostgres({env=process.env}={}){
     return work((sql,values=[])=>client.query(sql,values));
    });
   };
-  const fixture=Object.freeze({mode:'disposable-postgres',database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close});
-  localFixtures.add(fixture);return fixture;
+  const fixture=Object.freeze({mode:'disposable-postgres',schemaMode,database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close});
+  if(schemaMode==='local-demo')localFixtures.add(fixture);return fixture;
  }catch(error){try{await close();}catch(cleanup){throw new AggregateError([error,cleanup],'Fixture setup and teardown failed');}throw error;}
 }

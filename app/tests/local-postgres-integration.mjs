@@ -3,6 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
+import {generateKeyPair,SignJWT} from 'jose';
+import {createHostedBusinessCore} from '../lib/hosted-business-core.mjs';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
 import {createPostgresBusinessWriteStack} from '../lib/postgres-business-write-stack.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
@@ -130,4 +132,62 @@ test('real PostgreSQL business schemas, protected read/write workflows and durab
   const newClient=await db.pool.connect();try{assert.equal((await newClient.query('SELECT status FROM public.oa_expenses WHERE id=$1',[expense])).rows[0].status,'approved');}finally{newClient.release();}
  });
  console.log('Disposable PostgreSQL verified: staged business schema reapply, browser role denial, tenant/assignment isolation, concurrent financial idempotency, atomic audit rollback, price snapshots, reconciliation, reservation exclusion, and durable records.');
+});
+
+test('schema-only recovered baseline and hosted business core compose under signed workforce auth',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-candidate'});t.after(()=>db.close());
+ const q=db.query,scalar=async(sql,params=[])=>Object.values((await q(sql,params)).rows[0])[0];
+ assert.equal(await scalar("SELECT count(*)::int FROM information_schema.tables WHERE table_schema='orange_app' AND table_type='BASE TABLE'"),10);
+ assert.equal(await scalar("SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='orange_app'"),7);
+ assert.equal(await scalar("SELECT count(*)::int FROM pg_indexes WHERE schemaname='orange_app'"),22);
+ assert.equal(await scalar("SELECT count(*)::int FROM information_schema.tables WHERE table_schema='public' AND left(table_name,3)='oa_'"),17);
+ assert.equal(await scalar("SELECT count(*)::int FROM information_schema.tables WHERE table_schema='oa_private'"),1);
+ assert.equal(await scalar("SELECT to_regclass('auth.users')"),null);
+ assert.equal(await scalar('SELECT count(*)::int FROM orange_app.members'),0);
+ assert.equal(await scalar('SELECT count(*)::int FROM orange_app.audit_events'),0);
+ for(const role of ['anon','authenticated']){
+  await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT * FROM orange_app.members')),{code:'42501'});
+  await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT * FROM oa_private.workforce_identities')),{code:'42501'});
+  await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT * FROM public.oa_expenses')),{code:'42501'});
+ }
+ const issuer='https://identity.example.invalid',audience='orange-business-test',allowedOrigin='https://clinic.example.invalid';
+ const {publicKey,privateKey}=await generateKeyPair('RS256');
+ const issue=({subject='demo-owner',mfa=true,expires='5m',tokenIssuer=issuer,tokenAudience=audience,extras={}}={})=>new SignJWT({...extras,amr:mfa?['pwd','mfa']:['pwd']}).setProtectedHeader({alg:'RS256'}).setSubject(subject).setIssuer(tokenIssuer).setAudience(tokenAudience).setIssuedAt().setExpirationTime(expires).sign(privateKey);
+ await q("INSERT INTO public.oa_organizations(id,name) VALUES ($1,'Demo A'),($2,'Demo B')",[i.org,i.other]);
+ for(const [user,org,role,subject] of [[i.owner,i.org,'owner','demo-owner'],[i.clinician,i.org,'clinician','demo-clinician'],[i.otherOwner,i.other,'owner','demo-other']]){
+  await q('INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES ($1,$2,$3,true)',[user,issuer,subject]);
+  await q('INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES ($1,$2,$3)',[org,user,role]);
+ }
+ await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES ($1,$2,'Demo contact A'),($3,$4,'Demo contact B')",[i.contact,i.org,i.otherContact,i.other]);
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES ($1,$2,'Demo vendor A')",[i.vendor,i.org]);
+ await q("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents) VALUES ($1,'fixture-service','Demo service',5000)",[i.org]);
+ await q("INSERT INTO public.oa_appointments(id,organization_id,contact_id,service_code,requested_at,assigned_to) VALUES ($1,$2,$3,'fixture-service',now(),$4),($5,$2,$3,'fixture-service',now(),$6),($7,$8,$9,'fixture-service',now(),$10)",[i.a1,i.org,i.contact,i.clinician,i.a2,i.owner,i.otherAppointment,i.other,i.otherContact,i.otherOwner]);
+ const core=createHostedBusinessCore({pool:db.pool,issuer,audience,jwksUrl:issuer+'/jwks',organizationId:i.org,allowedOrigin,keySet:publicKey});
+ const read=async(token,collection='appointments',headers={},method='GET')=>{const result=await core.handleRead({method,url:allowedOrigin+'/api/owner/records?collection='+collection,headers:{...(token?{authorization:'Bearer '+token}:{}),...headers}});return {status:result.status,headers:result.headers,json:JSON.parse(result.body)};};
+ const owner=await issue(),clinician=await issue({subject:'demo-clinician',extras:{role:'owner',organization_id:i.other}});
+ assert.equal((await read()).status,401);
+ assert.equal((await read(await issue({mfa:false}))).status,401);
+ assert.equal((await read(await issue({subject:'demo-other'}))).status,401);
+ assert.equal((await read(await issue({tokenIssuer:'https://untrusted.example.invalid'}))).status,401);
+ assert.equal((await read(await issue({tokenAudience:'untrusted'}))).status,401);
+ assert.equal((await read(await issue({expires:'-10m'}))).status,401);
+ assert.equal((await read(owner,'appointments',{origin:'https://untrusted.example.invalid'})).status,403);
+ assert.equal((await read(owner,'appointments',{},'POST')).status,405);
+ const owned=await read(owner);assert.equal(owned.status,200);assert.equal(owned.headers['cache-control'],'no-store');
+ assert.deepEqual(new Set(owned.json.records.map(x=>x.id)),new Set([i.a1,i.a2]));
+ assert.deepEqual((await read(clinician)).json.records.map(x=>x.id),[i.a1]);
+ assert.equal((await read(clinician,'invoices')).status,403);
+ const expense=await core.createExpenseDraft({token:owner,payload:{vendor_id:i.vendor,category:'supplies',amount_cents:1234,incurred_on:'2026-12-09'},idempotency_key:'hosted_core_expense_001'});
+ assert.equal(expense.status,'draft');
+ assert.equal((await core.createExpenseDraft({token:owner,payload:{vendor_id:i.vendor,category:'supplies',amount_cents:1234,incurred_on:'2026-12-09'},idempotency_key:'hosted_core_expense_001'})).id,expense.id);
+ const invoice=await core.createInvoiceDraft({token:owner,payload:{customer_id:i.contact,currency:'USD',line_items:[{code:'fixture-service',quantity:2}]},idempotency_key:'hosted_core_invoice_001'});
+ assert.equal(invoice.status,'draft');assert.equal(invoice.total_cents,10000);
+ await assert.rejects(()=>core.createExpenseDraft({token:clinician,payload:{vendor_id:i.vendor,category:'supplies',amount_cents:1,incurred_on:'2026-12-09'},idempotency_key:'hosted_core_forbidden_001'}),{code:'FORBIDDEN'});
+ assert.equal(await scalar('SELECT count(*)::int FROM public.oa_payments'),0);
+ assert.equal(await scalar('SELECT count(*)::int FROM orange_app.payment_events'),0);
+ await q('UPDATE oa_private.workforce_identities SET active=false WHERE id=$1',[i.owner]);
+ assert.equal((await read(owner)).status,401);
+ await assert.rejects(()=>db.migrate(),{code:'42P06'});
+ assert.equal(await scalar('SELECT count(*)::int FROM public.oa_expenses'),1);
+ assert.equal(await scalar('SELECT count(*)::int FROM public.oa_invoices'),1);
 });
