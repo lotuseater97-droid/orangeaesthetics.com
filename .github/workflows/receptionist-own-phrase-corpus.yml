@@ -47,25 +47,24 @@ jobs:
           echo '012ad00df83d29fe7e73088f26cf67e5bb3593ceae4c30d8163139594c12dcbb  /tmp/oa-phrase-plan/frontend.json' | sha256sum -c -
           echo 'a91ae923fa1812567462d80edd69e3b56fe545c5a486be2accb9eb164557881d  /tmp/oa-phrase-plan/questions.json' | sha256sum -c -
           python -c 'import sys; sys.path.insert(0,"app/receptionist"); import oa_phrase_speech; print("OA_PHRASE_IMPORT_OK")'
-      - name: Validate optional resume identifier
+      - name: Validate exact prior partial corpus identifier
         env:
-          RUN_ID: ${{ inputs.resume_run }}
+          RUN_ID: ${{ inputs.resume_run || '48516942619' }}
         run: '[[ -z "$RUN_ID" || "$RUN_ID" =~ ^[0-9]+$ ]]'
       - uses: actions/download-artifact@v4
-        if: inputs.resume_run != ''
         with:
           name: oa-own-phrase-native-corpus
-          run-id: ${{ inputs.resume_run }}
+          run-id: ${{ inputs.resume_run || '48516942619' }}
           github-token: ${{ github.token }}
           path: /tmp/oa-phrase-corpus
-      - name: Generate new complete-question and approved-response training audio
+      - name: Verify response retry and exact predecessor shard reuse
+        run: python app/receptionist/oa_phrase_resume_tests.py
+      - name: Resume only missing complete-question and approved-response voice profiles
         timeout-minutes: 23
         env:
-          RUN_ID: ${{ inputs.resume_run }}
+          RUN_ID: ${{ inputs.resume_run || '48516942619' }}
         run: |
-          args=()
-          [ -z "$RUN_ID" ] || args=(--resume)
-          python app/receptionist/oa_phrase_speech.py --synthetic --plan /tmp/oa-phrase-plan --assets /tmp/oa-phrase-voices --out /tmp/oa-phrase-corpus "${args[@]}"
+          python app/receptionist/oa_phrase_speech.py --synthetic --plan /tmp/oa-phrase-plan --assets /tmp/oa-phrase-voices --out /tmp/oa-phrase-corpus --resume
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -5,10 +5,12 @@ No V9 or existing short-phrase corpus regeneration; own future training data.
 import argparse
 import json
 import hashlib
+import io
+import wave
 import shutil
 import tempfile
 from pathlib import Path
-from oa_sequence_corpus import assets,render_native
+from oa_sequence_corpus import assets,render_native,native_wave
 from oa_sequence import np,features,digest,canonical_hash
 from oa_phrase_frontend import Frontend
 from custom_speech_v2_train import augment_v2
@@ -17,6 +19,10 @@ PLAN={"en":[("en_US-ljspeech-medium",0),("en_GB-vctk-medium",0)],
       "es":[("es_MX-ald-medium",0),("es_ES-sharvard-medium",0)]}
 SCHEMA="oa-full-question-response-native-v1"
 MAX_BYTES=180*1024*1024
+# Only the exact verified predecessor can be reused across this repair. All
+# source, text, frontend, row-plan and file hashes must still match.
+PRIOR_CODE_SHA="030ce432adaa3d21bf599aff48c7c55e9815cb519cf63918d954169a74cdf437"
+RESPONSE_LENGTH_SCALES=(.88,.74,.62)
 def hash_bytes(b):return hashlib.sha256(b).hexdigest()
 def plan_rows(front,questions,lang):
     # Same question text never appears as multiple acoustic targets.
@@ -45,13 +51,38 @@ def verify_shard(path,ident,rows):
         p=path/name
         if p.is_symlink() or not 0<p.stat().st_size<=MAX_BYTES or digest(p)!=m["files"][name]:raise ValueError("Changed profile file "+name)
     return m
+def response_native(voice,sid,text,retry):
+    """Retry an unchanged response at a bounded speaking rate, not a phone clip.
+
+    Unlike recognition examples, native TTS targets do not require conversion
+    to 8 kHz or synthetic telephone endpoint quality checks. Never truncate
+    text or a waveform to fit the established 8-second spectral bound.
+    """
+    from piper_tts import SynthesisConfig
+    if not 1<=retry<=len(RESPONSE_LENGTH_SCALES):raise ValueError("Invalid response retry")
+    scale=RESPONSE_LENGTH_SCALES[retry-1]
+    out=io.BytesIO()
+    with wave.open(out,"wb") as w:
+        voice.synthesize_wav(text,w,syn_config=SynthesisConfig(speaker_id=sid,length_scale=scale,noise_scale=.5,noise_w_scale=.333))
+    raw,rate=native_wave(out.getvalue())
+    x=waveform(raw,rate)
+    return raw,rate,None,{"nativeResponseRetry":True,"lengthScale":scale,"nativeRms":float(np.sqrt(np.mean(x*x)))}
+def reusable_shard(out,ident,rows):
+    for code in (ident["codeSha256"],PRIOR_CODE_SHA):
+        candidate={**ident,"codeSha256":code}
+        folder=out/"shards"/canonical_hash(candidate)
+        if folder.exists():
+            if folder.is_symlink():raise ValueError("Unsafe preserved profile")
+            return verify_shard(folder,candidate,rows)
+    return None
 def generate(out,root,lang,name,sid,source,rows,front_sha,phone_count):
     from piper_tts import PiperVoice
     ident={"synthetic":True,"schema":SCHEMA,"lang":lang,"voice":f"piper:{name}:{sid}","source":source,
            "frontendSha256":front_sha,"rowsSha256":canonical_hash(rows),"codeSha256":digest(Path(__file__))}
     folder=out/"shards"/canonical_hash(ident)
-    if folder.exists():
-        r=verify_shard(folder,ident,rows);print("OA_PHRASE_SHARD "+json.dumps({"reused":True,**r}),flush=True);return r
+    r=reusable_shard(out,ident,rows)
+    if r is not None:
+        print("OA_PHRASE_SHARD "+json.dumps({"reused":True,**r}),flush=True);return r
     folder.parent.mkdir(parents=True,exist_ok=True);tmp=Path(tempfile.mkdtemp(prefix=".partial-",dir=folder.parent))
     voice=PiperVoice.load(str(root/(name+".onnx")),use_cuda=False);rng=np.random.default_rng(int(canonical_hash(ident)[:16],16))
     meta=[];frames=[];mels=[];linears=[];noff=foff=soff=0
@@ -62,7 +93,10 @@ def generate(out,root,lang,name,sid,source,rows,front_sha,phone_count):
                 need=len(q["phones"])+sum(a==b for a,b in zip(q["phones"],q["phones"][1:]))
                 for retry in range(4):
                     try:
-                        raw,rate,prepared,quality=render_native(name,sid,voice,q["text"],rng,retry)
+                        if q["kind"]=="response" and retry:
+                            raw,rate,prepared,quality=response_native(voice,sid,q["text"],retry)
+                        else:
+                            raw,rate,prepared,quality=render_native(name,sid,voice,q["text"],rng,retry)
                         if q["kind"]=="question":
                             seqs=[]
                             for cond in ("clean","phone12db"):
