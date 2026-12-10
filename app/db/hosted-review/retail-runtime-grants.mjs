@@ -1,0 +1,92 @@
+// Dedicated retail runtime for one clinic. Generates review SQL; does not connect or create roles.
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function hostedRetailGrantPlan({roleName,organizationId}={}){
+ if(typeof roleName!=='string'||!/^oa_[a-z0-9_]{3,59}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Dedicated retail login and clinic required');
+ const role='"'+roleName+'"',org="'"+organizationId+"'::uuid",scope='organization_id='+org;
+ const names=['retail_pickups','retail_reserved_items','retail_stock_receipts','retail_handoffs','retail_handoff_items'];
+ return [
+ `DO $review$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='${roleName}' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit)
+ OR EXISTS(SELECT 1 FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.member WHERE r.rolname='${roleName}')
+ OR NOT EXISTS(SELECT 1 FROM public.oa_organizations WHERE id=${org})
+ OR has_table_privilege('${roleName}','orange_app.orders','SELECT')
+ OR has_table_privilege('${roleName}','public.oa_payments','SELECT')
+ OR has_table_privilege('${roleName}','oa_private.checkin_credentials','SELECT')
+ OR has_table_privilege('${roleName}','public.oa_appointments','UPDATE')
+ THEN RAISE EXCEPTION 'Unsafe retail runtime role'; END IF;
+ END $review$;`,
+ `CREATE VIEW oa_private.retail_catalog WITH (security_barrier=true) AS SELECT sku,name FROM orange_app.catalog_items WHERE kind='retail' AND active;`,
+ `CREATE VIEW oa_private.retail_pickup_status WITH (security_barrier=true) AS SELECT p.organization_id,p.invoice_id,p.order_id,p.member_id,p.admitted_at,c.display_name AS customer_label,h.fulfilled_at,
+  (i.status='paid' AND i.balance_cents=0 AND i.total_cents>0 AND
+   (SELECT COALESCE(sum(y.amount_cents),0) FROM public.oa_payments y WHERE y.organization_id=p.organization_id AND y.invoice_id=p.invoice_id AND y.status='succeeded')=i.total_cents
+   AND NOT EXISTS(SELECT 1 FROM public.oa_payments y WHERE y.organization_id=p.organization_id AND y.invoice_id=p.invoice_id AND y.status IN ('pending','refunded'))
+   AND (p.order_id IS NULL OR (o.status='paid' AND EXISTS(SELECT 1 FROM orange_app.payment_events e WHERE e.order_id=o.id AND e.processor='stripe' AND e.event_type='checkout.session.completed')))) AS settlement_recorded
+ FROM oa_private.retail_pickups p JOIN public.oa_contacts c ON c.organization_id=p.organization_id AND c.id=p.contact_id
+ JOIN public.oa_invoices i ON i.organization_id=p.organization_id AND i.id=p.invoice_id
+ LEFT JOIN orange_app.orders o ON o.id=p.order_id LEFT JOIN oa_private.retail_handoffs h ON h.organization_id=p.organization_id AND h.invoice_id=p.invoice_id WHERE p.organization_id=${org};`,
+ // The only privileged read/lock function: fixed clinic, safe search path, exact invoice and
+ // optional already-recorded canonical order. No finance writes or arbitrary SQL.
+ `CREATE FUNCTION oa_private.lock_retail_settlement(p_invoice uuid,p_order uuid) RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $settlement$
+ DECLARE v_org constant uuid:=${org}; inv public.oa_invoices%ROWTYPE; ord orange_app.orders%ROWTYPE;
+ v_member uuid; v_contact uuid; v_total numeric; v_paid numeric; v_lines jsonb; v_order_lines jsonb;
+ BEGIN
+  SELECT * INTO inv FROM public.oa_invoices WHERE organization_id=v_org AND id=p_invoice FOR UPDATE;
+  IF NOT FOUND OR inv.status<>'paid' OR inv.balance_cents<>0 OR inv.total_cents<=0 OR inv.currency<>'USD' THEN RETURN NULL; END IF;
+  PERFORM 1 FROM public.oa_contacts WHERE organization_id=v_org AND id=inv.contact_id FOR SHARE;
+  PERFORM 1 FROM public.oa_payments WHERE organization_id=v_org AND invoice_id=p_invoice FOR UPDATE;
+  PERFORM 1 FROM public.oa_invoice_lines WHERE organization_id=v_org AND invoice_id=p_invoice FOR UPDATE;
+  SELECT COALESCE(sum(amount_cents),0) INTO v_paid FROM public.oa_payments WHERE organization_id=v_org AND invoice_id=p_invoice AND status='succeeded';
+  IF v_paid<>inv.total_cents OR EXISTS(SELECT 1 FROM public.oa_payments WHERE organization_id=v_org AND invoice_id=p_invoice AND status IN ('pending','refunded')) THEN RETURN NULL; END IF;
+  SELECT COALESCE(sum(total_cents),0) INTO v_total FROM public.oa_invoice_lines WHERE organization_id=v_org AND invoice_id=p_invoice;
+  IF v_total<>inv.total_cents OR EXISTS(SELECT 1 FROM public.oa_invoice_lines l LEFT JOIN orange_app.catalog_items c ON c.sku=l.service_code WHERE l.organization_id=v_org AND l.invoice_id=p_invoice AND (c.kind IS DISTINCT FROM 'retail' OR l.total_cents<>l.quantity::numeric*l.unit_price_cents)) THEN RETURN NULL; END IF;
+  SELECT jsonb_agg(to_jsonb(x) ORDER BY x.sku) INTO v_lines FROM (
+   SELECT service_code AS sku,sum(quantity)::int AS quantity FROM public.oa_invoice_lines WHERE organization_id=v_org AND invoice_id=p_invoice GROUP BY service_code) x;
+  IF v_lines IS NULL OR jsonb_array_length(v_lines)>50 OR EXISTS(SELECT 1 FROM jsonb_to_recordset(v_lines) x(sku text,quantity int) WHERE x.quantity NOT BETWEEN 1 AND 100) THEN RETURN NULL; END IF;
+  IF p_order IS NULL THEN
+   IF EXISTS(SELECT 1 FROM oa_private.member_business_links WHERE organization_id=v_org AND contact_id=inv.contact_id) THEN RETURN NULL; END IF;
+  ELSE
+   SELECT * INTO ord FROM orange_app.orders WHERE id=p_order FOR UPDATE;
+   IF NOT FOUND OR ord.status<>'paid' OR ord.currency<>'USD' OR ord.total_cents<>inv.total_cents THEN RETURN NULL; END IF;
+   SELECT l.member_id,l.contact_id INTO v_member,v_contact FROM oa_private.member_business_links l JOIN orange_app.members m ON m.id=l.member_id
+    WHERE l.organization_id=v_org AND l.member_id=ord.member_id AND l.active AND m.status='active' FOR SHARE OF l,m;
+   IF NOT FOUND OR v_contact IS DISTINCT FROM inv.contact_id THEN RETURN NULL; END IF;
+   PERFORM 1 FROM orange_app.order_items WHERE order_id=p_order FOR UPDATE;
+   PERFORM 1 FROM orange_app.payment_events WHERE order_id=p_order FOR SHARE;
+   IF NOT EXISTS(SELECT 1 FROM orange_app.payment_events WHERE order_id=p_order AND processor='stripe' AND event_type='checkout.session.completed') OR
+    EXISTS(SELECT 1 FROM orange_app.order_items l JOIN orange_app.catalog_items c ON c.id=l.catalog_item_id WHERE l.order_id=p_order AND c.kind<>'retail') THEN RETURN NULL; END IF;
+   SELECT COALESCE(sum(quantity::numeric*unit_price_cents),0) INTO v_total FROM orange_app.order_items WHERE order_id=p_order;
+   IF v_total<>ord.total_cents THEN RETURN NULL; END IF;
+   SELECT jsonb_agg(to_jsonb(x) ORDER BY x.sku) INTO v_order_lines FROM (
+    SELECT c.sku,sum(l.quantity)::int AS quantity FROM orange_app.order_items l JOIN orange_app.catalog_items c ON c.id=l.catalog_item_id WHERE l.order_id=p_order GROUP BY c.sku) x;
+   IF v_order_lines IS DISTINCT FROM v_lines THEN RETURN NULL; END IF;
+   -- Equal aggregate quantities and total are insufficient if per-SKU prices differ.
+   IF EXISTS(
+    (SELECT service_code,unit_price_cents,sum(quantity) FROM public.oa_invoice_lines WHERE organization_id=v_org AND invoice_id=p_invoice GROUP BY service_code,unit_price_cents
+     EXCEPT SELECT c.sku,l.unit_price_cents,sum(l.quantity) FROM orange_app.order_items l JOIN orange_app.catalog_items c ON c.id=l.catalog_item_id WHERE l.order_id=p_order GROUP BY c.sku,l.unit_price_cents)
+    UNION ALL
+    (SELECT c.sku,l.unit_price_cents,sum(l.quantity) FROM orange_app.order_items l JOIN orange_app.catalog_items c ON c.id=l.catalog_item_id WHERE l.order_id=p_order GROUP BY c.sku,l.unit_price_cents
+     EXCEPT SELECT service_code,unit_price_cents,sum(quantity) FROM public.oa_invoice_lines WHERE organization_id=v_org AND invoice_id=p_invoice GROUP BY service_code,unit_price_cents)
+   ) THEN RETURN NULL; END IF;
+  END IF;
+  RETURN jsonb_build_object('contact_id',inv.contact_id,'member_id',v_member,'items',v_lines);
+ END $settlement$;`,
+ 'REVOKE ALL ON FUNCTION oa_private.lock_retail_settlement(uuid,uuid) FROM PUBLIC;',
+ 'REVOKE ALL ON oa_private.retail_catalog,oa_private.retail_pickup_status FROM PUBLIC;',
+ `GRANT USAGE ON SCHEMA oa_private,public TO ${role};`,
+ `GRANT SELECT ON oa_private.callback_staff_directory,oa_private.retail_catalog,oa_private.retail_pickup_status TO ${role};`,
+ `GRANT EXECUTE ON FUNCTION oa_private.lock_retail_settlement(uuid,uuid) TO ${role};`,
+ ...names.flatMap(name=>[
+  `GRANT SELECT,INSERT ON oa_private.${name} TO ${role};`,
+  `CREATE POLICY oa_retail_select ON oa_private.${name} FOR SELECT TO ${role} USING (${scope});`,
+  `CREATE POLICY oa_retail_insert ON oa_private.${name} FOR INSERT TO ${role} WITH CHECK (${scope});`
+ ]),
+ `GRANT SELECT ON public.oa_inventory_items,public.oa_inventory_movements TO ${role};`,
+ `GRANT INSERT (organization_id,sku,description) ON public.oa_inventory_items TO ${role};`,
+ `GRANT INSERT (organization_id,item_id,quantity_delta,reason,created_at) ON public.oa_inventory_movements TO ${role};`,
+ `CREATE POLICY oa_retail_select ON public.oa_inventory_items FOR SELECT TO ${role} USING (${scope});`,
+ `CREATE POLICY oa_retail_insert ON public.oa_inventory_items FOR INSERT TO ${role} WITH CHECK (${scope} AND EXISTS(SELECT 1 FROM oa_private.retail_catalog c WHERE c.sku=oa_inventory_items.sku));`,
+ `CREATE POLICY oa_retail_select ON public.oa_inventory_movements FOR SELECT TO ${role} USING (${scope});`,
+ `CREATE POLICY oa_retail_insert ON public.oa_inventory_movements FOR INSERT TO ${role} WITH CHECK (${scope} AND ((reason='retail_receipt' AND quantity_delta>0) OR (reason='retail_handoff' AND quantity_delta<0)));`
+ ];
+}

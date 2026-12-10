@@ -15,12 +15,13 @@ const hostedCandidatePaths=Object.freeze(['db/hosted-review/orange-app-forward-b
 const hostedCallbackPaths=Object.freeze([...hostedCandidatePaths,'db/hosted-review/business-callbacks.sql']);
 const hostedSchedulePaths=Object.freeze([...hostedCallbackPaths,'db/hosted-review/business-scheduling.sql']);
 const hostedCheckinPaths=Object.freeze([...hostedSchedulePaths,'db/hosted-review/business-checkin.sql']);
+const hostedRetailPaths=Object.freeze([...hostedCheckinPaths,'db/hosted-review/business-retail.sql']);
 export function requireDisposableConfig(env=process.env){
  if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');
  if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');
  return Object.freeze({host:'127.0.0.1',port:55432,database:controlDatabase,user:adminUser,password:adminPassword,ssl:false,connectionTimeoutMillis:5000,statement_timeout:15000,query_timeout:20000,max:4});
 }
-const safeName=value=>{if(!/^oa_fixture_(?:db|owner|runtime|checkin|history)_[a-f0-9]{24}$/.test(value))throw Error('Invalid generated fixture identity');return '"'+value+'"';};
+const safeName=value=>{if(!/^oa_fixture_(?:db|owner|runtime|checkin|history|retail)_[a-f0-9]{24}$/.test(value))throw Error('Invalid generated fixture identity');return '"'+value+'"';};
 async function transaction(pool,work){
  const c=await pool.connect();let discard=false;
  try{await c.query('BEGIN');const result=await work(c);await c.query('COMMIT');return result;}
@@ -29,14 +30,14 @@ async function transaction(pool,work){
 }
 export async function startDisposablePostgres({env=process.env,schemaMode='local-demo'}={}){
  const config=requireDisposableConfig(env);
- if(!['local-demo','hosted-candidate','hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
- const selectedPaths=schemaMode==='local-demo'?sqlPaths:['hosted-checkin-candidate','hosted-membership-candidate'].includes(schemaMode)?hostedCheckinPaths:schemaMode==='hosted-schedule-candidate'?hostedSchedulePaths:schemaMode==='hosted-callback-candidate'?hostedCallbackPaths:hostedCandidatePaths;
+ if(!['local-demo','hosted-candidate','hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
+ const selectedPaths=schemaMode==='local-demo'?sqlPaths:schemaMode==='hosted-retail-candidate'?hostedRetailPaths:['hosted-checkin-candidate','hosted-membership-candidate'].includes(schemaMode)?hostedCheckinPaths:schemaMode==='hosted-schedule-candidate'?hostedSchedulePaths:schemaMode==='hosted-callback-candidate'?hostedCallbackPaths:hostedCandidatePaths;
  const admin=new Pool(config);
- let database,owner,runtimeRole,checkinRole,historyRole,createdDatabase=false,createdOwner=false,createdRuntime=false,createdCheckin=false,createdHistory=false,pool,inspectionPool,runtimePool,checkinPool,historyPool,closed=false;
+ let database,owner,runtimeRole,checkinRole,historyRole,retailRole,createdRetail=false,createdDatabase=false,createdOwner=false,createdRuntime=false,createdCheckin=false,createdHistory=false,pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,closed=false;
  const close=async()=>{
   if(closed)return;closed=true;
   const errors=[];
-  for(const p of [pool,inspectionPool,runtimePool,checkinPool,historyPool])if(p)try{await p.end();}catch(e){errors.push(e);}
+  for(const p of [pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool])if(p)try{await p.end();}catch(e){errors.push(e);}
   if(createdDatabase)try{
    // pool.end() closes sockets, but server-side disconnect may still be in flight.
    // Never forcibly terminate a connection during ordinary fixture teardown.
@@ -51,6 +52,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
    const remaining=await admin.query('SELECT 1 FROM pg_database WHERE datname=$1',[database]);
    if(remaining.rows.length!==0)throw Error('Fixture database cleanup not confirmed');
   }catch(e){errors.push(e);}
+  if(createdRetail)try{await admin.query('DROP ROLE '+safeName(retailRole));}catch(e){errors.push(e);}
   if(createdHistory)try{await admin.query('DROP ROLE '+safeName(historyRole));}catch(e){errors.push(e);}
   if(createdCheckin)try{await admin.query('DROP ROLE '+safeName(checkinRole));}catch(e){errors.push(e);}
   if(createdRuntime)try{await admin.query('DROP ROLE '+safeName(runtimeRole));}catch(e){errors.push(e);}
@@ -78,7 +80,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
   const sources=await Promise.all(selectedPaths.map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')));
   const migrate=()=>transaction(pool,async client=>{for(const sql of sources)await client.query(sql);});
   await migrate();
-  if(['hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate'].includes(schemaMode)){
+  if(['hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate'].includes(schemaMode)){
    runtimeRole='oa_fixture_runtime_'+suffix;const runtimePassword=randomBytes(24).toString('hex');
    await admin.query("CREATE ROLE "+safeName(runtimeRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+runtimePassword+"'");createdRuntime=true;
    runtimePool=new Pool({...config,database,user:runtimeRole,password:runtimePassword,max:4});
@@ -93,6 +95,11 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
    await admin.query("CREATE ROLE "+safeName(historyRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+historyPassword+"'");createdHistory=true;
    historyPool=new Pool({...config,database,user:historyRole,password:historyPassword,max:4});
   }
+  if(schemaMode==='hosted-retail-candidate'){
+   retailRole='oa_fixture_retail_'+suffix;const retailPassword=randomBytes(24).toString('hex');
+   await admin.query("CREATE ROLE "+safeName(retailRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+retailPassword+"'");createdRetail=true;
+   retailPool=new Pool({...config,database,user:retailRole,password:retailPassword,max:4});
+  }
   // Separate admin connection only for SET LOCAL ROLE negative browser tests.
   const asBrowserRole=async(role,work)=>{
    if(!['anon','authenticated'].includes(role)||typeof work!=='function')throw TypeError('Invalid fixture browser role');
@@ -103,7 +110,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
     return work((sql,values=[])=>client.query(sql,values));
    });
   };
-  const fixture=Object.freeze({mode:'disposable-postgres',schemaMode,database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close,...(runtimePool?{runtimePool,runtimeRole}:{}),...(checkinPool?{checkinPool,checkinRole}:{}),...(historyPool?{historyPool,historyRole}:{})});
+  const fixture=Object.freeze({mode:'disposable-postgres',schemaMode,database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close,...(runtimePool?{runtimePool,runtimeRole}:{}),...(checkinPool?{checkinPool,checkinRole}:{}),...(historyPool?{historyPool,historyRole}:{}),...(retailPool?{retailPool,retailRole}:{})});
   if(schemaMode==='local-demo')localFixtures.add(fixture);return fixture;
  }catch(error){try{await close();}catch(cleanup){throw new AggregateError([error,cleanup],'Fixture setup and teardown failed');}throw error;}
 }

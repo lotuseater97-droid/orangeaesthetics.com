@@ -3,6 +3,7 @@ import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {referenceCartCatalog} from '../lib/reference-member-cart-catalog.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
+import {retailStockCounts} from '../lib/retail-stock-counts.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 import {allocateRetailCost,allocateRetailReturn} from './local-retail-costs.mjs';
 const fail=(code,message)=>{throw new BusinessError(code,message);};
@@ -11,7 +12,7 @@ const org=syntheticIds.org,retail=new Map(referenceCartCatalog.filter(x=>x.kind=
 const worker=(actor,roles)=>{if(actor?.organization_id!==org||actor.active!==true||actor.mfaVerified!==true||!roles.includes(actor.role)||actor.user_id!==syntheticIds[actor.role])fail('FORBIDDEN','Verified fixture workforce required');};
 const balanceSql=`SELECT COALESCE((SELECT sum(m.quantity_delta) FROM public.oa_inventory_movements m WHERE m.organization_id=$1 AND m.item_id=$2),0)::text AS on_hand,
  COALESCE((SELECT sum(r.quantity) FROM oa_private.fixture_retail_reservations r JOIN oa_private.fixture_member_test_purchases p ON p.id=r.purchase_id WHERE r.organization_id=$1 AND r.item_id=$2 AND r.movement_id IS NULL AND (p.state='paid' OR (p.state='pending' AND p.expires_at>$3))),0)::text AS reserved`;
-const counts=r=>{const on_hand=Number(r.on_hand),reserved=Number(r.reserved);if(!Number.isSafeInteger(on_hand)||!Number.isSafeInteger(reserved)||on_hand<0||reserved<0||reserved>on_hand)fail('CONFLICT','Inventory discrepancy requires review');return {on_hand,reserved,available:on_hand-reserved};};
+const counts=retailStockCounts;
 export function createLocalRetailOperations({db,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Explicit disposable stock operations required');
  const tx=createPostgresTransactionRunner({pool:db.pool});

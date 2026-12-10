@@ -6,6 +6,7 @@ import {BusinessError} from './business-api.mjs';
 import {createHostedStaffSchedule} from './hosted-staff-schedule.mjs';
 import {createHostedCheckin} from './hosted-checkin.mjs';
 import {createHostedMemberHistory} from './hosted-member-history.mjs';
+import {createHostedRetailOperations} from './hosted-retail-operations.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const routes=Object.freeze({
@@ -27,11 +28,16 @@ const routes=Object.freeze({
  '/api/staff/check-in/scan':{method:'POST',kind:'staff',checkin:true,action:'scan',fields:['token'],response:'checkin'},
  '/api/staff/check-in/history':{method:'GET',kind:'staff',checkin:true,action:'list',direct:true},
  '/api/member/dashboard':{method:'GET',kind:'member',history:true,action:'dashboard',response:'dashboard'},
- '/api/owner/membership-review':{method:'GET',kind:'staff',history:true,action:'review',response:'review'}
+ '/api/owner/membership-review':{method:'GET',kind:'staff',history:true,action:'review',response:'review'},
+ '/api/owner/retail/stock':{method:'GET',kind:'staff',retail:true,owner:true,action:'ownerStock',response:'stock'},
+ '/api/owner/retail/receive':{method:'POST',kind:'staff',retail:true,owner:true,action:'receive',fields:['sku','quantity','request_id','unit_cost_cents'],response:'receipt'},
+ '/api/owner/retail/admit':{method:'POST',kind:'staff',retail:true,owner:true,action:'admit',fields:['invoice_id','order_id','reviewed'],response:'pickup'},
+ '/api/staff/retail/pickups':{method:'GET',kind:'staff',retail:true,action:'pickups',query:['invoice_id','offset'],optionalQuery:true,response:'pickups'},
+ '/api/staff/retail/handoff':{method:'POST',kind:'staff',retail:true,action:'handoff',fields:['invoice_id','reviewed'],response:'fulfillment'}
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,now=()=>Date.now()}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,now=()=>Date.now()}={}){
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function'||!uuid.test(organizationId??''))throw TypeError('Dedicated callback database pool and clinic required');
  const origin=new URL(allowedOrigin);if(origin.protocol!=='https:'||origin.origin!==allowedOrigin||origin.username||origin.password)throw Error('Explicit HTTPS origin required');
  if(!workforce||!member||(workforce.issuer===member.issuer&&workforce.audience===member.audience))throw Error('Distinct workforce and member OIDC audiences required');
@@ -47,6 +53,8 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
  const checkin=qrDatabase?createHostedCheckin({pool:qrDatabase,organizationId:organizationId,now:now}):null;
  if(historyPool!==undefined&&(historyPool===pool||historyPool===checkinPool))throw TypeError('Separate member history pool required');
  const history=historyPool===undefined?null:createHostedMemberHistory({pool:historyPool,organizationId,now});
+ if(retailPool!==undefined&&[pool,checkinPool,historyPool].includes(retailPool))throw TypeError('Separate retail pool required');
+ const retail=retailPool===undefined?null:createHostedRetailOperations({pool:retailPool,organizationId,now});
  const verifyCheckinMember=checkin||history?createHostedSubjectVerifier({...member,requireMfa:false,requireSession:true}):null;
  async function actor(kind,token,route){
   const identity=await (kind==='staff'?verifyStaff:(route.checkin||route.history)?verifyCheckinMember:verifyMember)(token);
@@ -56,7 +64,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
   if(result.rows.length!==1)fail('UNAUTHENTICATED','Active mapped identity required');
   const row=result.rows[0];
   if(row.organization_id!==organizationId||!uuid.test(row.user_id??''))fail('FORBIDDEN','Invalid clinic identity');
-  if(kind==='staff'&&!(route.history?['owner']:route.checkin?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role))fail('FORBIDDEN','Callback staff access required');
+  if(kind==='staff'&&!((route.history||route.owner)?['owner']:route.checkin?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role))fail('FORBIDDEN','Callback staff access required');
   return {user_id:row.user_id,organization_id:organizationId,role:kind==='staff'?row.role:'member',active:true,mfaVerified:kind==='staff',hostedMember:kind==='member',...((route.checkin||route.history)&&kind==='member'?{sessionHash:identity.sessionHash,sessionExpiresAt:identity.expiresAt}:{})};
  }
  return Object.freeze({async handle(request){
@@ -64,7 +72,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
    let url;try{url=new URL(request?.url);}catch{return response(400,{error:'VALIDATION'});}
    if(url.origin!==allowedOrigin)return response(403,{error:'FORBIDDEN'});
    const route=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
-   if(!route||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history))return response(404,{error:'NOT_FOUND'});
+   if(!route||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.retail&&!retail))return response(404,{error:'NOT_FOUND'});
    if(request.method!==route.method)return response(405,{error:'METHOD_NOT_ALLOWED'});
    const header=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const suppliedOrigin=header('origin'),site=header('sec-fetch-site');
@@ -85,9 +93,9 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
     const offset=params.get('offset')??'0';if(!/^\d{1,6}$/.test(offset))fail('VALIDATION','Invalid offset');
     payload={status:params.get('status')??'all',offset:Number(offset),search:params.get('search')??''};
    }
-   if(route.query){if(route.action!=='list'&&route.query.some(k=>!params.has(k)))fail('VALIDATION','Missing query field');payload=Object.fromEntries(route.query.map(k=>[k,params.get(k)??undefined]));}
+   if(route.query){if(!route.optionalQuery&&route.action!=='list'&&route.query.some(k=>!params.has(k)))fail('VALIDATION','Missing query field');payload=Object.fromEntries(route.query.map(k=>[k,params.get(k)??undefined]));}
    const identity=await actor(route.kind,authorization.slice(7),route);
-   const value=await (route.history?history:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
+   const value=await (route.retail?retail:route.history?history:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
    if(route.direct)return response(200,value);
    return response(200,{[route.response??(route.action==='summary'?'summary':['own','queue'].includes(route.action)?'requests':'request')]:value});
   }catch(error){const code=error instanceof BusinessError?error.code:'INTERNAL';return response(statuses[code]??500,{error:statuses[code]?code:'INTERNAL'});}

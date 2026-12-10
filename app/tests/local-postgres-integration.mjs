@@ -9,6 +9,7 @@ import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
 import {hostedCallbackGrantPlan} from '../db/hosted-review/callback-runtime-grants.mjs';
 import {hostedCheckinGrantPlan} from '../db/hosted-review/checkin-runtime-grants.mjs';
 import {hostedMemberHistoryGrantPlan} from '../db/hosted-review/member-history-runtime-grants.mjs';
+import {hostedRetailGrantPlan} from '../db/hosted-review/retail-runtime-grants.mjs';
 import {hashHostedSession} from '../lib/hosted-subject-verifier.mjs';
 import {businessLocalTime} from '../lib/business-local-time.mjs';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
@@ -464,4 +465,77 @@ test('hosted canonical membership and order history is quantity-aware, scoped an
  assert.equal((await call(dashboard,memberA)).status,401);
  assert.equal(await scalar('SELECT count(*)::int FROM orange_app.benefit_grants'),3);
  assert.equal(await scalar('SELECT count(*)::int FROM orange_app.redemptions'),2);
+});
+
+test('hosted retail canonical paid invoice/order linkage, guest pickup and restricted stock movement',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-retail-candidate'});t.after(()=>db.close());
+ const q=db.query,scalar=async(sql,p=[])=>Object.values((await q(sql,p)).rows[0])[0];
+ const issuer='https://identity.example.invalid',allowedOrigin='https://clinic.example.invalid',sku='neocutis_bio_serum_firm_30ml';
+ const {publicKey,privateKey}=await generateKeyPair('RS256');
+ const issue=(sub,aud='workforce',mfa=true)=>new SignJWT({amr:mfa?['pwd','mfa']:['pwd'],role:'owner',organization_id:i.other}).setProtectedHeader({alg:'RS256'}).setSubject(sub).setIssuer(issuer).setAudience(aud).setIssuedAt().setExpirationTime('10m').sign(privateKey);
+ const member=u(250),catalog=u(251),order=u(252),guestContact=u(253),guestInvoice=u(254),shortInvoice=u(255),refundInvoice=u(256),unpaidInvoice=u(257);
+ await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Demo clinic'),($2,'Other clinic')",[i.org,i.other]);
+ await q("INSERT INTO public.oa_contacts(id,organization_id,display_name,email) VALUES($1,$2,'Demo member','same@example.invalid'),($3,$2,'Demo guest','same@example.invalid'),($4,$5,'Other guest','other@example.invalid')",[i.contact,i.org,guestContact,i.otherContact,i.other]);
+ await q("INSERT INTO orange_app.members(id,auth_subject,display_name) VALUES($1,'member','Demo member')",[member]);
+ await q("INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)",[i.org,member,i.contact,issuer]);
+ for(const [id,subject,org,role] of [[i.owner,'owner',i.org,'owner'],[i.ma,'manager',i.org,'manager'],[i.clinician,'clinician',i.org,'clinician'],[i.otherOwner,'other',i.other,'owner']]){
+  await q('INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,$3,true)',[id,issuer,subject]);
+  await q('INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES($1,$2,$3)',[org,id,role]);
+ }
+ await q("INSERT INTO orange_app.catalog_items(id,sku,name,kind,price_cents) VALUES($1,$2,'Demo skincare','retail',29000)",[catalog,sku]);
+ await q("INSERT INTO orange_app.orders(id,member_id,status,total_cents,processor_checkout_id) VALUES($1,$2,'paid',58000,'cs_test_demo_retail')",[order,member]);
+ await q('INSERT INTO orange_app.order_items(order_id,catalog_item_id,quantity,unit_price_cents) VALUES($1,$2,2,29000)',[order,catalog]);
+ await q("INSERT INTO orange_app.payment_events(processor,event_id,event_type,order_id) VALUES('stripe','evt_demo_retail','checkout.session.completed',$1)",[order]);
+ for(const [invoice,org,contact,quantity,paid] of [[i.invoice,i.org,i.contact,2,true],[guestInvoice,i.org,guestContact,1,true],[shortInvoice,i.org,guestContact,3,true],[refundInvoice,i.org,guestContact,1,true],[unpaidInvoice,i.org,guestContact,1,false],[i.otherInvoice,i.other,i.otherContact,1,true]]){
+  await q('INSERT INTO public.oa_invoices(id,organization_id,contact_id,status,total_cents,balance_cents) VALUES($1,$2,$3,$4,$5,$6)',[invoice,org,contact,paid?'paid':'issued',quantity*29000,paid?0:quantity*29000]);
+  await q('INSERT INTO public.oa_invoice_lines(organization_id,invoice_id,line_number,service_code,description,quantity,unit_price_cents,total_cents) VALUES($1,$2,1,$3,$4,$5,29000,$6)',[org,invoice,sku,'Demo skincare',quantity,quantity*29000]);
+  if(paid)await q("INSERT INTO public.oa_payments(organization_id,invoice_id,amount_cents,method,status) VALUES($1,$2,$3,'cash','succeeded')",[org,invoice,quantity*29000]);
+ }
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
+  for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org}))await query(sql);
+  for(const sql of hostedRetailGrantPlan({roleName:db.retailRole,organizationId:i.org}))await query(sql);
+ });
+ const core=createHostedCallbackCore({pool:db.runtimePool,retailPool:db.retailPool,organizationId:i.org,allowedOrigin,workforce:{issuer,audience:'workforce',jwksUrl:issuer+'/jwks',keySet:publicKey},member:{issuer,audience:'member',jwksUrl:issuer+'/jwks',keySet:publicKey}});
+ const call=async(path,token,body)=>{const res=await core.handle({method:body===undefined?'GET':'POST',url:allowedOrigin+path,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin:allowedOrigin,'content-type':'application/json'})},...(body===undefined?{}:{rawBody:JSON.stringify(body)})});return {status:res.status,json:JSON.parse(res.body),headers:res.headers};};
+ const owner=await issue('owner'),manager=await issue('manager'),clinician=await issue('clinician'),memberToken=await issue('member','member',false),other=await issue('other');
+ const o='/api/owner/retail/',s='/api/staff/retail/';
+ const receipt={sku,quantity:4,request_id:randomUUID(),unit_cost_cents:10000};
+ assert.equal((await call(o+'stock',manager)).status,403);
+ assert.equal((await call(o+'receive',manager,receipt)).status,403);
+ const first=await call(o+'receive',owner,receipt);assert.equal(first.status,200);
+ assert.deepEqual((await call(o+'receive',owner,receipt)).json,first.json);
+ assert.equal((await call(o+'receive',owner,{...receipt,quantity:5})).status,409);
+ assert.equal((await call(s+'pickups',clinician)).status,403);
+ assert.equal((await call(s+'pickups',memberToken)).status,401);
+ assert.equal((await call(s+'pickups',other)).status,401);
+ const registered={invoice_id:i.invoice,order_id:order,reviewed:true};
+ assert.equal((await call(o+'admit',owner,{...registered,order_id:null})).status,409);
+ assert.equal((await call(o+'admit',owner,{invoice_id:i.otherInvoice,order_id:null,reviewed:true})).status,409);
+ assert.equal((await call(o+'admit',owner,{invoice_id:unpaidInvoice,order_id:null,reviewed:true})).status,409);
+ assert.equal((await call(o+'admit',manager,registered)).status,403);
+ const admitted=await Promise.all([call(o+'admit',owner,registered),call(o+'admit',owner,registered)]);assert.deepEqual(admitted.map(x=>x.status),[200,200]);
+ assert.equal((await call(o+'admit',owner,{invoice_id:shortInvoice,order_id:null,reviewed:true})).status,409);
+ assert.equal((await call(o+'admit',owner,{invoice_id:guestInvoice,order_id:null,reviewed:true})).status,200);
+ assert.equal((await call(o+'admit',owner,{invoice_id:refundInvoice,order_id:null,reviewed:true})).status,200);
+ const stock=await call(o+'stock',owner);assert.equal(stock.status,200);assert.equal(stock.json.stock.records[0].available,0);
+ const queue=await call(s+'pickups',manager);assert.equal(queue.status,200);assert.equal(queue.headers['cache-control'],'no-store');assert.equal(queue.json.pickups.records.length,3);
+ assert.ok(queue.json.pickups.records.some(x=>x.source==='guest'&&x.customer_label==='Demo guest'));
+ assert.ok(queue.json.pickups.records.some(x=>x.source==='registered'&&x.customer_label==='Demo member'));
+ for(const hidden of ['same@example.invalid','cs_test_demo_retail','evt_demo_retail','58000'])assert.ok(!JSON.stringify(queue.json).includes(hidden));
+ await q("UPDATE public.oa_invoices SET status='refunded' WHERE id=$1",[refundInvoice]);
+ assert.equal((await call(s+'handoff',manager,{invoice_id:refundInvoice,reviewed:true})).status,409);
+ assert.equal((await call(s+'handoff',manager,{invoice_id:i.invoice,reviewed:false})).status,400);
+ const handed=await Promise.all([call(s+'handoff',manager,{invoice_id:i.invoice,reviewed:true}),call(s+'handoff',manager,{invoice_id:i.invoice,reviewed:true})]);assert.deepEqual(handed.map(x=>x.status),[200,200]);
+ assert.equal((await call(s+'handoff',manager,{invoice_id:guestInvoice,reviewed:true})).status,200);
+ const final=await call(o+'stock',owner);assert.equal(final.json.stock.records[0].on_hand,1);assert.equal(final.json.stock.records[0].reserved,1);
+ assert.equal((await call(s+'pickups?invoice_id='+i.invoice,manager)).json.pickups.records[0].status,'fulfilled');
+ assert.equal((await call(s+'pickups?invoice_id='+refundInvoice,manager)).json.pickups.records[0].status,'settlement_review');
+ assert.equal(await scalar('SELECT count(*)::int FROM oa_private.retail_stock_receipts'),1);
+ assert.equal(await scalar('SELECT count(*)::int FROM oa_private.retail_handoffs'),2);
+ assert.equal(await scalar('SELECT count(*)::int FROM public.oa_inventory_movements'),3);
+ assert.equal(await scalar('SELECT count(*)::int FROM orange_app.members'),1);
+ assert.equal(await scalar('SELECT count(*)::int FROM orange_app.payment_events'),1);
+ for(const sql of ['SELECT * FROM public.oa_payments','SELECT * FROM orange_app.orders','SELECT * FROM oa_private.checkin_credentials','DELETE FROM oa_private.retail_pickups','UPDATE public.oa_inventory_movements SET quantity_delta=100','UPDATE oa_private.retail_handoffs SET fulfilled_at=now()'])await assert.rejects(()=>db.retailPool.query(sql),{code:'42501'});
+ assert.equal((await db.retailPool.query('SELECT oa_private.lock_retail_settlement($1,NULL) AS e',[i.otherInvoice])).rows[0].e,null);
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.retail_pickups')),{code:'42501'});
 });
