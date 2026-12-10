@@ -17,6 +17,7 @@ const hostedSchedulePaths=Object.freeze([...hostedCallbackPaths,'db/hosted-revie
 const hostedCheckinPaths=Object.freeze([...hostedSchedulePaths,'db/hosted-review/business-checkin.sql']);
 const hostedTimePaths=Object.freeze([...hostedCheckinPaths,'db/hosted-review/business-staff-time.sql','db/hosted-review/business-staff-weekly.sql']);
 const hostedRetailPaths=Object.freeze([...hostedCheckinPaths,'db/hosted-review/business-retail.sql','db/hosted-review/business-retail-returns.sql']);
+const hostedOperationalPaths=Object.freeze([...new Set([...hostedRetailPaths,...hostedTimePaths])]);
 export function requireDisposableConfig(env=process.env){
  if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');
  if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');
@@ -31,8 +32,8 @@ async function transaction(pool,work){
 }
 export async function startDisposablePostgres({env=process.env,schemaMode='local-demo'}={}){
  const config=requireDisposableConfig(env);
- if(!['local-demo','hosted-candidate','hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate','hosted-time-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
- const selectedPaths=schemaMode==='local-demo'?sqlPaths:schemaMode==='hosted-time-candidate'?hostedTimePaths:schemaMode==='hosted-retail-candidate'?hostedRetailPaths:['hosted-checkin-candidate','hosted-membership-candidate'].includes(schemaMode)?hostedCheckinPaths:schemaMode==='hosted-schedule-candidate'?hostedSchedulePaths:schemaMode==='hosted-callback-candidate'?hostedCallbackPaths:hostedCandidatePaths;
+ if(!['local-demo','hosted-candidate','hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate','hosted-time-candidate','hosted-operational-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
+ const selectedPaths=schemaMode==='local-demo'?sqlPaths:schemaMode==='hosted-operational-candidate'?hostedOperationalPaths:schemaMode==='hosted-time-candidate'?hostedTimePaths:schemaMode==='hosted-retail-candidate'?hostedRetailPaths:['hosted-checkin-candidate','hosted-membership-candidate'].includes(schemaMode)?hostedCheckinPaths:schemaMode==='hosted-schedule-candidate'?hostedSchedulePaths:schemaMode==='hosted-callback-candidate'?hostedCallbackPaths:hostedCandidatePaths;
  const admin=new Pool(config);
  let database,owner,runtimeRole,checkinRole,historyRole,retailRole,timeRole,createdTime=false,createdRetail=false,createdDatabase=false,createdOwner=false,createdRuntime=false,createdCheckin=false,createdHistory=false,pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,timePool,closed=false;
  const close=async()=>{
@@ -82,27 +83,27 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
   const sources=await Promise.all(selectedPaths.map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')));
   const migrate=()=>transaction(pool,async client=>{for(let index=0;index<sources.length;index++){try{await client.query(sources[index]);}catch(error){error.message='Disposable migration '+selectedPaths[index]+': '+error.message+(error.position?' (SQL position '+error.position+')':'')+(error.internalPosition?' (body position '+error.internalPosition+')':'');throw error;}}});
   await migrate();
-  if(['hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate','hosted-time-candidate'].includes(schemaMode)){
+  if(['hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate','hosted-time-candidate','hosted-operational-candidate'].includes(schemaMode)){
    runtimeRole='oa_fixture_runtime_'+suffix;const runtimePassword=randomBytes(24).toString('hex');
    await admin.query("CREATE ROLE "+safeName(runtimeRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+runtimePassword+"'");createdRuntime=true;
    runtimePool=new Pool({...config,database,user:runtimeRole,password:runtimePassword,max:4});
   }
-  if(schemaMode==='hosted-checkin-candidate'){
+  if(['hosted-checkin-candidate','hosted-operational-candidate'].includes(schemaMode)){
    checkinRole='oa_fixture_checkin_'+suffix;const checkinPassword=randomBytes(24).toString('hex');
    await admin.query("CREATE ROLE "+safeName(checkinRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+checkinPassword+"'");createdCheckin=true;
    checkinPool=new Pool({...config,database,user:checkinRole,password:checkinPassword,max:4});
   }
-  if(schemaMode==='hosted-membership-candidate'){
+  if(['hosted-membership-candidate','hosted-operational-candidate'].includes(schemaMode)){
    historyRole='oa_fixture_history_'+suffix;const historyPassword=randomBytes(24).toString('hex');
    await admin.query("CREATE ROLE "+safeName(historyRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+historyPassword+"'");createdHistory=true;
    historyPool=new Pool({...config,database,user:historyRole,password:historyPassword,max:4});
   }
-  if(schemaMode==='hosted-retail-candidate'){
+  if(['hosted-retail-candidate','hosted-operational-candidate'].includes(schemaMode)){
    retailRole='oa_fixture_retail_'+suffix;const retailPassword=randomBytes(24).toString('hex');
    await admin.query("CREATE ROLE "+safeName(retailRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+retailPassword+"'");createdRetail=true;
    retailPool=new Pool({...config,database,user:retailRole,password:retailPassword,max:4});
   }
-  if(schemaMode==='hosted-time-candidate'){
+  if(['hosted-time-candidate','hosted-operational-candidate'].includes(schemaMode)){
    timeRole='oa_fixture_time_'+suffix;const timePassword=randomBytes(24).toString('hex');
    await admin.query("CREATE ROLE "+safeName(timeRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+timePassword+"'");createdTime=true;
    timePool=new Pool({...config,database,user:timeRole,password:timePassword,max:4});

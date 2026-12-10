@@ -1,0 +1,55 @@
+// One unpublished HTTP request composition for all verified operational candidates.
+// No listener, credentials, synthetic browser login, public intake, merchant or payroll provider.
+// Server-owned configuration only. Validate actual database login identity before accepting requests.
+import {createHostedCallbackCore} from './hosted-callback-core.mjs';
+const domains=Object.freeze({
+ callback:{required:'oa_private.service_requests',denied:['oa_private.checkin_credentials','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states']},
+ checkin:{required:'oa_private.checkin_credentials',denied:['oa_private.service_requests','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states']},
+ history:{required:'oa_private.history_grants',denied:['oa_private.checkin_credentials','oa_private.service_requests','oa_private.retail_cost_allocations','oa_private.staff_time_states']},
+ retail:{required:'oa_private.retail_reserved_items',denied:['oa_private.checkin_credentials','oa_private.service_requests','oa_private.history_grants','oa_private.staff_time_states']},
+ time:{required:'oa_private.staff_time_states',denied:['oa_private.checkin_credentials','oa_private.service_requests','oa_private.history_grants','oa_private.retail_cost_allocations']}
+});
+const response=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
+export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now}={}){
+ if(mode!=='review_candidate'||typeof database!=='string'||!database||typeof databases!=='object'||databases===null||Object.keys(databases).length!==5||schedulePolicy===undefined)throw TypeError('Explicit complete hosted review configuration required');
+ const actualRoles=new Set(),pools={};
+ for(const [name,domain] of Object.entries(domains)){
+  const config=databases[name];
+  if(typeof config?.roleName!=='string'||!/^oa_[a-z0-9_]{3,59}$/.test(config.roleName)||typeof config.pool?.query!=='function'||typeof config.pool?.connect!=='function'||Object.values(pools).includes(config.pool))throw TypeError('Separate dedicated operational database pools required');
+  const proof=(await config.pool.query(`SELECT current_database() AS database,current_user AS role,session_user AS login,r.rolcanlogin,r.rolsuper,r.rolcreatedb,r.rolcreaterole,r.rolbypassrls,r.rolreplication,r.rolinherit,
+   EXISTS(SELECT 1 FROM pg_auth_members a WHERE a.member=r.oid) AS member_of
+   FROM pg_roles r WHERE r.rolname=current_user`)).rows;
+  const identity=proof[0];
+  if(proof.length!==1||identity.database!==database||identity.role!==config.roleName||identity.login!==identity.role||identity.rolcanlogin!==true||['rolsuper','rolcreatedb','rolcreaterole','rolbypassrls','rolreplication','rolinherit','member_of'].some(k=>identity[k]!==false)||actualRoles.has(identity.role))throw Error('Unexpected operational database login');
+  const access=(await config.pool.query("SELECT has_table_privilege(current_user,$1,'SELECT') AS required, EXISTS(SELECT 1 FROM unnest($2::text[]) AS t(name) WHERE has_table_privilege(current_user,t.name,'SELECT')) AS forbidden",[domain.required,[...domain.denied,'orange_app.orders','public.oa_payments']])).rows[0];
+  if(access?.required!==true||access.forbidden!==false)throw Error('Unsafe operational database privileges');
+  actualRoles.add(identity.role);pools[name]=config.pool;
+ }
+ const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now});
+ return Object.freeze({async handle(request){
+  if(!(request instanceof Request))return response(400,'VALIDATION');
+  if(request.signal.aborted)return response(400,'VALIDATION');
+  if(new URL(request.url).origin!==allowedOrigin)return response(403,'FORBIDDEN');
+  let rawBody;
+  if(request.method==='POST'){
+   const length=request.headers.get('content-length');
+   if(length!==null&&(!/^\d+$/.test(length)||Number(length)>4096))return response(413,'VALIDATION');
+   if(request.body){
+    const reader=request.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+    let size=0;rawBody='';
+    try{
+     while(true){
+      if(request.signal.aborted){await reader.cancel();return response(400,'VALIDATION');}
+      const {done,value}=await reader.read();if(done)break;
+      size+=value.byteLength;if(size>4096){await reader.cancel();return response(413,'VALIDATION');}
+      rawBody+=decoder.decode(value,{stream:true});
+     }
+     rawBody+=decoder.decode();
+    }catch{return response(400,'VALIDATION');}
+    finally{reader.releaseLock();}
+   }
+  }
+  const result=await core.handle({method:request.method,url:request.url,headers:request.headers,...(rawBody===undefined?{}:{rawBody})});
+  return new Response(result.body,{status:result.status,headers:{...result.headers,'referrer-policy':'no-referrer','x-frame-options':'DENY','cross-origin-resource-policy':'same-origin'}});
+ }});
+}
