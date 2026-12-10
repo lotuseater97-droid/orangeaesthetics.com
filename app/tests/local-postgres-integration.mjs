@@ -1046,6 +1046,9 @@ test('optional hosted manual invoice review records synthetic receipt evidence a
  const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',businessRecords:true,businessDrafts:true,invoiceReview:true});
  const q=db.query,org=f.ids.org,other=f.ids.other,origin=f.configuration.allowedOrigin;
  await q("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-receipt','Demo reviewed service',5000,true)",[org]);
+ // Historical result references are text, including non-UUID values; never cast those to UUID.
+ const historicalKey='historical-text-reference';
+ await q("INSERT INTO public.oa_idempotency_keys(organization_id,key,request_hash,status,result_ref,result_json) VALUES($1,$2,$3,'committed','legacy-reference-not-a-uuid',$4::jsonb)",[org,historicalKey,'a'.repeat(64),JSON.stringify({id:'legacy-reference-not-a-uuid',status:'draft',currency:'USD'})]);
  const historical=randomUUID(),foreign=randomUUID();
  await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Other clinic contact')",[i.otherContact,other]);
  await q("INSERT INTO public.oa_invoices(id,organization_id,contact_id,status,total_cents,balance_cents) VALUES($1,$2,$3,'issued',10000,10000),($4,$5,$6,'issued',10000,10000)",[historical,org,f.ids.contact,foreign,other,i.otherContact]);
@@ -1114,4 +1117,5 @@ test('optional hosted manual invoice review records synthetic receipt evidence a
  const records=await portal.handle(new Request(origin+'/api/owner/records?collection=payments',{headers:{cookie:'owner-fixture'}}));assert.equal(records.status,200);assert.equal((await records.json()).records.length,2);
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
+ assert.equal((await q('SELECT result_ref FROM public.oa_idempotency_keys WHERE organization_id=$1 AND key=$2',[org,historicalKey])).rows[0].result_ref,'legacy-reference-not-a-uuid');
 });
