@@ -37,7 +37,7 @@ export function createLocalMemberDashboard({db,now=()=>Date.now()}={}){
     WHERE i.status<>'draft' ORDER BY i.created_at DESC,i.id LIMIT 50
   ) v),'[]'::jsonb) AS invoices,
   COALESCE((SELECT jsonb_agg(to_jsonb(v)) FROM (
-    SELECT p.id,p.invoice_id,p.amount_cents::text AS amount_cents,p.status,p.created_at
+    SELECT p.id,p.invoice_id,p.amount_cents::text AS amount_cents,p.status,p.created_at,(SELECT r.refunded_cents::text FROM oa_private.fixture_manual_refund_totals r WHERE r.organization_id=p.organization_id AND r.payment_id=p.id AND r.invoice_id=p.invoice_id) AS manual_refunded_cents
     FROM invoice_scope s JOIN public.oa_invoices i ON i.id=s.id AND i.organization_id=$2
     JOIN public.oa_payments p ON p.organization_id=i.organization_id AND p.invoice_id=i.id
     WHERE i.status<>'draft' AND p.status IN ('succeeded','refunded')
@@ -62,7 +62,7 @@ export function createLocalMemberDashboard({db,now=()=>Date.now()}={}){
    sample_grants:projection.credits.map(g=>({id:g.id,plan:planBySubscription.get(subscriptionByGrant.get(g.id)),status:grantStatus.get(g.id),quantity:g.quantity,redeemed:g.redeemed,remaining:g.remaining,valid_from:g.valid_from,proposed_expiry:g.expires_at,expired:g.expired})),
    appointments:row.appointments,
    invoices:row.invoices.map(i=>({...i,total_cents:cents(i.total_cents),balance_cents:cents(i.balance_cents)})),
-   receipts:row.receipts.map(r=>({...r,amount_cents:cents(r.amount_cents)})),
+   receipts:row.receipts.map(r=>({...r,amount_cents:cents(r.amount_cents),manual_refunded_cents:r.manual_refunded_cents===null?null:cents(r.manual_refunded_cents)})),
    history_limit:50,history_complete:false
   };
  };

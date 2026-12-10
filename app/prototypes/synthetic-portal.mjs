@@ -152,8 +152,15 @@ function renderAccountingExceptions(){
    result.replaceChildren(el('h3','Manual receipt recognition'));
    for(const r of options.receipts){
     const d=el('details');d.dataset.manualRecognition=r.id;d.append(el('summary',money(r.amount_cents)+' · '+r.id.slice(-8)),el('p',textDate(r.created_at)+' · '+human(r.method)+' · '+(r.review?'Reviewed earned '+money(r.review.earned_cents)+'; deferred '+money(r.review.deferred_cents):'Recognition not reviewed')));
-    const amount=timeInput('number','Reviewed manual earned USD',((r.review?.earned_cents??0)/100).toFixed(2));amount.min='0';amount.step='0.01';amount.max=(r.amount_cents/100).toFixed(2);d.append(amount);const f=financialReviewFields(d);
-    d.append(action('Save reviewed manual recognition',()=>{const earned=reviewCents(amount,true);if(earned===null||earned>r.amount_cents||!f.check.checked||!f.note.value.trim()){setStatus('Review the exact manual receipt and earned amount.');return;}registerWrite('/api/owner/test-manual-recognition',{payment_id:r.id,expected_review_id:r.review_id,expected_amount_cents:r.amount_cents,earned_cents:earned,review_note:f.note.value,reviewed:true},'Manual recognition retained.');}));result.append(d);
+    const net=r.amount_cents-r.refunded_cents;d.append(el('p','Original receipt '+money(r.amount_cents)+'; reviewed returned amount '+money(r.refunded_cents)+'; remaining net '+money(net)));const amount=timeInput('number','Reviewed manual earned USD',((r.review?.earned_cents??0)/100).toFixed(2));amount.min='0';amount.step='0.01';amount.max=(net/100).toFixed(2);d.append(amount);const f=financialReviewFields(d);
+    d.append(action('Save reviewed manual recognition',()=>{const earned=reviewCents(amount,true);if(earned===null||earned>net||!f.check.checked||!f.note.value.trim()){setStatus('Review the exact manual receipt and earned amount.');return;}registerWrite('/api/owner/test-manual-recognition',{payment_id:r.id,expected_review_id:r.review_id,expected_amount_cents:r.amount_cents,earned_cents:earned,review_note:f.note.value,reviewed:true},'Manual recognition retained.');}));
+    if(r.review&&net>0){
+     const box=el('details');box.dataset.manualRefund=r.id;box.append(el('summary','Review already-returned receipt'),el('p','This records an invented refund already made, reopens the original receivable and retains the original gross receipt. Review recognition first; do not use for waived charges or real refunds.','fine'));
+     const returned=timeInput('number','Recorded refund USD'),earned=timeInput('number','Refund allocated to earned USD','0.00');returned.min='0.01';returned.step='0.01';returned.max=(net/100).toFixed(2);earned.min='0';earned.step='0.01';earned.max=(r.review.earned_cents/100).toFixed(2);box.append(returned,earned);
+     const accept=el('input'),label=el('label','I confirm the invented money was returned and the original receivable remains due. ');accept.type='checkbox';label.append(accept);box.append(label);const rf=financialReviewFields(box);
+     box.append(action('Retain reviewed manual refund',()=>{const value=reviewCents(returned,false),allocation=reviewCents(earned,true);if(value===null||allocation===null||value>net||allocation>value||allocation>r.review.earned_cents||value-allocation>r.review.deferred_cents||!accept.checked||!rf.check.checked||!rf.note.value.trim()){setStatus('Review returned amount, earned/deferred allocation and reopened receivable.');return;}registerWrite('/api/owner/test-manual-refund',{payment_id:r.id,expected_review_id:r.review_id,expected_amount_cents:r.amount_cents,expected_refunded_cents:r.refunded_cents,amount_cents:value,earned_refund_cents:allocation,receivable_reopened:true,review_note:rf.note.value,reviewed:true},'Manual refund evidence retained.');}));d.append(box);
+    }
+    result.append(d);
    }
    result.append(el('h3','Expense date and ordinary classification review'));
    for(const e of options.expenses){
@@ -623,7 +630,7 @@ function renderMemberDashboard(name,d,appointmentOptions){
   p.append(el('p','Only your own sample appointments. Staff review is required; cancellation does not initiate a refund. No actual request or treatment is sent.','fine'));
  }else if(name==='receipts'){
   const p=panel('Your invoices');table(p,['Invoice','Date','Status','Total','Balance'],d.invoices.map(x=>[x.id.slice(-8),textDate(x.created_at),chip(x.status),money(x.total_cents),money(x.balance_cents)]));
-  const r=panel('Sample payment receipts');table(r,['Receipt','Invoice','Date','Status','Amount'],d.receipts.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),chip(x.status),money(x.amount_cents)]));
+  const r=panel('Sample payment receipts');table(r,['Receipt','Invoice','Date','Status','Original amount','Reviewed manual refunds'],d.receipts.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),chip(x.status),money(x.amount_cents),x.manual_refunded_cents==null?'—':money(x.manual_refunded_cents)]));
   r.append(el('p','No real charge or payment receipt has been issued.','fine'));
  }
  content.append(el('p','History displays up to '+d.history_limit+' records per appointment, invoice and receipt list.','fine'));

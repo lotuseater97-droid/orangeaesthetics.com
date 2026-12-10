@@ -102,13 +102,13 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   const movement=Object.fromEntries(Object.keys(opening).map(k=>[k,cents(closing[k]-opening[k])]));
   const paid=classify(row.paid_categories),incurred=classify(row.incurred_categories);
   const other=positive(row.other.other_receipts_cents),expenses=total(paid);
-  const cash=summarizeMoney({charges:[{amount_cents:positive(movement.gross)},{amount_cents:other}],refunds:[{amount_cents:positive(movement.refunds)}],expenses:[{amount_cents:expenses}]});
+  const manual_recognition=await manualRecognition(query,{start:range.start,end:range.end,at:new Date(now()).toISOString()});
+  const cash=summarizeMoney({charges:[{amount_cents:positive(movement.gross)},{amount_cents:other}],refunds:[{amount_cents:positive(movement.refunds)},{amount_cents:positive(manual_recognition.movement.refunded_cents)}],expenses:[{amount_cents:expenses}]});
   const labor=staffTimekeeping?await staffTimekeeping.periodLabor(actor,range,snapshotQuery):null;
   const supplier_coverage=await localSupplierCoverage(query),cost_coverage=await localCostCoverage(query);
   const payrollMatch=staffTimekeeping?await staffTimekeeping.payrollMatches(actor,snapshotQuery):null;
   const payroll_coverage=payrollMatch?{matched_gross_cents:payrollMatch.matched_gross_cents,unmatched_gross_expense_cents:payrollMatch.unmatched_gross_expense_cents,stale_match_count:payrollMatch.stale_match_count,basis:payrollMatch.basis}:null;
   const merchant_coverage=(await merchantEvidence(query)).coverage;
-  const manual_recognition=await manualRecognition(query,{start:range.start,end:range.end,at:new Date(now()).toISOString()});
   const result=cents(movement.earned+manual_recognition.movement.earned_cents-movement.retail_cost-movement.iv_cost-incurred.operating-incurred.employer_cost-incurred.fee-(labor?.known_approved_gross_cents??0));
   return {...range,opening,closing,movement,cash,paid_expense_categories:row.paid_categories.map(r=>({...r,amount_cents:positive(r.amount_cents),treatment:expenseTreatment(r.category)})),paid_expense_breakdown:paid,incurred_expense_breakdown:incurred,
    manual_recognition,merchant_coverage,other_recorded_receipts_cents:other,undated_paid_expense_cents:positive(row.undated_expense_cents),other_refunded_payment_cents:positive(row.other.other_refunded_cents),unlinked_paid_orders:positive(row.unlinked_paid_orders),
@@ -135,7 +135,7 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
   const fallback=monthly.cash;
   return {...records,persistent:true,today,month:monthly,commerce_enabled:!!commerce,
    gross_cents:commerce?commerce.totals.gross_cents+commerce.finance.other_settled_receipts_cents:fallback.gross_cents,
-   refunds_cents:commerce?commerce.totals.refund_cents:fallback.refund_cents,
+   refunds_cents:commerce?commerce.totals.refund_cents+commerce.finance.manual_recognition.closing.refunded_cents:fallback.refund_cents,
    expenses_cents:commerce?commerce.finance.paid_operating_expenses_cents:fallback.expenses_cents,
    net_cash_before_other_costs_cents:commerce?commerce.finance.net_recorded_cash_before_other_costs_cents:fallback.net_cash_before_other_costs_cents,
    receivables_cents:monthly.current_receivables.receivables_cents,
@@ -160,7 +160,7 @@ export function createLocalFinancialReport({db,checkoutReview=null,staffTimekeep
    'unlinked_returns',(SELECT count(*) FROM oa_private.fixture_retail_returns t WHERE t.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_purchase_refund_lines l JOIN oa_private.fixture_current_purchase_refund_reviews v ON v.id=l.review_id WHERE l.return_id=t.request_id)),
    'unknown_delivered_units',COALESCE((SELECT sum(a.quantity-COALESCE((SELECT sum(z.quantity) FROM oa_private.fixture_retail_return_allocations z JOIN oa_private.fixture_retail_returns t ON t.request_id=z.request_id WHERE z.allocation_id=a.id AND t.disposition='resellable'),0)) FROM oa_private.fixture_retail_cost_allocations a JOIN oa_private.fixture_retail_reservations r ON r.purchase_id=a.purchase_id AND r.item_id=a.item_id WHERE r.organization_id=$1 AND r.movement_id IS NOT NULL AND a.unit_cost_cents IS NULL),0),
    'unallocated_delivered_units',COALESCE((SELECT sum(r.quantity-COALESCE((SELECT sum(a.quantity) FROM oa_private.fixture_retail_cost_allocations a WHERE a.purchase_id=r.purchase_id AND a.item_id=r.item_id),0)) FROM oa_private.fixture_retail_reservations r WHERE r.organization_id=$1 AND r.movement_id IS NOT NULL),0),
-   'manual_invoice_discrepancies',(SELECT count(*) FROM public.oa_invoices i WHERE i.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.invoice_id=i.id AND l.organization_id=i.organization_id) AND (EXISTS(SELECT 1 FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.status='refunded') OR i.status<>'void' AND i.total_cents-i.balance_cents<>COALESCE((SELECT sum(p.amount_cents) FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.status='succeeded'),0)))
+   'manual_invoice_discrepancies',(SELECT count(*) FROM public.oa_invoices i WHERE i.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.invoice_id=i.id AND l.organization_id=i.organization_id) AND (EXISTS(SELECT 1 FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.status='refunded') OR i.status<>'void' AND i.total_cents-i.balance_cents<>COALESCE((SELECT sum(p.amount_cents) FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.status='succeeded'),0)-COALESCE((SELECT sum(r.refunded_cents) FROM oa_private.fixture_manual_refund_totals r WHERE r.organization_id=i.organization_id AND r.invoice_id=i.id),0)))
    ) AS metrics`,[ids.org,start,end])).rows[0].metrics;
   const issues=[];
   const add=(code,label,value,unit,scope='current')=>{if(!Number.isSafeInteger(value)||value<0)fail('INTERNAL','Invalid close evidence metric');if(value)issues.push({code,label,value,unit,scope});};

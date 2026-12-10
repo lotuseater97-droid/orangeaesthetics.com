@@ -1968,3 +1968,47 @@ test('reviewed same-time offboarding handoff preserves appointment and reservati
  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_resource_reservations')).rows[0].n,4);
  assert.equal((await db.query("SELECT count(*)::int AS n FROM oa_private.fixture_business_record_actions WHERE kind='appointment_handoff'")).rows[0].n,2);
 });
+
+test('reviewed manual refunds reopen only original receivables, preserve gross receipt and dated recognition evidence',async t=>{
+ const db=await startDisposablePostgres();let runtime;
+ t.after(async()=>{try{if(runtime)await runtime.close();}finally{await db.close();}});
+ let now=Date.parse('2026-12-08T18:00:00Z');
+ const ownerToken=randomBytes(32).toString('base64url'),managerToken=randomBytes(32).toString('base64url');
+ const owner={role:'owner',user_id:i.owner,organization_id:i.org,active:true,mfaVerified:true};
+ const config={db,now:()=>now,enableCheckoutSimulationForTests:true,membershipTestSecret:'fixture_'+randomBytes(32).toString('hex')};let auth=createLocalMemberAuth(config);
+ const sessions=[[ownerToken,i.owner],[managerToken,i.manager]].map(([token,user_id])=>({token,user_id,organization_id:i.org,active:true,mfaVerified:true,expiresAt:now+30*86400000}));
+ const restart=async()=>{if(runtime)await runtime.close();runtime=await startLocalBackend({now:()=>now,memberAuth:auth,sessions});};await restart();
+ const api=async(path,token=ownerToken,body)=>{const res=await fetch(runtime.origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin:runtime.origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,json:await res.json()};};
+ const member=async username=>{await auth.register({username,password:'invented-test-password',plan_interest:'undecided'});return auth.verify((await auth.login({username,password:'invented-test-password'})).token);};
+ const customer=await member('demo-reviewed-manual-refund'),other=await member('demo-other-manual-refund');
+ const inv=await auth.businessRegisters.invoiceCreate(owner,{request_id:randomUUID(),member_id:customer.user_id,quantity:2,due_on:null,review_note:'Invented charge',reviewed:true});
+ await auth.businessRegisters.invoiceChange(owner,{request_id:randomUUID(),id:inv.id,expected_status:'draft',to:'issued',review_note:'Invented issue',reviewed:true});
+ const payment_id=randomUUID();await auth.businessRegisters.invoiceReceipt(owner,{request_id:payment_id,id:inv.id,expected_balance_cents:10000,amount_cents:10000,method:'cash',review_note:'Invented receipt',reviewed:true});
+ const review={request_id:randomUUID(),payment_id,expected_review_id:null,expected_amount_cents:10000,earned_cents:7000,review_note:'Invented recognition',reviewed:true};
+ const post=async(path,body,code=200)=>{const r=await api(path,ownerToken,body);assert.equal(r.status,code,JSON.stringify(r.json));return r.json;};
+ const m='/api/owner/test-manual-recognition',r='/api/owner/test-manual-refund';
+ await post(m,review);now=Date.parse('2026-12-09T18:00:00Z');
+ const refund={request_id:randomUUID(),payment_id,expected_review_id:review.request_id,expected_amount_cents:10000,expected_refunded_cents:0,amount_cents:4000,earned_refund_cents:2000,receivable_reopened:true,review_note:'Invented recorded return of funds',reviewed:true};
+ assert.equal((await api(r,managerToken,refund)).status,403);await post(r,{...refund,receivable_reopened:false},400);await post(r,{...refund,earned_refund_cents:0},409);
+ const saved=await post(r,refund);assert.deepEqual(await post(r,refund),saved);assert.equal(saved.record.balance_cents,4000);assert.equal(saved.record.earned_cents,5000);assert.equal(saved.record.deferred_cents,1000);
+ await post(r,{...refund,request_id:randomUUID()},409);
+ const day=async anchor=>auth.financialReport.report(owner,{period:'day',anchor});
+ const opening=await day('2026-12-08'),after=await day('2026-12-09');
+ assert.equal(opening.cash.gross_cents,10000);assert.equal(opening.cash.refund_cents,0);assert.equal(opening.manual_recognition.closing.earned_cents,7000);assert.equal(after.cash.gross_cents,0);assert.equal(after.cash.refund_cents,4000);assert.equal(after.manual_recognition.movement.earned_cents,-2000);assert.equal(after.known_result_after_recorded_costs_cents,-2000);
+ const registered=(await auth.businessRegisters.list(owner,{collection:'invoices'})).records.find(x=>x.id===inv.id);assert.equal(registered.reconciliation_required,false);assert.equal(registered.refunded_cents,4000);assert.equal(registered.can_record_receipt,true);
+ const receipt=(await auth.businessRegisters.list(owner,{collection:'payments'})).records.find(x=>x.id===payment_id);assert.equal(receipt.amount_cents,10000);assert.equal(receipt.refund_cents,4000);
+ assert.equal((await auth.dashboard(customer)).receipts.find(x=>x.id===payment_id).manual_refunded_cents,4000);assert.equal((await auth.dashboard(other)).receipts.length,0);
+ const correction={...review,request_id:randomUUID(),expected_review_id:refund.request_id,earned_cents:5500};
+ await post(m,{...correction,earned_cents:6001},409);await post(m,correction);
+ // Repayment remains possible without rewriting the original gross receipt.
+ const replacement=randomUUID();await auth.businessRegisters.invoiceReceipt(owner,{request_id:replacement,id:inv.id,expected_balance_cents:4000,amount_cents:4000,method:'check',review_note:'Invented replacement receipt',reviewed:true});
+ const finalRefund={...refund,request_id:randomUUID(),expected_review_id:correction.request_id,expected_refunded_cents:4000,amount_cents:6000,earned_refund_cents:5500};
+ now=Date.parse('2026-12-10T18:00:00Z');await post(r,finalRefund);
+ const cumulative=await auth.checkoutReview.owner(owner);assert.equal(cumulative.finance.other_settled_receipts_cents,14000);assert.equal(cumulative.finance.manual_recognition.closing.refunded_cents,10000);assert.equal(cumulative.finance.net_recorded_cash_before_other_costs_cents,4000);assert.equal(cumulative.finance.outstanding_invoice_cents,6000);
+ const close=await auth.financialReport.closePreparation(owner,{start:'2026-12-08',end:'2026-12-09'});assert.ok(!close.snapshot.issues.some(x=>x.code==='manual_invoice_discrepancies'));
+ auth=createLocalMemberAuth(config);await restart();
+ const stored=(await db.query('SELECT amount_cents::int AS amount,status FROM public.oa_payments WHERE id=$1',[payment_id])).rows[0];assert.deepEqual(stored,{amount:10000,status:'succeeded'});
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,2);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,0);
+ assert.equal((await auth.businessRegisters.accountingOptions(owner)).history.filter(h=>h.kind==='manual_receipt_refund').length,2);
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,q=>q('SELECT * FROM oa_private.fixture_manual_refund_totals')),{code:'42501'});
+});

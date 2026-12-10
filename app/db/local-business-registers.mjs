@@ -52,14 +52,15 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
  (SELECT sum(r.amount_cents) FROM oa_private.fixture_test_purchase_refunds r WHERE r.purchase_id=l.purchase_id),0) AS commerce_refunded_cents,
  COALESCE((SELECT sum(p.amount_cents) FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.status='succeeded'),0) AS succeeded_cents,
  COALESCE((SELECT sum(p.amount_cents) FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.status='refunded'),0) AS refunded_status_cents,
+ COALESCE((SELECT sum(r.refunded_cents) FROM oa_private.fixture_manual_refund_totals r WHERE r.organization_id=i.organization_id AND r.invoice_id=i.id),0) AS manual_refunded_cents,
  (SELECT count(*) FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id) AS payment_count
  FROM public.oa_invoices i LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.invoice_id=i.id AND l.organization_id=i.organization_id`;
  function invoice(row){
   const total=number(row.total_cents),balance=number(row.balance_cents),succeeded=number(row.succeeded_cents),refunded=number(row.refunded_status_cents),linked=!!row.payment_id;
-  const refunds=number(row.commerce_refunded_cents);
-  const discrep=linked?(balance!==0||refunds>total||succeeded+refunded!==total||refunded>0&&refunds!==total):refunded>0||row.status!=='void'&&total-succeeded!==balance||row.status==='paid'&&balance!==0;
+  const refunds=linked?number(row.commerce_refunded_cents):number(row.manual_refunded_cents),net=succeeded-refunds;
+  const discrep=linked?(balance!==0||refunds>total||succeeded+refunded!==total||refunded>0&&refunds!==total):refunded>0||net<0||row.status!=='void'&&total-net!==balance||row.status==='paid'&&balance!==0;
   return {id:row.id,status:row.status,currency:row.currency,total_cents:total,balance_cents:balance,due_at:row.due_at,created_at:row.created_at,source:linked?(row.membership_id?'membership':'purchase'):'manual_record',commerce_linked:linked,
-   gross_recorded_cents:linked?succeeded+refunded:succeeded,refunded_cents:linked?refunds:null,refund_history_ambiguous:!linked&&refunded>0,payment_count:number(row.payment_count),reconciliation_required:discrep,
+   gross_recorded_cents:linked?succeeded+refunded:succeeded,refunded_cents:linked||refunds>0?refunds:null,refund_history_ambiguous:!linked&&refunded>0,payment_count:number(row.payment_count),reconciliation_required:discrep,
    overdue:['issued','partially_paid'].includes(row.status)&&row.due_at!==null&&Date.parse(row.due_at)<now(),
    can_issue:!linked&&row.status==='draft'&&!discrep&&succeeded===0,can_void:!linked&&['draft','issued'].includes(row.status)&&!discrep&&succeeded===0,
    can_record_receipt:!linked&&!discrep&&['issued','partially_paid'].includes(row.status)&&balance>0};
@@ -72,11 +73,11 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    if(collection==='invoices'){const rows=(await db.query(invoiceSql+' WHERE i.organization_id=$1 ORDER BY i.created_at DESC,i.id LIMIT $2',[org,size])).rows;return bounded(rows.map(invoice),limit);}
    const rows=(await db.query(`SELECT p.id,p.invoice_id,p.status,p.method,p.amount_cents,p.created_at,p.deposited_at,l.membership_id,l.purchase_id,
     COALESCE((SELECT r.amount_cents FROM oa_private.fixture_membership_refunds r WHERE r.checkout_id=l.membership_id),(SELECT sum(r.amount_cents) FROM oa_private.fixture_membership_incremental_refunds r WHERE r.checkout_id=l.membership_id),(SELECT sum(r.amount_cents) FROM oa_private.fixture_test_purchase_refunds r WHERE r.purchase_id=l.purchase_id),0) AS commerce_refunded_cents,
-    a.recorded_at AS reviewed_at
+    a.recorded_at AS reviewed_at,COALESCE((SELECT r.refunded_cents FROM oa_private.fixture_manual_refund_totals r WHERE r.organization_id=p.organization_id AND r.payment_id=p.id AND r.invoice_id=p.invoice_id),0) AS manual_refunded_cents
     FROM public.oa_payments p LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.organization_id=p.organization_id AND l.payment_id=p.id
     LEFT JOIN oa_private.fixture_business_record_actions a ON a.organization_id=p.organization_id AND a.request_id=p.id AND a.kind='invoice_receipt'
     WHERE p.organization_id=$1 ORDER BY p.created_at DESC,p.id LIMIT $2`,[org,size])).rows;
-   return bounded(rows.map(r=>({id:r.id,invoice_id:r.invoice_id,status:r.status,method:r.method,amount_cents:number(r.amount_cents),created_at:r.created_at,deposited_at:r.deposited_at,source:r.membership_id?'membership':r.purchase_id?'purchase':'manual_record',refund_cents:r.membership_id||r.purchase_id?number(r.commerce_refunded_cents):null,reviewed_at:r.reviewed_at})),limit);
+   return bounded(rows.map(r=>({id:r.id,invoice_id:r.invoice_id,status:r.status,method:r.method,amount_cents:number(r.amount_cents),created_at:r.created_at,deposited_at:r.deposited_at,source:r.membership_id?'membership':r.purchase_id?'purchase':'manual_record',refund_cents:r.membership_id||r.purchase_id?number(r.commerce_refunded_cents):r.reviewed_at?number(r.manual_refunded_cents):null,reviewed_at:r.reviewed_at})),limit);
   }
   if(collection==='inventory'){
    requireActor(actor,'inventory.read');
@@ -152,8 +153,12 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
   if(!row)fail('NOT_FOUND','Invoice unavailable');
   if((await q('SELECT 1 FROM oa_private.fixture_commerce_invoice_links WHERE organization_id=$1 AND invoice_id=$2',[org,id])).rows.length)fail('CONFLICT','Commerce-linked invoice is controlled by original checkout and refund ledger');
   const recon=await createPostgresPaymentReconciliation({query:q}).inspectInvoice({organization_id:org,invoice_id:id});
-  if(!recon.balanced)fail('CONFLICT','Invoice reconciliation required before recording changes');
-  return {row,recon};
+  const refunded=number((await q('SELECT COALESCE(sum(refunded_cents),0) AS n FROM oa_private.fixture_manual_refund_totals WHERE organization_id=$1 AND invoice_id=$2',[org,id])).rows[0].n);
+  // The general adapter deliberately does not infer historical refunds. Only this local reviewed ledger may explain its gross-balance discrepancy.
+  const net=recon.observed_succeeded_cents-refunded;
+  const balanced=refunded===0?recon.balanced:recon.observed_refunded_cents===0&&net>=0&&number(row.total_cents)-net===number(row.balance_cents)&&recon.discrepancies.every(x=>['OVERPAID','BALANCE_MISMATCH'].includes(x))&&row.status===(net===0?'issued':number(row.balance_cents)===0?'paid':'partially_paid');
+  if(!balanced)fail('CONFLICT','Invoice reconciliation required before recording changes');
+  return {row,recon,manual_refunded_cents:refunded};
  }
  async function invoiceChange(actor,p){
   guard(actor,['owner']);
@@ -180,6 +185,8 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
   return (await q("SELECT request_id,result,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind=$2 AND result->>'id'=$3 ORDER BY (result->>'revision')::int DESC LIMIT 1",[org,kind,id])).rows[0]??null;
  }
  const validExpected=v=>v===null||uuid.test(v??'');
+ async function latestManualReview(q,id){return (await q("SELECT request_id,result,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind IN ('manual_receipt_review','manual_receipt_refund') AND result->>'id'=$2 ORDER BY (result->>'revision')::int DESC LIMIT 1",[org,id])).rows[0]??null;}
+ async function manualRefundTotal(q,id){return number((await q('SELECT COALESCE(sum(refunded_cents),0) AS n FROM oa_private.fixture_manual_refund_totals WHERE organization_id=$1 AND payment_id=$2',[org,id])).rows[0].n);}
  async function manualReceiptReview(actor,p){
   guard(actor,['owner']);
   if(!uuid.test(p.payment_id??'')||!validExpected(p.expected_review_id)||!Number.isSafeInteger(p.expected_amount_cents)||p.expected_amount_cents<1||!Number.isSafeInteger(p.earned_cents)||p.earned_cents<0||p.earned_cents>p.expected_amount_cents||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed recorded manual receipt recognition required');
@@ -188,10 +195,30 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    if(!payment)fail('NOT_FOUND','Recorded synthetic manual receipt unavailable');
    const {row}=await lockedManualInvoice(q,payment.invoice_id);
    const current=(await q('SELECT amount_cents,status,created_at FROM public.oa_payments WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.payment_id])).rows[0];
-   if(current?.status!=='succeeded'||number(current.amount_cents)!==p.expected_amount_cents||Date.parse(current.created_at)>Date.parse(at)||!['partially_paid','paid'].includes(row.status))fail('CONFLICT','Receipt amount, date or status changed');
-   const prior=await latestReview(q,'manual_receipt_review',p.payment_id);
+   const refunded=await manualRefundTotal(q,p.payment_id),net=number(current.amount_cents)-refunded;
+   if(current?.status!=='succeeded'||number(current.amount_cents)!==p.expected_amount_cents||Date.parse(current.created_at)>Date.parse(at)||!['issued','partially_paid','paid'].includes(row.status)||net<0||p.earned_cents>net)fail('CONFLICT','Receipt amount, refund, date or status changed');
+   const prior=await latestManualReview(q,p.payment_id);
    if((prior?.request_id??null)!==p.expected_review_id||prior&&Date.parse(prior.recorded_at)>Date.parse(at)||prior?.result.earned_cents===p.earned_cents&&prior.result.expected_amount_cents===p.expected_amount_cents)fail('CONFLICT','Receipt recognition changed or already reviewed');
-   return {id:p.payment_id,invoice_id:payment.invoice_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,expected_amount_cents:p.expected_amount_cents,earned_cents:p.earned_cents,deferred_cents:p.expected_amount_cents-p.earned_cents,mode:'synthetic_test'};
+   return {id:p.payment_id,invoice_id:payment.invoice_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,expected_amount_cents:p.expected_amount_cents,refunded_cents:refunded,earned_cents:p.earned_cents,deferred_cents:net-p.earned_cents,mode:'synthetic_test'};
+  });
+ }
+ async function manualReceiptRefund(actor,p){
+  guard(actor,['owner']);
+  if(!uuid.test(p.payment_id??'')||!uuid.test(p.expected_review_id??'')||!Number.isSafeInteger(p.expected_amount_cents)||p.expected_amount_cents<1||!Number.isSafeInteger(p.expected_refunded_cents)||p.expected_refunded_cents<0||!Number.isSafeInteger(p.amount_cents)||p.amount_cents<1||!Number.isSafeInteger(p.earned_refund_cents)||p.earned_refund_cents<0||p.earned_refund_cents>p.amount_cents||p.receivable_reopened!==true||p.reviewed!==true||!note(p.review_note))fail('VALIDATION','Reviewed already-returned receipt and reopened receivable evidence required');
+  return action(actor,'manual_receipt_refund',p,['owner'],async(q,at)=>{
+   const payment=(await q("SELECT p.id,p.invoice_id FROM public.oa_payments p JOIN oa_private.fixture_business_record_actions a ON a.organization_id=p.organization_id AND a.request_id=p.id AND a.kind='invoice_receipt' WHERE p.organization_id=$1 AND p.id=$2",[org,p.payment_id])).rows[0];
+   if(!payment)fail('NOT_FOUND','Recorded synthetic manual receipt unavailable');
+   const {row,recon,manual_refunded_cents}=await lockedManualInvoice(q,payment.invoice_id);
+   const current=(await q('SELECT amount_cents,status,created_at FROM public.oa_payments WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.payment_id])).rows[0];
+   const refunded=await manualRefundTotal(q,p.payment_id),prior=await latestManualReview(q,p.payment_id),gross=number(current.amount_cents),net=gross-refunded;
+   if(current.status!=='succeeded'||gross!==p.expected_amount_cents||refunded!==p.expected_refunded_cents||net<p.amount_cents||!['partially_paid','paid'].includes(row.status)||!prior||prior.request_id!==p.expected_review_id||Date.parse(prior.recorded_at)>Date.parse(at)||Date.parse(current.created_at)>Date.parse(at)||prior.result.expected_amount_cents!==gross||(prior.result.refunded_cents??0)!==refunded||prior.result.earned_cents+prior.result.deferred_cents!==net)fail('CONFLICT','Receipt refund or recognition evidence changed');
+   const deferred_refund_cents=p.amount_cents-p.earned_refund_cents;
+   if(p.earned_refund_cents>prior.result.earned_cents||deferred_refund_cents>prior.result.deferred_cents)fail('CONFLICT','Refund allocation exceeds reviewed earned or deferred balance');
+   const remaining=number(row.balance_cents)+p.amount_cents,invoiceNet=recon.observed_succeeded_cents-manual_refunded_cents-p.amount_cents;
+   if(remaining>number(row.total_cents)||invoiceNet<0||number(row.total_cents)-invoiceNet!==remaining)fail('CONFLICT','Reopened receivable exceeds original invoice');
+   const status=invoiceNet===0?'issued':'partially_paid';
+   await q('UPDATE public.oa_invoices SET status=$3,balance_cents=$4 WHERE organization_id=$1 AND id=$2',[org,row.id,status,remaining]);
+   return {id:p.payment_id,invoice_id:row.id,revision:prior.result.revision+1,supersedes_id:prior.request_id,expected_amount_cents:gross,refund_amount_cents:p.amount_cents,earned_refund_cents:p.earned_refund_cents,deferred_refund_cents,refunded_cents:refunded+p.amount_cents,earned_cents:prior.result.earned_cents-p.earned_refund_cents,deferred_cents:prior.result.deferred_cents-deferred_refund_cents,invoice_status:status,balance_cents:remaining,mode:'synthetic_test'};
   });
  }
  async function expenseDateReview(actor,p){
@@ -243,13 +270,14 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
  }
  async function accountingOptions(actor){
   guard(actor,['owner']);
-  const receipts=(await db.query(`SELECT p.id,p.invoice_id,p.amount_cents,p.created_at,p.method,a.request_id AS review_id,a.result AS review
+  const receipts=(await db.query(`SELECT p.id,p.invoice_id,p.amount_cents,p.created_at,p.method,COALESCE(t.refunded_cents,0) AS refunded_cents,a.request_id AS review_id,a.result AS review
    FROM public.oa_payments p JOIN oa_private.fixture_business_record_actions x ON x.organization_id=p.organization_id AND x.request_id=p.id AND x.kind='invoice_receipt'
-   LEFT JOIN LATERAL (SELECT request_id,result FROM oa_private.fixture_business_record_actions a WHERE a.organization_id=p.organization_id AND a.kind='manual_receipt_review' AND a.result->>'id'=p.id::text ORDER BY (a.result->>'revision')::int DESC LIMIT 1) a ON true
+   LEFT JOIN oa_private.fixture_manual_refund_totals t ON t.organization_id=p.organization_id AND t.payment_id=p.id AND t.invoice_id=p.invoice_id
+   LEFT JOIN LATERAL (SELECT request_id,result FROM oa_private.fixture_business_record_actions a WHERE a.organization_id=p.organization_id AND a.kind IN ('manual_receipt_review','manual_receipt_refund') AND a.result->>'id'=p.id::text ORDER BY (a.result->>'revision')::int DESC LIMIT 1) a ON true
    WHERE p.organization_id=$1 AND p.status='succeeded' AND NOT EXISTS(SELECT 1 FROM oa_private.fixture_commerce_invoice_links l WHERE l.organization_id=p.organization_id AND l.invoice_id=p.invoice_id) ORDER BY p.created_at DESC,p.id LIMIT 101`,[org])).rows;
   const expenses=(await db.query("SELECT id,original_category,category,amount_cents,incurred_on::text AS incurred_on,status,original_paid_on::text AS original_paid_on,paid_on::text AS paid_on,payment_evidence_id,date_review_id,classification_review_id FROM oa_private.fixture_effective_expenses WHERE organization_id=$1 AND (status='paid' OR status='approved' AND original_category IN ('other','equipment')) ORDER BY incurred_on DESC,id LIMIT 101",[org])).rows;
-  const history=(await db.query("SELECT request_id,kind,result,evidence,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind IN ('manual_receipt_review','expense_date_review','expense_classification_review') ORDER BY recorded_at DESC,request_id LIMIT 101",[org])).rows;
-  return {receipts:receipts.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),expenses:expenses.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),history:history.slice(0,100),categories:ordinaryExpenseCategories,complete:[receipts,expenses,history].every(r=>r.length<=100),mode:'synthetic_test'};
+  const history=(await db.query("SELECT request_id,kind,result,evidence,recorded_at FROM oa_private.fixture_business_record_actions WHERE organization_id=$1 AND kind IN ('manual_receipt_review','manual_receipt_refund','expense_date_review','expense_classification_review') ORDER BY recorded_at DESC,request_id LIMIT 101",[org])).rows;
+  return {receipts:receipts.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents),refunded_cents:number(r.refunded_cents)})),expenses:expenses.slice(0,100).map(r=>({...r,amount_cents:number(r.amount_cents)})),history:history.slice(0,100),categories:ordinaryExpenseCategories,complete:[receipts,expenses,history].every(r=>r.length<=100),mode:'synthetic_test'};
  }
  async function supplierOptions(actor){
   guard(actor,['owner']);
@@ -544,5 +572,5 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
    ) SELECT event_id,occurred_at,actor_id,category,record_id,operation,source FROM events ORDER BY occurred_at DESC,event_id,source LIMIT $3`,[org,staff.filter(r=>r!=='owner').map(r=>ids[r]),limit+1])).rows;
   return {...bounded(rows,limit),coverage:'Business audit, reviewed business actions, retained staff clock actions, timesheet submissions/decisions, payroll expense matches and financial close preparations. Not a complete security or provider audit.'};
  }
- return Object.freeze({teamOptions,teamUpdate,staffAccess,teamRevoke,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,taskReassign,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,manualReceiptReview,expenseDateReview,expenseClassificationReview,accountingOptions,merchantOptions,merchantDepositReview,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
+ return Object.freeze({teamOptions,teamUpdate,staffAccess,teamRevoke,vendorOptions,vendorCreate,audit,list,taskCreate,taskChange,taskReassign,invoiceOptions,invoiceCreate,invoiceChange,invoiceReceipt,manualReceiptReview,manualReceiptRefund,expenseDateReview,expenseClassificationReview,accountingOptions,merchantOptions,merchantDepositReview,supplierOptions,supplierMatch,supplierRelease,costEvidenceOptions,costEvidenceReview,purchaseOptions,purchaseCreate,purchaseChange,purchaseReceive,purchaseReduce,reorderPolicy});
 }
