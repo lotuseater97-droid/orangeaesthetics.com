@@ -1008,6 +1008,13 @@ test('canonical vendor and task operations preserve reviewed evidence, permissio
  assert.equal((await post(handoff,change,owner)).status,409);
  assert.equal((await post(transition,{expected_status:'in_progress',to:'done',reviewed:true},manager)).status,200);
  assert.equal((await post(handoff,{...change,expected_assigned_to:f.ids.medicalAssistant,assignee_id:null},owner)).status,409);
+ // Completed rows are still visible within the clinic, but cannot be locked for mutation.
+ assert.equal((await post(transition,{expected_status:'in_progress',to:'open',reviewed:true},manager)).status,409);
+ assert.equal((await post(tasks+'/'+randomUUID()+'/transition',{expected_status:'open',to:'done',reviewed:true},manager)).status,404);
+ assert.equal((await db.businessWritePool.query('SELECT status FROM public.oa_tasks WHERE organization_id=$1 AND id=$2',[org,id])).rows[0].status,'done');
+ assert.equal((await db.businessWritePool.query("UPDATE public.oa_tasks SET status='open' WHERE organization_id=$1 AND id=$2 RETURNING id",[org,id])).rowCount,0);
+ assert.equal((await db.businessWritePool.query('UPDATE public.oa_tasks SET assigned_to=NULL WHERE organization_id=$1 AND id=$2 RETURNING id',[org,id])).rowCount,0);
+ assert.equal((await db.businessWritePool.query('SELECT id FROM public.oa_tasks WHERE organization_id=$1 AND id=$2',[other,otherTask])).rowCount,0);
  const found=(await read('tasks',manager)).json.records;assert.equal(found.length,1);assert.equal(found[0].status,'done');assert.equal(found[0].assigned_to,f.ids.medicalAssistant);
  const retained=(await q('SELECT result_json FROM public.oa_idempotency_keys WHERE organization_id=$1 AND key=$2',[org,hkey])).rows[0].result_json;
  assert.equal(retained.review_note,change.review_note);assert.equal(retained.prior_assigned_to,f.ids.clinician);

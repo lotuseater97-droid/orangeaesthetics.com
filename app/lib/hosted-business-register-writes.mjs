@@ -48,7 +48,14 @@ export function createHostedBusinessRegisterWrites({pool,organizationId}={}){
     result=(await q("INSERT INTO public.oa_tasks(organization_id,title,status,assigned_to,due_at) VALUES($1,$2,'open',$3,$4) RETURNING id,status,assigned_to",[org,payload.title,payload.assignee_id,due])).rows[0];auditAction='create';
    }else{
     const old=(await q('SELECT id,status,assigned_to FROM public.oa_tasks WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,id])).rows[0];
-    if(!old)fail('NOT_FOUND','Task unavailable');
+    // The write policy intentionally prevents locking completed/cancelled tasks.
+    // A tenant-scoped ordinary read can classify a visible terminal record without
+    // expanding its mutation privileges. Missing and foreign records stay indistinguishable.
+    if(!old){
+     const visible=(await q('SELECT id FROM public.oa_tasks WHERE organization_id=$1 AND id=$2',[org,id])).rows[0];
+     if(visible)fail('CONFLICT','Task changed or is not open; refresh');
+     fail('NOT_FOUND','Task unavailable');
+    }
     if(action==='task_change'){
      if(old.status!==payload.expected_status)fail('CONFLICT','Task changed; refresh');
      result=(await q('UPDATE public.oa_tasks SET status=$3 WHERE organization_id=$1 AND id=$2 AND status=$4 RETURNING id,status,assigned_to',[org,id,payload.to,payload.expected_status])).rows[0];auditAction='transition';
