@@ -31,64 +31,114 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg
           python -m pip freeze
-      - name: Verify classifier and training-data safeguards
-        run: |
-          python app/receptionist/custom_speech_tests.py
-          python app/receptionist/custom_speech_v2_tests.py
-      - name: Fetch pinned mixed-speaker training and development assets
-        run: python app/receptionist/custom_speech_v2_assets.py --synthetic --out /tmp/oa-custom-v2-voices
-      - name: Retrieve previously trained v2 weights (no old model retraining)
+      - name: Verify new cross-speaker training contracts
+        run: python app/receptionist/custom_speech_v5_tests.py
+      - name: Retrieve exact saved synthetic feature corpus
         uses: actions/download-artifact@v4
         with:
-          name: oa-custom-speech-v2-diagnostic
-          run-id: 48474950627
-          github-token: ${{ github.token }}
-          path: /tmp/oa-custom-v2-model
-      - name: Verify exact v2 baseline identity
-        run: |
-          cd /tmp/oa-custom-v2-model
-          echo 'ce43928f0126f8d171f8ec0b0dd40430c2db5a10b1a568f31395d5ddc7b06673  en.npz' | sha256sum -c -
-          echo '8d12aeb7256e57ef67ec724e134d4da434b2f065f2a8d61da735f498ae80606f  es.npz' | sha256sum -c -
-      - name: Validate actual CNN export and training contracts
-        run: python app/receptionist/custom_speech_cnn_tests.py
-      - name: Generate reusable synthetic features before training
-        run: python app/receptionist/custom_speech_prepare.py --synthetic --voices /tmp/oa-custom-v2-voices --out /tmp/oa-custom-repaired-features
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
-        with:
           name: oa-custom-repaired-synthetic-features
-          path: /tmp/oa-custom-repaired-features/
-          retention-days: 14
-          if-no-files-found: warn
-          compression-level: 0
-      - name: Train repaired v3 using the saved feature corpus
-        run: python app/receptionist/custom_speech_v3_train.py --synthetic --features-in /tmp/oa-custom-repaired-features --baseline /tmp/oa-custom-v2-model --out /tmp/oa-custom-v3-model --architecture oa-cnn-v3
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
-        with:
-          name: oa-custom-speech-v3-repaired-diagnostic
-          path: /tmp/oa-custom-v3-model/
-          retention-days: 14
-          if-no-files-found: warn
-      - name: Train higher-capacity v4 on identical features
-        run: python app/receptionist/custom_speech_v3_train.py --synthetic --features-in /tmp/oa-custom-repaired-features --baseline /tmp/oa-custom-v2-model --out /tmp/oa-custom-v4-model --architecture oa-cnn-v4 --epochs 48
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
+          run-id: 48498497554
+          github-token: ${{ github.token }}
+          path: /tmp/oa-custom-features
+      - name: Retrieve actual trained V4 weights
+        uses: actions/download-artifact@v4
         with:
           name: oa-custom-speech-v4-diagnostic
-          path: /tmp/oa-custom-v4-model/
+          run-id: 48498497554
+          github-token: ${{ github.token }}
+          path: /tmp/oa-custom-v4-model
+      - name: Retrieve actual trained repaired V3 weights
+        uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-speech-v3-repaired-diagnostic
+          run-id: 48498497554
+          github-token: ${{ github.token }}
+          path: /tmp/oa-custom-v3-model
+      - name: Verify saved artifact identities
+        run: |
+          cd /tmp/oa-custom-v4-model
+          echo '14193f7ef61258dc08bc0a1b85007b7b40cf214633c1196c7e2da94c048103dd  en.npz' | sha256sum -c -
+          echo '188da3d8ec4640633f4e65c09653c699c632d0b8d61da4d1c93fdd75cb25d873  es.npz' | sha256sum -c -
+          cd /tmp/oa-custom-v3-model
+          echo '813c08d442e982f7ebba526df33cbbed5f329fd2345583d89b35365390e50a1b  en.npz' | sha256sum -c -
+          echo '2552772da2433d624f74d12829e9120a6405c5e5f7800359333dabd404ecc218  es.npz' | sha256sum -c -
+          cd /tmp/oa-custom-features
+          echo '2422be2ffed9ba02ec8c4ce4fde7b53fa8fa83061b07a898eae6b7abced8f891  en-features.npz' | sha256sum -c -
+          echo '2dd1fd8b186940806b5687726e237d880d5b1b80aa14befcaf5506bb5d83c34e  es-features.npz' | sha256sum -c -
+      - name: Fine-tune V5 on cached training-only cross-speaker pairs
+        run: python app/receptionist/custom_speech_v5_train.py --synthetic --features-in /tmp/oa-custom-features --baseline /tmp/oa-custom-v4-model --out /tmp/oa-custom-v5-model
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: oa-custom-speech-v5-diagnostic
+          path: /tmp/oa-custom-v5-model/
           retention-days: 14
           if-no-files-found: warn
-      - name: Compare actual v2, repaired v3 and v4 controller task performance on identical PCM
+      - name: Retrieve the fixed spoken-number PCM
+        uses: actions/download-artifact@v4
+        with:
+          name: oa-spoken-number-synthetic-pcm
+          run-id: 48499131190
+          github-token: ${{ github.token }}
+          path: /tmp/oa-number-pcm
+      - name: Retrieve the actual original V2 spoken-number results
+        uses: actions/download-artifact@v4
+        with:
+          name: oa-spoken-number-diagnostics
+          run-id: 48499131190
+          github-token: ${{ github.token }}
+          path: /tmp/oa-number-v2
+      - name: Compare actual V3, V4 and V5 spoken-number performance and V4/V5 padding candidates
         run: |
-          node app/receptionist/custom-task-eval.mjs --cases > /tmp/oa-custom-cases.json
-          voices=/tmp/oa-custom-v2-voices
-          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-custom-cases.json --out /tmp/oa-custom-regression-pcm --en-voice "$voices/en_US-ljspeech-medium.onnx" --es-voice "$voices/es_MX-ald-medium.onnx"
-          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-custom-cases.json --out /tmp/oa-custom-development-pcm --en-voice "$voices/en_US-joe-medium.onnx" --es-voice "$voices/es_ES-davefx-medium.onnx"
-          for version in v2 v3 v4; do
-            for profile in regression development-speaker; do
-              fixture=regression
-              [ "$profile" != development-speaker ] || fixture=development
-              node app/receptionist/custom-task-eval.mjs --synthetic "/tmp/oa-custom-$version-model" "/tmp/oa-custom-$fixture-pcm" "$version-v8-$profile"
+          mkdir -p /tmp/oa-number-results
+          for profile in familiar development; do
+            for version in v3 v4 v5; do
+              node app/receptionist/speech-number-eval.mjs --synthetic "/tmp/oa-custom-$version-model" "/tmp/oa-number-pcm/$profile" "$profile" "/tmp/oa-number-results/$version-$profile-raw.json" raw
+              node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-v2/$profile.json" "/tmp/oa-number-results/$version-$profile-raw.json" "/tmp/oa-number-results/$version-$profile-v2-paired.json"
+              if [ "$version" != v3 ]; then
+                node app/receptionist/speech-number-eval.mjs --synthetic "/tmp/oa-custom-$version-model" "/tmp/oa-number-pcm/$profile" "$profile" "/tmp/oa-number-results/$version-$profile-trim.json" digital-edge-trim
+                node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-results/$version-$profile-raw.json" "/tmp/oa-number-results/$version-$profile-trim.json" "/tmp/oa-number-results/$version-$profile-trim-paired.json"
+              fi
             done
+            node app/receptionist/speech-number-compare.mjs "/tmp/oa-number-results/v4-$profile-raw.json" "/tmp/oa-number-results/v5-$profile-raw.json" "/tmp/oa-number-results/v5-$profile-v4-paired.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: oa-custom-v5-spoken-number-comparison
+          path: /tmp/oa-number-results/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Fetch only pinned V8 controller evaluation voices
+        run: |
+          mkdir -p /tmp/oa-v8-voices /tmp/oa-v8-pcm
+          cd /tmp/oa-v8-voices
+          fetch_voice() {
+            rev="$1"; folder="$2"; name="$3"; sha="$4"
+            for file in "$name.onnx" "$name.onnx.json"; do
+              curl --fail --silent --show-error --location --retry 2 --max-time 180 --max-filesize 150000000 -o "$file" "https://huggingface.co/rhasspy/piper-voices/resolve/$rev/$folder/$file"
+            done
+            echo "$sha  $name.onnx" | sha256sum -c -
+          }
+          fetch_voice bae641dcb5a608cff81ccaf7ff018baaca1a33e1 en/en_US/ljspeech/medium en_US-ljspeech-medium 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22
+          fetch_voice 4a409e3cbfd0a189930b38f127a38e107677e8ac es/es_MX/ald/medium es_MX-ald-medium 6ca4b9bc22b3fa19792c212822186fa0f34cb73c1bdced6be83e4038aa946e10
+          fetch_voice cf910fb59f1d79ab3b625a63993a108751c6c25d en/en_US/joe/medium en_US-joe-medium abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2
+          fetch_voice cf910fb59f1d79ab3b625a63993a108751c6c25d es/es_ES/davefx/medium es_ES-davefx-medium d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07
+      - name: Render one shared V8 controller fixture set and save for subsequent candidates
+        run: |
+          node app/receptionist/custom-task-eval.mjs --cases > /tmp/oa-v8-cases.json
+          voices=/tmp/oa-v8-voices
+          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-v8-cases.json --out /tmp/oa-v8-pcm/regression --en-voice "$voices/en_US-ljspeech-medium.onnx" --es-voice "$voices/es_MX-ald-medium.onnx"
+          python app/receptionist/piper_fixtures.py --synthetic --mode recognition --cases /tmp/oa-v8-cases.json --out /tmp/oa-v8-pcm/development --en-voice "$voices/en_US-joe-medium.onnx" --es-voice "$voices/es_ES-davefx-medium.onnx"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-custom-v8-paired-controller-pcm
+          path: /tmp/oa-v8-pcm/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Compare V4 and V5 on identical actual controller PCM (raw conditioning)
+        run: |
+          for version in v4 v5; do
+            node app/receptionist/custom-task-eval.mjs --synthetic "/tmp/oa-custom-$version-model" /tmp/oa-v8-pcm/regression "$version-v8-regression"
+            node app/receptionist/custom-task-eval.mjs --synthetic "/tmp/oa-custom-$version-model" /tmp/oa-v8-pcm/development "$version-v8-development-speaker"
           done
