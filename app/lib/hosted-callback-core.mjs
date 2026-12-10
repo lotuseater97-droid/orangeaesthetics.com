@@ -36,8 +36,12 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
  const query=(sql,values)=>pool.query(sql,values);
  const service=createServiceRequestWorkflow({db:{pool,query},organizationId,mode:'hosted',now});
  const schedule=schedulePolicy===undefined?null:createHostedStaffSchedule({db:{pool,query},organizationId,policy:schedulePolicy,now});
- const checkin=checkinPool===undefined?null:createHostedCheckin({pool:checkinPool,organizationId,now});
- if(checkin&&(!schedule||checkinPool===pool))throw TypeError('Separate QR pool and schedule required');
+ const hasCheckin=checkinPool!==undefined;
+ if(hasCheckin&&(!schedule||checkinPool===pool||typeof checkinPool?.query!=='function'||typeof checkinPool?.connect!=='function'))throw TypeError('Separate QR pool and schedule required');
+ if(typeof now!=='function')throw TypeError('Server clock function required');
+ // Bind methods to the dedicated pool explicitly; never fall back to the scheduling login.
+ const qrDatabase=hasCheckin?Object.freeze({query:checkinPool.query.bind(checkinPool),connect:checkinPool.connect.bind(checkinPool)}):null;
+ const checkin=qrDatabase?createHostedCheckin({pool:qrDatabase,organizationId:organizationId,now:now}):null;
  const verifyCheckinMember=checkin?createHostedSubjectVerifier({...member,requireMfa:false,requireSession:true}):null;
  async function actor(kind,token,route){
   const identity=await (kind==='staff'?verifyStaff:route.checkin?verifyCheckinMember:verifyMember)(token);
