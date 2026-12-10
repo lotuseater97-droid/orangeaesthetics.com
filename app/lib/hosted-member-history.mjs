@@ -52,12 +52,17 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now}={})
   });
   return result;
  }
- async function dashboard(actor){
+ async function activeSession(q,actor){
   const id=scoped(actor,'member');
   if(actor.hostedMember!==true||!Buffer.isBuffer(actor.sessionHash)||actor.sessionHash.length!==32||!Number.isSafeInteger(actor.sessionExpiresAt))fail('UNAUTHENTICATED','Active member session required');
-  return tx(async({query:q})=>{
-   const at=now(),stamp=new Date(at);
+  const at=now(),stamp=new Date(at);
    if(actor.sessionExpiresAt<=at||!(await q("SELECT m.member_id FROM oa_private.history_members m JOIN oa_private.history_sessions s ON s.organization_id=m.organization_id AND s.member_id=m.member_id WHERE m.organization_id=$1 AND m.member_id=$2 AND m.active AND m.status='active' AND s.session_hash=$3 AND s.revoked_at IS NULL AND s.issued_at<=$4 AND s.expires_at>$4",[org,id,actor.sessionHash,stamp])).rows.length)fail('UNAUTHENTICATED','Active member session required');
+  return {id,stamp};
+ }
+ async function verifySession(actor){return tx(async({query:q})=>{await activeSession(q,actor);return true;});}
+ async function dashboard(actor){
+  return tx(async({query:q})=>{
+   const {id,stamp}=await activeSession(q,actor);
    return {mode:'hosted_candidate',plans,billing:'disabled',redemption:'disabled',expirationApproved:false,...await load(q,id,stamp.toISOString(),true)};
   });
  }
@@ -71,5 +76,5 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now}={})
    return {mode:'hosted_candidate',records,complete:rows.length<=50&&records.every(r=>r.history_complete),limit:50,billing:'disabled',redemption:'disabled',expirationApproved:false};
   });
  }
- return Object.freeze({dashboard,review});
+ return Object.freeze({dashboard,review,verifySession});
 }

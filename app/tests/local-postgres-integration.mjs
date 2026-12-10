@@ -12,6 +12,7 @@ import {hostedMemberHistoryGrantPlan} from '../db/hosted-review/member-history-r
 import {hostedRetailGrantPlan} from '../db/hosted-review/retail-runtime-grants.mjs';
 import {hostedStaffTimeGrantPlan} from '../db/hosted-review/staff-time-runtime-grants.mjs';
 import {createHostedOperationalApplication} from '../server/hosted-operational-application.mjs';
+import {createHostedPortalApplication} from '../server/hosted-portal-application.mjs';
 import {hashHostedSession} from '../lib/hosted-subject-verifier.mjs';
 import {businessLocalTime} from '../lib/business-local-time.mjs';
 import {startDisposablePostgres} from '../db/local-postgres-fixture.mjs';
@@ -759,6 +760,30 @@ test('complete hosted operational candidate composes all five restricted logins 
  assert.equal((await call('/api/member/check-in/issue',member,{}, {origin:'https://other.example.invalid'})).status,403);
  assert.equal((await call('/api/member/check-in/issue',member,{padding:'x'.repeat(5000)})).status,413);
  for(const [path,credential] of [['/api/member/redeem',member],['/api/member/appointment-options',member],['/api/member/checkout',member],['/api/payroll/disburse',owner],['/api/demo-station/check-in',ma],['/api/appointment-request',member]])assert.equal((await call(path,credential,{})).status,404);
+
+ const sessions=new Map([['owner-fixture',owner],['member-fixture',member],['manager-fixture',manager],['clinician-fixture',clinician],['ma-fixture',ma]]);
+ // Synthetic server-owned session lookup only. No production cookie or provider integration.
+ const portal=await createHostedPortalApplication({mode:'review_candidate',application:app,allowedOrigin,resolveSession:async req=>sessions.get(req.headers.get('cookie')),endSession:async req=>sessions.delete(req.headers.get('cookie'))});
+ const request=(path,cookie,options={})=>portal.handle(new Request(allowedOrigin+path,{...options,headers:{...(cookie?{cookie}:{}),...options.headers}}));
+ assert.equal((await request('/portal')).status,401);
+ const page=await request('/portal','owner-fixture');assert.equal(page.status,200);assert.ok((await page.text()).includes('data-mode="hosted-review"'));
+ assert.equal((await request('/portal.mjs','owner-fixture')).status,200);
+ assert.equal((await request('/api/private/session','member-fixture')).status,200);
+ const memberSession=await (await request('/api/private/session','member-fixture')).json();assert.deepEqual(memberSession.workspaces,['membership','benefits','memberVisits','receipts','memberCheckin']);
+ const managerSession=await (await request('/api/private/session','manager-fixture')).json();assert.ok(managerSession.workspaces.includes('schedule'));assert.ok(!managerSession.workspaces.includes('retailStock'));
+ const ownerSession=await (await request('/api/private/session','owner-fixture')).json();assert.ok(ownerSession.workspaces.includes('retailStock'));assert.ok(ownerSession.workspaces.includes('staffTime'));
+ assert.deepEqual((await (await request('/api/private/session','ma-fixture')).json()).workspaces,['staffCheckin','staffTime']);
+ assert.equal((await request('/api/staff/time','clinician-fixture')).status,200);
+ assert.equal((await request('/api/member/dashboard','member-fixture')).status,200);
+ assert.equal((await request('/api/owner/retail/stock','manager-fixture')).status,403);
+ assert.equal((await request('/api/demo-member/login','member-fixture',{method:'POST',headers:{origin:allowedOrigin,'content-type':'application/json'},body:'{}'})).status,404);
+ assert.equal((await request('/api/private/session','owner-fixture',{headers:{authorization:'Bearer '+owner}})).status,403);
+ assert.equal((await request('/api/private/logout','owner-fixture',{method:'POST',headers:{origin:'https://other.example.invalid'}})).status,403);
+ assert.equal((await request('/api/private/logout','owner-fixture',{method:'POST',headers:{origin:allowedOrigin}})).status,200);
+ assert.equal((await request('/portal','owner-fixture')).status,401);
+ await q('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[i.org,memberId,new Date(at)]);
+ assert.equal((await request('/api/member/service-requests','member-fixture')).status,401);
+ assert.equal((await request('/portal','member-fixture')).status,401);
  assert.equal((await q('SELECT count(*)::int AS n FROM oa_private.appointment_arrivals')).rows[0].n,1);
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
