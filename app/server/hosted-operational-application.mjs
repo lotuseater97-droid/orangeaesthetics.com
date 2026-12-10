@@ -21,7 +21,7 @@ export async function createHostedOperationalApplication({mode,database,database
    FROM pg_roles r WHERE r.rolname=current_user`)).rows;
   const identity=proof[0];
   if(proof.length!==1||identity.database!==database||identity.role!==config.roleName||identity.login!==identity.role||identity.rolcanlogin!==true||['rolsuper','rolcreatedb','rolcreaterole','rolbypassrls','rolreplication','rolinherit','member_of'].some(k=>identity[k]!==false)||actualRoles.has(identity.role))throw Error('Unexpected operational database login');
-  const access=(await config.pool.query("SELECT has_table_privilege(current_user,$1,'SELECT') AS required, EXISTS(SELECT 1 FROM unnest($2::text[]) AS t(name) WHERE has_table_privilege(current_user,t.name,'SELECT')) AS forbidden",[domain.required,[...domain.denied,'orange_app.orders','public.oa_payments']])).rows[0];
+  const access=(await config.pool.query("SELECT COALESCE((SELECT has_schema_privilege(current_user,n.oid,'USAGE') AND has_table_privilege(current_user,c.oid,'SELECT') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname||'.'||c.relname=$1),false) AS required, EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname||'.'||c.relname=ANY($2::text[]) AND (has_table_privilege(current_user,c.oid,'SELECT') OR has_any_column_privilege(current_user,c.oid,'SELECT'))) AS forbidden",[domain.required,[...domain.denied,'orange_app.orders','public.oa_payments']])).rows[0];
   if(access?.required!==true||access.forbidden!==false)throw Error('Unsafe operational database privileges');
   actualRoles.add(identity.role);pools[name]=config.pool;
  }
