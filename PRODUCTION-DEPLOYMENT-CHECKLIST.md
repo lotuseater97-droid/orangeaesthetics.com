@@ -57,3 +57,12 @@
 - Static audit and live read-only production smoke passed for GitHub commit `20ad307` on 2026-11-23; these checks do not establish that Cloudflare serves that exact commit. Cloudflare deployed SHA, notification secrets, and end-to-end delivery remain unverified.
 - Responsive/mobile and accessibility QA, pricing/legal/clinical approval, and member/payment portals remain separate launch decisions.
 - No real patient data in tests. The public form is contact-only, not a clinical intake or confirmed booking system.
+
+
+## Credential-independent readiness update — 2026-12-09 Pacific
+
+The isolated build/credential-free-backend-20261208 branch now contains persistent disposable PostgreSQL customer, guest/member checkout, inventory, procurement, staffing, payroll preparation, membership, financial, callback, scheduling, reception and pickup workflows. These are not production migrations or a deployed private backend. Portal/browser runs 48483855509 and 48483855528 passed the prior pickup/customer candidate. Portal 48497381405 and public browser 48497381413 passed the new staff-reschedule candidate; final integration test-only corrections are at dbb496a, with final regression runs listed in the work order.
+
+Use the existing static audit and credential-free browser/database workflows as offline acceptance, not as permission to publish. The production deployment action remains manual-only and main-only. Do not merge or trigger it. No secrets or provider configuration are changed by these tests.
+
+Before hosted staging or release, resolve the historical Neon migration baseline and protected production identity/session composition, verify least-privilege database permissions and backups/rollback, then obtain approved external integration credentials and perform authorized synthetic delivery/merchant/device tests. Actual owner/counsel/clinical approvals and the existing six human gates remain mandatory. Do not point the disposable fixture at a business database. The existing provider tooling restriction remains unresolved. Production charges, real data collection, notifications, payroll disbursement and treatment/credit activation are not authorized.
