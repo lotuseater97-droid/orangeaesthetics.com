@@ -2088,7 +2088,7 @@ test('staff-only reviewed callback rescheduling retains original booking identit
  const saved=await api(path,tokens.manager,body);assert.equal(saved.status,200,JSON.stringify(saved.json));assert.equal(saved.json.appointment.reservation_id,original.id);assert.deepEqual((await api(path,tokens.manager,body)).json,saved.json);assert.equal((await api(path,tokens.manager,{...body,request_id:randomUUID()})).status,409);
  assert.equal((await book(cb,originalTime,'pair_a')).starts_at,newTime);await assert.rejects(()=>book(cb,newTime,'pair_a'),{code:'CONFLICT'});
  assert.ok(!(await auth.appointments.list(manager,{date})).records.some(r=>r.id===first.id));const updated=(await auth.appointments.list(manager,{date:next})).records.find(r=>r.id===first.id);assert.equal(updated.starts_at,newTime);assert.equal(updated.reschedule_history[0].prior_starts_at,originalTime);
- assert.equal((await auth.dashboard(customer.actor)).appointments.find(r=>r.id===first.id).requested_at,newTime);
+ assert.equal(Date.parse((await auth.dashboard(customer.actor)).appointments.find(r=>r.id===first.id).requested_at),Date.parse(newTime));
  // Guest uses the same original callback identity; exact contact overlap remains a scheduling check, not a merge.
  await auth.serviceRequests.guestRequest({name:'Demo Customer Move',email:'demo-move@example.invalid',phone:'202-555-0109',service:'Laser',website:''});
  const g=(await auth.serviceRequests.queue(manager,{search:'demo-move@example.invalid'})).records[0];await auth.serviceRequests.change(manager,{id:g.id,from_status:'new',to_status:'contacted'});
