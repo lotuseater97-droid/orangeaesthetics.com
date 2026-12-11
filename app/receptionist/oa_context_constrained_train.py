@@ -48,6 +48,7 @@ def main():
     ids_en=np.array([i for i,r in enumerate(rows) if i<m["replayRows"] and r["lang"]=="en"])
     ids_es=np.array([i for i,r in enumerate(rows) if i<m["replayRows"] and r["lang"]=="es"])
     ids_new=np.arange(m["replayRows"],len(rows))
+    a.out.mkdir(parents=True,exist_ok=False)
     params=list(model.parameters());projected=skipped=0
     for ep in range(24):
         losses=[];n=max((len(ids_en)+63)//64,(len(ids_es)+63)//64,(len(ids_new)+63)//64)
@@ -64,13 +65,15 @@ def main():
             yes=z.masked_fill(~truth,1e4).amin(1);no=z.masked_fill(truth,-1e4).amax(1)
             loss=loss+.25*nn.functional.softplus(3.4692+no-yes).mean()
             ng,changed,dropped=protect(torch.autograd.grad(loss,params),old_grads);projected+=changed;skipped+=dropped
-            for p,a,b,c in zip(params,*old_grads,ng):p.grad=(a+b)*.5+.5*c
+            for param,en_grad,es_grad,novel_grad in zip(params,*old_grads,ng):param.grad=(en_grad+es_grad)*.5+.5*novel_grad
             nn.utils.clip_grad_norm_(params,5.,error_if_nonfinite=True);opt.step()
             losses.append(float((old_losses[0]+old_losses[1])*.5+.5*loss.detach()))
+        if (ep+1)%6==0:
+            path=a.out/"partial-optimizer.pt";tmp=path.with_suffix(".tmp");torch.save({"synthetic":True,"epoch":ep+1,"model":model.state_dict(),"optimizer":opt.state_dict(),"trainSha256":m["trainSha256"],"initialWeightsSha256":m["initialWeightsSha256"],"torchRng":torch.get_rng_state(),"numpyRng":rng.bit_generator.state},tmp);tmp.replace(path)
         if ep==0 or (ep+1)%5==0:print("OA_CONTEXT_CONSTRAINED_EPOCH "+json.dumps({"epoch":ep+1,"loss":sum(losses)/len(losses),"projected":projected,"droppedNovel":skipped}),flush=True)
     model.eval();arrays=[p.detach().cpu().numpy().astype("<f4").ravel() for p in model.parameters()];blob=np.concatenate(arrays).astype("<f4").tobytes()
     bundle={**m,"parameters":len(blob)//4,"weightsSha256":hashlib.sha256(blob).hexdigest(),"weights":base64.b64encode(blob).decode(),"epochs":24,"projectedBatches":projected,"droppedNovelBatches":skipped,"trainingMethod":"dual-language-replay-projected-new-gradient-v1","elapsedSeconds":round(time.perf_counter()-t,3)}
-    a.out.mkdir(parents=True,exist_ok=False);(a.out/"model.json").write_text(json.dumps(bundle),encoding="utf8")
+    (a.out/"model.json").write_text(json.dumps(bundle),encoding="utf8")
     checkpoint=a.out/"optimizer-checkpoint.pt"
     torch.save({"synthetic":True,"model":model.state_dict(),"optimizer":opt.state_dict(),"epochs":24,"trainSha256":m["trainSha256"],"initialWeightsSha256":m["initialWeightsSha256"],"weightsSha256":bundle["weightsSha256"],"torchRng":torch.get_rng_state(),"numpyRng":rng.bit_generator.state},checkpoint)
     (a.out/"optimizer-checkpoint.sha256").write_text(hashlib.sha256(checkpoint.read_bytes()).hexdigest()+"  optimizer-checkpoint.pt\n",encoding="utf8")
