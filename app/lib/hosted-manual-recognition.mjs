@@ -86,3 +86,34 @@ export function createHostedManualRecognition({pool,organizationId}={}){
  }
  return Object.freeze({read,review});
 }
+
+// Report-only evidence projection; reuse the exact canonical receipt eligibility and validation.
+export async function hostedManualReceiptHistory(query,organizationId){
+ const {rows}=await query(eligible+' ORDER BY p.id LIMIT 10001',[organizationId]);
+ if(rows.length>10000)fail('INTERNAL','Report evidence exceeds review capacity');
+ const ids=rows.map(r=>r.id);
+ const history=ids.length?(await query(`SELECT k.id,k.result_ref,k.result_json,
+ EXISTS(SELECT 1 FROM public.oa_audit_events a WHERE a.organization_id=k.organization_id
+ AND a.entity_type='payment' AND a.entity_id::text=k.result_ref AND a.actor_id::text=k.result_json->>'actor_id'
+ AND a.action=CASE WHEN k.result_json->>'evidence_kind'='manual_receipt_refund' THEN 'reviewed_manual_refund' ELSE 'reviewed_manual_recognition' END
+ AND (k.result_json->>'evidence_kind'<>'manual_receipt_refund' OR a.id::text=k.result_json->>'audit_id')) AS audited
+ FROM public.oa_idempotency_keys k WHERE k.organization_id=$1 AND k.status='committed'
+ AND k.result_ref=ANY($2::text[]) AND k.result_json->>'evidence_kind' IN ('manual_receipt_review','manual_receipt_refund')
+ ORDER BY k.result_ref,(k.result_json->>'revision')::int,k.id LIMIT 100001`,[organizationId,ids])).rows:[];
+ if(history.length>100000)fail('INTERNAL','Report history exceeds review capacity');
+ const byId=new Map();for(const h of history){const list=byId.get(h.result_ref)??[];list.push(h);byId.set(h.result_ref,list);}
+ return rows.map(row=>{
+  const current=project(row),created=new Date(row.created_at).getTime();
+  if(!Number.isFinite(created))fail('INTERNAL','Invalid receipt date');
+  let prior=project({...row,refunded_cents:0,review_id:null,review:null}),last=created;
+  const revisions=(byId.get(row.id)??[]).map(h=>{
+   const v=h.result_json,at=Date.parse(v.recorded_at),refund=v.evidence_kind==='manual_receipt_refund';
+   const allocation=refund?manualReceiptRefundAllocation({gross:current.amount_cents,refunded:prior.refunded_cents,earned:prior.earned_cents,amount:v.refund_amount_cents,earnedRefund:v.earned_refund_cents}):manualReceiptAllocation({gross:current.amount_cents,refunded:prior.refunded_cents,earned:v.earned_cents});
+   if(!h.audited||!Number.isFinite(at)||at<last||v.revision!==prior.revision+1||v.supersedes_id!==prior.review_id||!allocation||allocation.earned_cents!==v.earned_cents||allocation.deferred_cents!==v.deferred_cents||v.refunded_cents!==(refund?allocation.refunded_cents:prior.refunded_cents)||refund&&(!prior.review_id||v.deferred_refund_cents!==allocation.deferred_refund_cents))fail('INTERNAL','Receipt history does not reconcile');
+   prior=project({...row,refunded_cents:v.refunded_cents,review_id:h.id,review:v});last=at;
+   return {...prior,at};
+  });
+  if(prior.review_id!==current.review_id||prior.refunded_cents!==current.refunded_cents||prior.earned_cents!==current.earned_cents)fail('INTERNAL','Receipt history incomplete');
+  return {id:current.id,amount_cents:current.amount_cents,created,revisions};
+ });
+}

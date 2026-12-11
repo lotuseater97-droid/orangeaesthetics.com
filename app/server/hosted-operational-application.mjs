@@ -51,9 +51,9 @@ export async function createHostedOperationalApplication({mode,database,database
   if(!(request instanceof Request))return response(400,'VALIDATION');
   if(request.signal.aborted)return response(400,'VALIDATION');
   if(new URL(request.url).origin!==allowedOrigin)return response(403,'FORBIDDEN');
-  if(new URL(request.url).pathname==='/api/owner/records'){
+  if(['/api/owner/records','/api/owner/financial-report'].includes(new URL(request.url).pathname)){
    if(!business)return response(404,'NOT_FOUND');
-   const result=await business.handleRegisters(request);
+   const result=await (new URL(request.url).pathname==='/api/owner/financial-report'?business.handleFinancialReport(request):business.handleRegisters(request));
    return new Response(result.body,{status:result.status,headers:{...result.headers,'referrer-policy':'no-referrer','x-frame-options':'DENY','cross-origin-resource-policy':'same-origin'}});
   }
   let rawBody;

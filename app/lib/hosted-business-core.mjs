@@ -8,6 +8,7 @@ import {createHostedBusinessRegisterWrites} from './hosted-business-register-wri
 import {createHostedManualInvoiceReview} from './hosted-manual-invoice-review.mjs';
 import {createHostedManualRecognition} from './hosted-manual-recognition.mjs';
 import {createHostedExpenseReview} from './hosted-expense-review.mjs';
+import {createHostedFinancialReport} from './hosted-financial-report.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const registerResponse=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const registerPlans=Object.freeze({
@@ -56,6 +57,23 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
  const invoiceReview=allowSyntheticInvoiceReview?createHostedManualInvoiceReview({pool:reviewWritePool,organizationId}):null;
  const receiptRecognition=allowSyntheticInvoiceReview?createHostedManualRecognition({pool:reviewWritePool,organizationId}):null;
  const expenseReview=allowSyntheticInvoiceReview?createHostedExpenseReview({pool:reviewWritePool,organizationId}):null;
+ const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId}):null;
+ async function handleFinancialReport(request){
+  const reply=(status,error)=>registerResponse(status,{error});
+  if(!financialReport)return reply(404,'NOT_FOUND');
+  try{
+   const url=new URL(request.url),h=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
+   if(url.origin!==allowedOrigin||(h('origin')!==null&&h('origin')!==allowedOrigin)||(h('sec-fetch-site')!==null&&!['same-origin','none'].includes(h('sec-fetch-site'))))return reply(403,'FORBIDDEN');
+   if(url.pathname!=='/api/owner/financial-report')return reply(404,'NOT_FOUND');
+   if(request.method!=='GET')return reply(405,'METHOD_NOT_ALLOWED');
+   const token=bearer(request),actor=token?await verifySession(token):null;
+   if(!actor)return reply(401,'UNAUTHENTICATED');
+   if(actor.role!=='owner')return reply(403,'FORBIDDEN');
+   const p=url.searchParams,allowed=['period','anchor','start','end'];
+   if([...p.keys()].some(k=>!allowed.includes(k)||p.getAll(k).length!==1))return reply(400,'VALIDATION');
+   const report=await financialReport(actor,Object.fromEntries(p));return registerResponse(200,{report});
+  }catch(e){return e instanceof BusinessError&&['VALIDATION','FORBIDDEN'].includes(e.code)?reply(e.code==='VALIDATION'?400:403,e.code):reply(500,'INTERNAL');}
+ }
  // Explicit protected business register read surface. Keep the earlier read stack and draft service contracts.
  async function handleRegisters(request){
   const reply=(status,error)=>registerResponse(status,{error});
@@ -144,5 +162,5 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
   }
  }
  // The older internal draft methods retain their original contract.
- return Object.freeze({handleRead,handleRegisters,handleReviewedWrite,createExpenseDraft:write.createExpense,createInvoiceDraft:write.createInvoice});
+ return Object.freeze({handleRead,handleRegisters,handleFinancialReport,handleReviewedWrite,createExpenseDraft:write.createExpense,createInvoiceDraft:write.createInvoice});
 }

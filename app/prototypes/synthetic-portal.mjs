@@ -109,6 +109,19 @@ function renderPeriodReport(parent,r){
  parent.append(el('h3','Current supplier evidence (not a historical balance)'));supplierCoverage(parent,r.supplier_coverage);costCoverage(parent,r.cost_coverage);if(r.payroll_coverage){parent.append(el('h3','Current payroll expense evidence'));payrollCoverage(parent,r.payroll_coverage);}
  parent.append(el('p','Undated paid expense records: '+money(r.undated_paid_expense_cents)+'; other refunded payment records without dated refund evidence: '+money(r.other_refunded_payment_cents)+'; paid orders without settlement link: '+r.unlinked_paid_orders+'. These require review and are excluded from unsupported period totals.','fine'),el('p',r.basis,'fine'));
 }
+function renderHostedPeriodReport(parent,r){
+ parent.replaceChildren(el('h3',r.start+' through '+r.end+(r.partial_period?' (through today)':'')));
+ const grid=el('div','','metrics');
+ for(const [label,value] of [['Reviewed gross recorded receipts',r.cash.gross_cents],['Retained refunds',r.cash.refund_cents],['Dated ordinary paid expenses',r.cash.expenses_cents],['Partial recorded cash movement',r.cash.net_cash_before_other_costs_cents],['Earned recognition movement',r.movement.earned],['Deferred recognition movement',r.movement.deferred],['Current recorded receivables',r.current_recorded_receivables_cents]])metric(grid,label,money(value));
+ parent.append(grid,el('h3','Recognition balances'));
+ table(parent,['Balance','Opening','Movement','Closing'],['gross','refunds','earned','deferred','unreviewed'].map(k=>[human(k),money(r.opening[k]),money(r.movement[k]),money(r.closing[k])]));
+ parent.append(el('h3','Ordinary expenses'));
+ table(parent,['Category','Paid by reviewed date','Approved/paid by incurred date'],[...new Set([...r.paid_expenses.categories,...r.incurred_categories].map(x=>x.category))].map(k=>[human(k),money(r.paid_expenses.categories.find(x=>x.category===k)?.amount_cents??0),money(r.incurred_categories.find(x=>x.category===k)?.amount_cents??0)]));
+ const c=r.coverage;
+ parent.append(el('h3','Incomplete evidence — profitability unavailable'),el('p','Undated ordinary paid expenses: '+money(c.undated_ordinary_paid_cents)+'; unresolved dated ordinary classification: '+money(c.unclassified_paid_cents)+'; excluded succeeded receipts in period: '+money(c.excluded_succeeded_cents)+'; undated refunded payment records: '+money(c.undated_refunded_cents)+'.','fine'));
+ table(parent,['Specialist register category','Current status','Recorded amount (not period cost)'],c.specialist_expenses_current.map(x=>[human(x.category),human(x.status),money(x.amount_cents)]));
+ parent.append(el('p','Inventory cost, approved payroll cost and merchant fees are not yet reconciled in this report. No complete profit or bank balance is available.','fine'),el('p',r.basis,'fine'));
+}
 function periodControls(d){
  const p=panel('Financial reports'),period=timeSelect('Financial reporting period',[['day','Daily'],['week','Weekly'],['month','Monthly'],['quarter','Quarterly'],['year','Annual'],['custom','Custom date range']]),anchor=timeInput('date','Reporting anchor date',d.today),start=timeInput('date','Financial report start',d.month.start),end=timeInput('date','Financial report end',d.today),result=el('div');
  period.value='month';anchor.max=start.max=end.max=d.today;
@@ -116,11 +129,11 @@ function periodControls(d){
  p.append(el('p','Choose a Pacific calendar period. Weeks begin Monday; quarter and year are calendar periods. Today is partial.','fine'),period,anchor,start,end,action('Load financial report',async()=>{
   if(busy||pending)return;const stamp=epoch;lock(true);setStatus('Loading financial report…');
   try{const params=period.value==='custom'?{period:period.value,start:start.value,end:end.value}:{period:period.value,anchor:anchor.value};
-   const report=(await api('/api/owner/test-financial-report?'+new URLSearchParams(params))).report;
-   if(stamp===epoch){renderPeriodReport(result,report);setStatus('Financial report loaded.');}
-  }catch(e){if(stamp===epoch)setStatus(errorText(e));}finally{if(stamp===epoch)lock(false);}
+   const report=(await api((hostedReview?'/api/owner/financial-report?':'/api/owner/test-financial-report?')+new URLSearchParams(params))).report;
+   if(stamp===epoch){(hostedReview?renderHostedPeriodReport:renderPeriodReport)(result,report);setStatus('Financial report loaded.');}
+  }catch(e){if(stamp===epoch){if(e.status===401){signout(errorText(e));return;}if(hostedReview)result.replaceChildren(el('p','Report unavailable. Review the dates and try again.'));setStatus(errorText(e));}}finally{if(stamp===epoch)lock(false);}
  }),result);
- renderPeriodReport(result,d.month);
+ (hostedReview?renderHostedPeriodReport:renderPeriodReport)(result,d.month);
 }
 function renderClosePreparation(today){
  const p=panel('Financial close preparation (test)'),start=timeInput('date','Close preparation start'),end=timeInput('date','Close preparation end'),result=el('div');start.max=end.max=today;
@@ -1453,6 +1466,7 @@ function renderHostedRegister(name,data,options){
  renderHostedDraftForm(name,options);renderHostedOperationalForm(name,options);
 }
 async function showHosted(name){
+ if(name==='overview'){const {report}=await api('/api/owner/financial-report?period=month');return {render:()=>periodControls({today:report.today,month:report})};}
  if(Object.hasOwn(hostedBusinessCollections,name)){
   const params=new URLSearchParams({collection:hostedBusinessCollections[name],limit:'100'});if(name==='businessContacts'&&businessContactSearch)params.set('search',businessContactSearch);
   const data=await api('/api/owner/records?'+params);let options=null;
@@ -1545,7 +1559,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
+ if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;procurementEnabled=session.procurementEnabled===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;persistentRegisters=session.persistentRegisters===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+(hostedReview?' · protected review session':' · synthetic session');nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}

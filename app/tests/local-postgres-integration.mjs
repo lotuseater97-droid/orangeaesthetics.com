@@ -1241,6 +1241,7 @@ test('retained manual refund evidence reopens only reconciled receivables and pr
  for(const sql of ["UPDATE public.oa_payments SET status='refunded'","DELETE FROM public.oa_payments","UPDATE public.oa_idempotency_keys SET result_json='{}' WHERE status='committed' RETURNING id"]) {
   if(sql.includes('idempotency'))assert.equal((await db.businessWritePool.query(sql)).rowCount,0);else await assert.rejects(()=>db.businessWritePool.query(sql),e=>e.code==='42501');
  }
+ const financial=await app.handle(new Request(origin+'/api/owner/financial-report?period=month',{headers:{authorization:'Bearer '+owner}}));assert.equal(financial.status,200);const fr=(await financial.json()).report;assert.equal(fr.movement.gross,20000);assert.equal(fr.movement.refunds,10000);assert.equal(fr.movement.earned,10000);assert.equal(fr.closing.deferred,0);assert.equal(fr.closing.unreviewed,0);assert.equal(fr.profitability_available,false);
  const historical=randomUUID(),hp=randomUUID(),foreign=randomUUID(),fp=randomUUID();
  await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Other clinic contact')",[i.otherContact,other]);
  await q("INSERT INTO public.oa_invoices(id,organization_id,contact_id,status,total_cents,balance_cents) VALUES($1,$2,$3,'paid',10000,0),($4,$5,$6,'paid',10000,0)",[historical,org,f.ids.contact,foreign,other,i.otherContact]);
@@ -1319,5 +1320,14 @@ test('canonical ordinary expense evidence reconciles paid dates and classificati
  const final=(await read()).json.records;assert.equal(final.find(x=>x.id===historic).original_paid_on,null);assert.equal(final.find(x=>x.id===historic).paid_on,'2026-12-04');assert.ok(!final.some(x=>[special,foreign].includes(x.id)));
  for(const sql of ["UPDATE public.oa_expenses SET amount_cents=1","UPDATE public.oa_expenses SET category='supplies'","DELETE FROM public.oa_expenses","UPDATE public.oa_payments SET status='refunded'"])await assert.rejects(()=>db.businessWritePool.query(sql),e=>e.code==='42501');
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
- await q('UPDATE oa_private.workforce_identities SET active=false WHERE id=$1',[f.ids.owner]);assert.equal((await read()).status,401);assert.equal((await post(path+'/date-review',date)).status,401);
+ const reportPath='/api/owner/financial-report';
+ async function financial(query='',token=owner,target=app){const res=await target.handle(new Request(origin+reportPath+query,{headers:token?{authorization:'Bearer '+token}:{}}));return {status:res.status,json:await res.json()};}
+ for(const token of [manager,clinician,ma])assert.equal((await financial('',token)).status,403);
+ for(const token of [member,null])assert.equal((await financial('',token)).status,401);
+ assert.equal((await financial('',owner,disabled)).status,404);
+ for(const query of ['?period=day&period=month','?period=custom&start=2026-02-30&end=2026-12-06','?unknown=1','?period=custom&start=2026-12-06&end=2026-12-04'])assert.equal((await financial(query)).status,400);
+ for(const period of ['day','week','month','year','quarter'])assert.equal((await financial('?period='+period+'&anchor=2026-12-06')).status,200);
+ const old=(await financial('?period=custom&start=2026-12-03&end=2026-12-03')).json.report;assert.equal(old.paid_expenses.total_cents,0);
+ const updated=(await financial('?period=custom&start=2026-12-04&end=2026-12-06')).json.report;assert.equal(updated.paid_expenses.total_cents,2468);assert.deepEqual(updated.paid_expenses.categories.map(x=>x.category).sort(),['supplies','utilities']);assert.equal(updated.coverage.specialist_expenses_current.find(x=>x.category==='gross_payroll').amount_cents,1234);assert.equal(updated.profitability_available,false);assert.equal(updated.coverage.payroll_cost_available,false);
+ await q('UPDATE oa_private.workforce_identities SET active=false WHERE id=$1',[f.ids.owner]);assert.equal((await read()).status,401);assert.equal((await financial()).status,401);assert.equal((await post(path+'/date-review',date)).status,401);
 });

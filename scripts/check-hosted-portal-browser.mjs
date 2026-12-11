@@ -67,7 +67,7 @@ try{
    const layout=async(page)=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Page overflow');
    const snapshot=async(page,name)=>{await layout(page);await page.screenshot({path:join(output,'hosted-'+name+'-'+width+'.png'),fullPage:true});};
    const status=(page,path,options={})=>page.evaluate(async({path,options})=>(await fetch(path,{credentials:'same-origin',...options})).status,{path,options});
-   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','tasks'],clinician:['staffCheckin','staffTime'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin']};
+   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock','overview','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','tasks'],clinician:['staffCheckin','staffTime'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin']};
    for(const [role,jwt] of Object.entries(credentials)){
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(context);
     const value=randomBytes(32).toString('base64url');sessions.set(value,jwt);cookies[role]=value;
@@ -247,6 +247,21 @@ try{
    const corrected=(await db.query('SELECT balance_cents FROM public.oa_invoices WHERE id=$1',[manualInvoice])).rows[0];assert.equal(Number(corrected.balance_cents),7000);
    assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind'='manual_receipt_refund'")).rows[0].n,1);
    assert.equal(Number((await db.query('SELECT amount_cents FROM public.oa_payments WHERE invoice_id=$1',[manualInvoice])).rows[0].amount_cents),4000);
+   await go(owner,'overview');
+   assert.match(await owner.locator('#content').innerText(),/profitability unavailable/i);
+   const reportMetric=label=>owner.locator('.metric').filter({has:owner.getByText(label,{exact:true})}).locator('strong');
+   assert.equal(await reportMetric('Reviewed gross recorded receipts').innerText(),'$40.00');
+   assert.equal(await reportMetric('Retained refunds').innerText(),'$10.00');
+   assert.equal(await reportMetric('Earned recognition movement').innerText(),'$10.00');
+   const periods=owner.getByLabel('Financial reporting period');
+   for(const period of ['day','week','year','custom']){
+    await periods.selectOption(period);
+    if(period==='custom'){await owner.getByLabel('Financial report start').fill('2026-12-02');await owner.getByLabel('Financial report end').fill('2026-12-02');}
+    await owner.getByRole('button',{name:'Load financial report',exact:true}).click();await wait(owner,'Financial report loaded.');await layout(owner);
+   }
+   assert.equal(await reportMetric('Dated ordinary paid expenses').innerText(),'$23.45');
+   assert.equal(await status(manager,'/api/owner/financial-report?period=month'),403);
+   assert.equal(await status(member,'/api/owner/financial-report?period=month'),401);
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);

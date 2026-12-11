@@ -100,3 +100,10 @@ export function createHostedExpenseReview({pool,organizationId}={}){
  }
  return Object.freeze({read,review});
 }
+
+// Complete bounded current-evidence projection, not the paginated register.
+export async function hostedExpenseReportRows(query,organizationId){
+ const {rows}=await query(select+' ORDER BY e.id LIMIT 10001',[organizationId]);
+ if(rows.length>10000)fail('INTERNAL','Expense evidence exceeds review capacity');
+ return rows.map(project);
+}
