@@ -1,0 +1,83 @@
+name: Receptionist ordered residual new disjoint family continuation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_context_family_*'
+      - '.github/workflows/receptionist-context-family.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test app/receptionist/tests/own-dialogue-v4.test.mjs app/receptionist/tests/own-context-regional.test.mjs app/receptionist/tests/own-context-guard.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v3-model
+          run-id: 48741755903
+          github-token: ${{ github.token }}
+          path: /tmp/oa-preferred
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v9-data
+          run-id: 48771311837
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v9-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v9-model
+          run-id: 48771311837
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v9
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-order-data
+          run-id: 48773957378
+          github-token: ${{ github.token }}
+          path: /tmp/oa-order-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-order-model
+          run-id: 48773957378
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-order
+      - name: Generate distinct bilingual contrastive families and separately reserved tenth holdout
+        run: node app/receptionist/oa_context_family_data.mjs --synthetic /tmp/oa-v9-data /tmp/oa-order-data /tmp/oa-prior-order /tmp/oa-family-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-context-family-data
+          path: /tmp/oa-family-data/
+          retention-days: 14
+      - name: Install CPU numeric learning libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Continue exact residual optimizer with new comparative intent margins and retained replay
+        run: python app/receptionist/oa_context_family_train.py --synthetic --prior /tmp/oa-v9 --order /tmp/oa-prior-order --data /tmp/oa-family-data --out /tmp/oa-family-model
+      - name: Verify unchanged guard and independent new family comparison
+        run: node app/receptionist/oa_context_family_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-preferred /tmp/oa-v9 /tmp/oa-v9-data /tmp/oa-prior-order /tmp/oa-family-data /tmp/oa-family-model
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-context-family-model
+          path: /tmp/oa-family-model/
+          retention-days: 14
+          if-no-files-found: warn
