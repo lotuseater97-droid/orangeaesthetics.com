@@ -1,0 +1,96 @@
+// Mandatory actual disposable PostgreSQL lot recall acceptance.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {startDisposablePostgres} from '../../db/local-postgres-fixture.mjs';
+import {medicationCatalogGrantPlan} from '../../db/hosted-review/medication-catalog-runtime-grants.mjs';
+import {medicationReceivingGrantPlan} from '../../db/hosted-review/medication-receiving-runtime-grants.mjs';
+import {medicationLifecycleGrantPlan} from '../../db/hosted-review/medication-lifecycle-runtime-grants.mjs';
+import {medicationLotRecallGrantPlan} from '../../db/hosted-review/medication-lot-recall-runtime-grants.mjs';
+import {createHostedMedicationCatalog} from '../../lib/hosted-medication-catalog.mjs';
+import {createHostedMedicationReceiving} from '../../lib/hosted-medication-receiving.mjs';
+import {createHostedMedicationLifecycle} from '../../lib/hosted-medication-lifecycle.mjs';
+import {createHostedMedicationLotRecall} from '../../lib/hosted-medication-lot-recall.mjs';
+import {createPostgresTransactionRunner} from '../../lib/postgres-transaction-runner.mjs';
+import {seedHostedOperationalFixture} from './hosted-operational-fixture.mjs';
+test('canonical lot recall retains terminal history, blocks affected stock and all future receipts',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',medicationCatalog:true});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid'}),q=db.query,org=f.ids.org,config={db,organizationId:org,allowSyntheticMedicationLotRecall:true};
+ assert.throws(()=>createHostedMedicationLotRecall({...config,allowSyntheticMedicationLotRecall:false}),TypeError);
+ assert.throws(()=>createHostedMedicationLotRecall({...config,db:{...db}}),TypeError);
+ assert.throws(()=>medicationLotRecallGrantPlan({roleName:db.medicationCatalogRole,organizationId:org}),TypeError);
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
+  for(const [plan,flag] of [[medicationCatalogGrantPlan,'allowSyntheticMedicationCatalog'],[medicationReceivingGrantPlan,'allowSyntheticMedicationReceiving'],[medicationLifecycleGrantPlan,'allowSyntheticMedicationLifecycle'],[medicationLotRecallGrantPlan,'allowSyntheticMedicationLotRecall']])
+   for(const sql of plan({roleName:db.medicationCatalogRole,organizationId:org,[flag]:true}))await query(sql);
+ });
+ const owner={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true},manager={...owner,user_id:f.ids.ma,role:'manager'},clinician={...owner,user_id:f.ids.clinician,role:'clinician'},employee={...owner,user_id:f.ids.medicalAssistant,role:'ma'};
+ const item=randomUUID(),otherItem=randomUUID(),vendor=randomUUID();
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Invented recall vendor')",[vendor,org]);
+ await q("INSERT INTO public.oa_inventory_items(id,organization_id,sku,description) VALUES($1,$2,'FIXTURE-MED-RECALL','Invented recall item'),($3,$2,'FIXTURE-MED-OTHER','Other invented item')",[item,org,otherItem]);
+ const now=Date.now(),catalog=createHostedMedicationCatalog({db,organizationId:org,allowSyntheticMedicationCatalog:true,now:()=>now}),receiving=createHostedMedicationReceiving({db,organizationId:org,allowSyntheticMedicationReceiving:true,now:()=>now}),lifecycle=createHostedMedicationLifecycle({db,organizationId:org,allowSyntheticMedicationLifecycle:true,now:()=>now}),recalls=createHostedMedicationLotRecall({...config,now:()=>now});
+ const evidence=code=>({vendor_id:vendor,label_ref:'fixture-label-'+code.toLowerCase(),supplier_code:'FIXTURE-MED-'+code,gtin:null,container_type:'mdv',unit:'microliter',quantity_units:10000});
+ const revise=(actor,id,action,revision,evidence={})=>catalog.change(actor,{item_id:id,request_id:randomUUID(),expected_revision:revision,action,evidence,reviewed:true});
+ for(const [id,code] of [[item,'RECALL'],[otherItem,'OTHER']]){await revise(owner,id,'propose',0,evidence(code));await revise(manager,id,'approve',1);}
+ const receipt=(id,lot,quantity=1,revision=2)=>({item_id:id,request_id:randomUUID(),catalog_revision:revision,receipt_ref:'fixture-receipt-'+randomUUID(),lot,expires_on:new Date(now+90*86400000).toISOString().slice(0,10),bud_at:new Date(now+30*86400000).toISOString(),storage_ref:'fixture-storage-a',serials:Array(quantity).fill(null),total_cost_cents:null,expense_id:null,reviewed:true});
+ const aRequest=receipt(item,'FIXTURE-LOT-A',3),a=await receiving.receive(owner,aRequest),b=await receiving.receive(owner,receipt(item,'FIXTURE-LOT-A')),other=await receiving.receive(owner,receipt(otherItem,'FIXTURE-LOT-A')),unaffected=await receiving.receive(owner,receipt(item,'FIXTURE-LOT-B'));
+ const [terminal,opened,unopened]=a.containers.map(v=>v.qr);
+ const event=(qr,action,expected_revision,patch={})=>({qr,action,expected_revision,request_id:randomUUID(),quantity_units:null,unit:null,discard_at:null,policy_ref:null,session_ref:null,reason_ref:'fixture-event-review',reviewed:true,...patch});
+ const open=qr=>event(qr,'open',0,{discard_at:new Date(now+60000).toISOString(),policy_ref:'fixture-policy-invented',session_ref:'fixture-session-invented'});
+ const use=(qr,rev,qty)=>event(qr,'use',rev,{quantity_units:qty,unit:'microliter',session_ref:'fixture-session-invented'});
+ const lookup=async qr=>(await receiving.lookupContainer(employee,qr)).container;
+ await lifecycle.change(clinician,open(terminal));await lifecycle.change(clinician,use(terminal,1,10000));
+ await lifecycle.change(clinician,open(opened));await lifecycle.change(clinician,use(opened,1,2500));
+ const history=(await lifecycle.history(owner,opened)).records;
+ const count=async table=>(await q('SELECT count(*)::int AS n FROM '+table)).rows[0].n;
+ const stock=await count('public.oa_inventory_movements');
+ const request=(id,lot,revision=2)=>({item_id:id,request_id:randomUUID(),catalog_revision:revision,lot,source_ref:'fixture-recall-reviewed-notice',reviewed:true});
+ const p=request(item,'FIXTURE-LOT-A');
+ for(const actor of [clinician,employee,{...owner,mfaVerified:false},{...owner,organization_id:f.ids.other}])await assert.rejects(()=>recalls.record(actor,p),{code:'FORBIDDEN'});
+ await assert.rejects(()=>recalls.record(owner,{...p,source_ref:'unknown'}),{code:'VALIDATION'});
+ await assert.rejects(()=>recalls.record(owner,{...p,catalog_revision:1}),{code:'NOT_FOUND'});
+ const result=await recalls.record(manager,p);
+ assert.equal(result.affected_count,4);assert.equal(result.remaining_container_count,3);assert.equal(result.terminal_container_count,1);assert.equal(result.previously_used_container_count,2);
+ assert.equal(result.future_receiving_blocked,true);assert.equal(result.physical_disposal_confirmed,false);assert.equal(await count('public.oa_inventory_movements'),stock);
+ assert.deepEqual(await recalls.record(manager,p),result);
+ await assert.rejects(()=>recalls.record(owner,p),{code:'CONFLICT'});
+ await assert.rejects(()=>recalls.record(manager,{...p,source_ref:'fixture-recall-other'}),{code:'CONFLICT'});
+ await assert.rejects(()=>recalls.record(manager,request(item,'FIXTURE-LOT-A')),{code:'CONFLICT'});
+ const affected=await recalls.affected(employee,result.recall_id);
+ assert.equal(affected.next_cursor,null);assert.deepEqual(new Set(affected.records.map(v=>v.qr)),new Set([...a.containers,...b.containers].map(v=>v.qr)));
+ assert.equal(affected.records.find(v=>v.qr===terminal).state,'depleted');
+ assert.equal((await lookup(terminal)).lot_recalled,true);assert.equal((await lookup(terminal)).state,'depleted');
+ for(const qr of [opened,unopened,b.containers[0].qr]){const held=await lookup(qr);assert.equal(held.lot_recalled,true);assert.equal(held.hold_reason,'lot_recalled');assert.equal(held.lot_recall_id,result.recall_id);}
+ assert.equal((await lookup(other.containers[0].qr)).lot_recalled,false);assert.equal((await lookup(unaffected.containers[0].qr)).lot_recalled,false);
+ await assert.rejects(()=>lifecycle.change(clinician,use(opened,2,1000)),{code:'CONFLICT'});
+ await assert.rejects(()=>lifecycle.change(clinician,open(unopened)),{code:'CONFLICT'});
+ await assert.rejects(()=>lifecycle.change(clinician,event(opened,'waste',2,{quantity_units:1000,unit:'microliter'})),{code:'CONFLICT'});
+ await assert.rejects(()=>receiving.receive(owner,receipt(item,'FIXTURE-LOT-A')),{code:'CONFLICT'});
+ assert.deepEqual(await receiving.receive(owner,aRequest),a);assert.deepEqual((await lifecycle.history(owner,opened)).records,history);
+ await lifecycle.change(manager,event(opened,'discard',2));assert.equal((await lookup(opened)).lot_recalled,true);assert.equal((await lookup(opened)).state,'discarded');assert.equal(await count('public.oa_inventory_movements'),stock+1);
+ const again=createHostedMedicationLotRecall({...config,now:()=>now});
+ assert.deepEqual((await again.list(owner)).records,[result]);assert.deepEqual((await again.affected(owner,result.recall_id)).recall,result);
+ assert.equal((await again.affected(owner,result.recall_id,affected.records.at(-1).vial_id)).records.length,0);
+ await assert.rejects(()=>again.affected(employee,randomUUID()),{code:'NOT_FOUND'});
+ const before=await again.record(owner,request(item,'FIXTURE-LOT-NO'));assert.equal(before.affected_count,0);
+ await assert.rejects(()=>receiving.receive(owner,receipt(item,'FIXTURE-LOT-NO')),{code:'CONFLICT'});
+ const race=await Promise.allSettled([again.record(manager,request(item,'FIXTURE-LOT-RACE')),receiving.receive(owner,receipt(item,'FIXTURE-LOT-RACE'))]);
+ assert.equal(race[0].status,'fulfilled');assert.equal(race[0].value.affected_count,race[1].status==='fulfilled'?1:0);
+ if(race[1].status==='rejected')assert.equal(race[1].reason.code,'CONFLICT');
+ else assert.equal((await lookup(race[1].value.containers[0].qr)).hold_reason,'lot_recalled');
+ await assert.rejects(()=>receiving.receive(owner,receipt(item,'FIXTURE-LOT-RACE')),{code:'CONFLICT'});
+ await revise(owner,item,'retire',2);await revise(owner,item,'propose',3,evidence('RECALL'));await revise(manager,item,'approve',4);
+ await assert.rejects(()=>receiving.receive(owner,receipt(item,'FIXTURE-LOT-A',1,5)),{code:'CONFLICT'});
+ assert.equal((await again.record(owner,request(item,'FIXTURE-LOT-OLD',2))).catalog_revision,2);
+ await q("INSERT INTO public.oa_inventory_movements(organization_id,item_id,quantity_delta,reason) VALUES($1,$2,1,'fixture-unlinked')",[org,item]);
+ assert.equal((await again.record(owner,request(item,'FIXTURE-LOT-HOLD',5))).hold_active,true);
+ assert.equal(await count('public.oa_expenses'),0);assert.equal(await count('public.oa_payments'),0);
+ const fn='oa_private.record_medication_lot_recall(uuid,uuid,uuid,integer,text,text,timestamptz)',oids=(await q("SELECT 'oa_private.medication_lot_recalls'::regclass::oid AS t,$1::regprocedure::oid AS f",[fn])).rows[0];
+ for(const pool of [db.runtimePool,db.checkinPool,db.historyPool,db.retailPool,db.timePool,db.businessPool,db.businessWritePool]){
+  assert.deepEqual((await pool.query("SELECT has_table_privilege(current_user,$1::oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') AS t,has_any_column_privilege(current_user,$1::oid,'SELECT,INSERT,UPDATE') AS tc,has_function_privilege(current_user,$2::oid,'EXECUTE') AS w",[oids.t,oids.f])).rows[0],{t:false,tc:false,w:false});
+  await assert.rejects(()=>pool.query('SELECT * FROM oa_private.medication_lot_recalls'),{code:'42501'});
+ }
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT * FROM oa_private.medication_lot_recalls')),{code:'42501'});
+ await assert.rejects(()=>db.medicationCatalogPool.query('UPDATE oa_private.medication_lot_recalls SET lot=lot'),{code:'42501'});
+ await assert.rejects(()=>db.medicationCatalogPool.query('DELETE FROM oa_private.medication_lot_recalls'),{code:'42501'});
+ await q("UPDATE public.oa_team_members SET active=false WHERE organization_id=$1 AND user_id=$2",[org,manager.user_id]);await assert.rejects(()=>again.record(manager,request(item,'FIXTURE-LOT-X')),{code:'FORBIDDEN'});
+});

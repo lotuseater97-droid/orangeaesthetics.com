@@ -9,6 +9,7 @@ import './fixtures/workforce-calendar-transport-integration.mjs';
 import './fixtures/medication-catalog-integration.mjs';
 import './fixtures/medication-receiving-integration.mjs';
 import './fixtures/medication-lifecycle-integration.mjs';
+import './fixtures/medication-lot-recall-integration.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';

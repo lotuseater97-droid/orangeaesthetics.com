@@ -15,6 +15,15 @@ export function medicationReceivingGrantPlan({roleName,organizationId,allowSynth
  OR has_any_column_privilege('${roleName}','public.oa_expenses','SELECT,INSERT,UPDATE')
  THEN RAISE EXCEPTION 'Unsafe disposable medication receiving login'; END IF;
  END $med$;`,
+ `CREATE TABLE oa_private.medication_lot_recalls (
+ organization_id uuid NOT NULL CHECK(organization_id=${org}),item_id uuid NOT NULL,lot text NOT NULL CHECK(lot ~ '^FIXTURE-LOT-[A-Z0-9_-]{1,8}$'),
+ recall_id uuid NOT NULL,actor_id uuid NOT NULL,catalog_revision integer NOT NULL,source_ref text NOT NULL CHECK(source_ref ~ '^fixture-recall-[a-z0-9_-]{1,70}$'),
+ recorded_at timestamptz NOT NULL CHECK(isfinite(recorded_at)),request_evidence jsonb NOT NULL CHECK(jsonb_typeof(request_evidence)='object'),
+ result jsonb NOT NULL CHECK(jsonb_typeof(result)='object'),
+ PRIMARY KEY(organization_id,item_id,lot),UNIQUE(organization_id,recall_id),
+ FOREIGN KEY(organization_id,item_id,catalog_revision) REFERENCES oa_private.medication_catalog_revisions(organization_id,item_id,revision),
+ FOREIGN KEY(organization_id,actor_id) REFERENCES public.oa_team_members(organization_id,user_id)
+ );`,
  `CREATE TABLE oa_private.medication_receipts (
  organization_id uuid NOT NULL CHECK(organization_id=${org}),receipt_id uuid NOT NULL,item_id uuid NOT NULL,catalog_revision integer NOT NULL,
  vendor_id uuid NOT NULL,actor_id uuid NOT NULL,movement_id uuid NOT NULL,receipt_ref text NOT NULL CHECK(receipt_ref ~ '^fixture-receipt-[a-z0-9_-]{1,70}$'),
@@ -92,6 +101,8 @@ export function medicationReceivingGrantPlan({roleName,organizationId,allowSynth
  SELECT * INTO catalog FROM oa_private.medication_catalog_current c WHERE c.organization_id=clinic AND c.item_id=p_item;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
  IF catalog.status<>'approved' OR catalog.revision<>p_revision THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
+ -- Permanent hold across exact product revisions; historical request replay remains read-only.
+ IF EXISTS(SELECT 1 FROM oa_private.medication_lot_recalls h WHERE h.organization_id=clinic AND h.item_id=p_item AND h.lot=p_lot) THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  vendor:=catalog.vendor_id;units:=(catalog.evidence->>'quantity_units')::integer;unit_name:=catalog.evidence->>'unit';
  PERFORM 1 FROM public.oa_inventory_items i WHERE i.organization_id=clinic AND i.id=p_item AND i.sku=catalog.sku FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
@@ -119,6 +130,10 @@ export function medicationReceivingGrantPlan({roleName,organizationId,allowSynth
  SELECT clinic,(x.value->>'vial_id')::uuid,p_request,p_item,(x.value->>'position')::integer,x.value->>'serial',(x.value->>'acquisition_cost_cents')::integer FROM jsonb_array_elements(containers) x(value);
  RETURN output;
  END $med$;`,
+ `ALTER TABLE oa_private.medication_lot_recalls ENABLE ROW LEVEL SECURITY;`,
+ `REVOKE ALL ON oa_private.medication_lot_recalls FROM PUBLIC,anon,authenticated;`,
+ `CREATE POLICY medication_lot_recalls_read ON oa_private.medication_lot_recalls FOR SELECT TO ${role} USING(organization_id=${org});`,
+ `GRANT SELECT ON oa_private.medication_lot_recalls TO ${role};`,
  `ALTER TABLE oa_private.medication_receipts ENABLE ROW LEVEL SECURITY;`,
  `ALTER TABLE oa_private.medication_containers ENABLE ROW LEVEL SECURITY;`,
  `REVOKE ALL ON oa_private.medication_receipts,oa_private.medication_containers,oa_private.medication_received_containers,oa_private.medication_container_status FROM PUBLIC,anon,authenticated;`,

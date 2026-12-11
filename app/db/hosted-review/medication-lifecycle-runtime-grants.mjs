@@ -79,6 +79,8 @@ export function medicationLifecycleGrantPlan({roleName,organizationId,allowSynth
  PERFORM 1 FROM public.oa_inventory_items i WHERE i.organization_id=clinic AND i.id=v.item_id AND i.sku=v.sku FOR UPDATE;
  IF NOT FOUND OR NOT oa_private.medication_item_ledger_matches(clinic,v.item_id) THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  IF s.remaining_units+s.used_units+s.wasted_units<>v.quantity_units THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
+ -- Lot hold is independent of physical state and cannot be bypassed by an earlier event time.
+ IF p_action IN ('open','use','waste') AND EXISTS(SELECT 1 FROM oa_private.medication_lot_recalls h WHERE h.organization_id=clinic AND h.item_id=v.item_id AND h.lot=v.lot) THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  IF p_action<>'addendum' AND s.state IN ('depleted','discarded') THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  IF p_action IN ('open','use') AND (p_at>=s.hold_at OR s.state NOT IN ('received_unopened','opened') OR NOT EXISTS(SELECT 1 FROM oa_private.medication_catalog_current c WHERE c.organization_id=clinic AND c.item_id=v.item_id AND c.revision=v.catalog_revision AND c.status='approved'))
  THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
