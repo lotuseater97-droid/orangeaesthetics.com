@@ -1,0 +1,95 @@
+name: Receptionist sustained full-question phonetic alignment training
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_full_alignment_*.py'
+      - '.github/workflows/receptionist-own-full-alignment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install CPU-only training utilities
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_full_alignment_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-more-shards
+          run-id: 48511275792
+          github-token: ${{ github.token }}
+          path: /tmp/oa-extension
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrase
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-en
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-es
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-expanded-full-question-training
+          run-id: 48689285339
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - name: Resume exact full-question optimizer for 3200 steps with core alignment and exposure replay
+        timeout-minutes: 42
+        run: python app/receptionist/oa_full_alignment_train.py --synthetic --base /tmp/oa-base --extension /tmp/oa-extension --phrase /tmp/oa-phrase --plan /tmp/oa-plan --en_expansion /tmp/oa-en-expanded --es_expansion /tmp/oa-es-expanded --prior /tmp/oa-prior --guided /tmp/oa-guided --out /tmp/oa-aligned
+      - name: Evaluate complete decoded questions through unchanged V4
+        run: node app/receptionist/oa_question_dialogue_eval.mjs --synthetic /tmp/oa-v4/model.json /tmp/oa-aligned/before.json /tmp/oa-aligned/after.json /tmp/oa-aligned/question-dialogue.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-full-alignment-training
+          path: /tmp/oa-aligned/
+          retention-days: 14
+          if-no-files-found: warn
