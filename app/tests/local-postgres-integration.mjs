@@ -1751,6 +1751,12 @@ test('canonical registered mixed settlement retains exact line and receipt attri
  assert.equal((await q('SELECT amount_cents FROM public.oa_payments WHERE id=$1',[p1])).rows[0].amount_cents.toString(),'10000');
  for(const table of ['orange_app.orders','orange_app.payment_events','orange_app.memberships','orange_app.benefit_grants','orange_app.redemptions','public.oa_inventory_movements'])assert.equal((await q('SELECT count(*)::int AS n FROM '+table)).rows[0].n,0);
  for(const pool of [db.runtimePool,db.historyPool,db.businessPool,db.retailPool,db.timePool,db.checkinPool])await assert.rejects(()=>pool.query('SELECT * FROM oa_private.member_order_source'),{code:'42501'});
- await assert.rejects(()=>db.businessWritePool.query('UPDATE oa_private.member_order_source SET revision=99'),{code:'42501'});
+ // PostgreSQL rejects non-updatable join views with SQLSTATE 55000 before
+ // evaluating UPDATE grants. Assert ACLs independently as well as actual denial.
+ const sourceAcl=(await db.businessWritePool.query("SELECT has_table_privilege(current_user,'oa_private.member_order_source','SELECT') AS readable,has_any_column_privilege(current_user,'oa_private.member_order_source','INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,'oa_private.member_order_source','DELETE,TRUNCATE,TRIGGER') AS writable")).rows[0];
+ assert.deepEqual(sourceAcl,{readable:true,writable:false});
+ await assert.rejects(()=>db.businessWritePool.query('UPDATE oa_private.member_order_source SET revision=99'),{code:'55000'});
+ await assert.rejects(()=>db.businessWritePool.query('UPDATE oa_private.member_draft_carts SET revision=99'),{code:'42501'});
+ assert.equal((await q('SELECT revision FROM oa_private.member_draft_carts WHERE organization_id=$1 AND member_id=$2',[org,f.memberId])).rows[0].revision,1);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.member_order_source')),{code:'42501'});
 });
