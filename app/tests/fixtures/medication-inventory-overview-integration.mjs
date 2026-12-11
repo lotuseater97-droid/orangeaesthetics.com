@@ -178,7 +178,11 @@ test('protected medication HTTP transport uses canonical services, reviewed oper
  const ca={...cp,request_id:randomUUID(),action:'approve'};assert.equal((await call(root+'correction',owner,ca)).status,403);assert.equal((await post('correction',manager,ca)).status,'approved');
  assert.equal((await post('correction/history',owner,{qr:single})).records.length,2);
  await post('container/change',clinician,open(multi));await post('container/change',clinician,use(multi,2500));
- const pc={qr:multi,count_id:randomUUID(),request_id:randomUUID(),expected_container_revision:2,action:'propose',observed_remaining:5000,unit:'microliter',source_ref:'fixture-count-http',reviewed:true};
+ const countBeforeHold={qr:multi,count_id:randomUUID(),request_id:randomUUID(),expected_container_revision:2,action:'propose',observed_remaining:5000,unit:'microliter',source_ref:'fixture-count-http',reviewed:true};
+ assert.equal((await call(root+'physical-count',owner,countBeforeHold)).status,409);
+ assert.equal((await post('container',clinician,{qr:multi})).container.remaining_units,7500);
+ const countHold=await post('container/change',manager,ev(multi,'quarantine',2));assert.equal(countHold.state,'quarantined');assert.equal(countHold.revision,3);
+ const pc={...countBeforeHold,count_id:randomUUID(),request_id:randomUUID(),expected_container_revision:countHold.revision};
  assert.equal((await post('physical-count',owner,pc)).status,'pending');
  assert.equal((await post('physical-count',manager,{...pc,request_id:randomUUID(),action:'approve'})).status,'approved');
  assert.equal((await post('physical-count/history',owner,{qr:multi})).records.length,2);
