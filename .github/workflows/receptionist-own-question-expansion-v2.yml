@@ -1,0 +1,64 @@
+name: Receptionist larger native bilingual corpus expansion
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_question_expansion_v2.py'
+      - '.github/workflows/receptionist-own-question-expansion-v2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [en, es]
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install authorized training-only generators
+        run: |
+          python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0' 'kokoro==0.9.4' 'transformers==4.49.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.7.1+cpu'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-data
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-${{ matrix.lang }}
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - name: Generate additional complete utterances, native recordings and channel conditions
+        run: python app/receptionist/oa_question_expansion_v2.py --synthetic --lang ${{ matrix.lang }} --old /tmp/oa-old --base /tmp/oa-base/manifest.json --v4 /tmp/oa-v4 --prior /tmp/oa-prior --assets /tmp/oa-assets --out /tmp/oa-expansion
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-full-question-expansion-v2-${{ matrix.lang }}
+          path: /tmp/oa-expansion/
+          retention-days: 14
+          if-no-files-found: warn
