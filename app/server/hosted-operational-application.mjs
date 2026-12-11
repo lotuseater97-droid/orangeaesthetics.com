@@ -6,6 +6,7 @@ import {createHostedBusinessCore} from '../lib/hosted-business-core.mjs';
 import {createHostedRegisteredIvReview} from '../lib/hosted-registered-iv-review.mjs';
 import {isDisposableRegisteredIvPostgres,isDisposableWorkforceRosterPostgres,isDisposableWorkforceCalendarPostgres} from '../db/local-postgres-fixture.mjs';
 import {createHostedWorkforceRoster} from '../lib/hosted-workforce-roster.mjs';
+import {createHostedWorkforceCalendar} from '../lib/hosted-workforce-calendar.mjs';
 import {createHostedSchedulePolicy} from '../lib/hosted-schedule-policy.mjs';
 import {businessDraftInsertColumns,businessDraftUpdateColumns} from '../db/hosted-review/business-runtime-grants.mjs';
 const domains=Object.freeze({
@@ -36,6 +37,17 @@ async function verifyRosterObjects(pool,enabled=false){
 // No existing runtime may read or mutate raw calendar records. Only the enabled
 // callback login can execute the narrow coverage predicate, never its trigger routine.
 const calendarObjects=['workforce_shift_revisions','workforce_current_shifts','workforce_calendar_staff','workforce_planning_revisions','workforce_current_planning','workforce_planning_reservations'];
+const calendarRoutines={
+ apply_workforce_shift:'p_actor uuid, p_staff uuid, p_shift uuid, p_request uuid, p_expected integer, p_action text, p_start timestamp with time zone, p_end timestamp with time zone, p_note text, p_at timestamp with time zone',
+ apply_workforce_planning:'p_actor uuid, p_staff uuid, p_record uuid, p_request uuid, p_expected integer, p_action text, p_state jsonb, p_note text, p_at timestamp with time zone',
+ workforce_interval_compatible:'p_staff uuid, p_start timestamp with time zone, p_end timestamp with time zone'
+};
+async function verifyCalendarPrivileges(pool,enabled=false,installed=false){
+ const relations=(await pool.query("SELECT c.relname AS name,has_schema_privilege(current_user,n.oid,'USAGE') AND has_table_privilege(current_user,c.oid,'SELECT') AS readable,has_any_column_privilege(current_user,c.oid,'SELECT') AS any_readable,has_any_column_privilege(current_user,c.oid,'INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER') AS excessive,c.relkind,c.relrowsecurity,c.reloptions FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='oa_private' AND c.relname=ANY($1::text[])",[calendarObjects])).rows;
+ if(installed&&relations.length!==calendarObjects.length||relations.some(r=>r.excessive||r.readable!==enabled||r.any_readable!==enabled||(r.name.endsWith('_revisions')?(r.relkind!=='r'||!r.relrowsecurity):(r.relkind!=='v'||!r.reloptions?.includes('security_barrier=true')))))throw Error('Unsafe workforce calendar relation privileges');
+ const routines=(await pool.query("SELECT p.proname AS name,p.prosecdef,p.proconfig,pg_get_function_identity_arguments(p.oid) AS args,has_function_privilege(current_user,p.oid,'EXECUTE') AS executable FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='oa_private' AND p.proname=ANY($1::text[])",[Object.keys(calendarRoutines)])).rows;
+ if(installed&&routines.length!==3||new Set(routines.map(r=>r.name)).size!==routines.length||routines.some(r=>r.args!==calendarRoutines[r.name]||r.prosecdef!==(r.name!=='workforce_interval_compatible')||!r.proconfig?.includes('search_path=pg_catalog, pg_temp')||r.executable!==(enabled&&r.name!=='workforce_interval_compatible')))throw Error('Unsafe workforce calendar routine privileges');
+}
 async function verifyCoverageObjects(pool,installed=false,callback=false,calendar=false){
  const relations=(await pool.query("SELECT c.relname AS name,has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER') AS accessible FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='oa_private' AND c.relname=ANY($1::text[])",[calendarObjects])).rows;
  if(installed&&relations.length!==calendarObjects.length||!calendar&&relations.some(r=>r.accessible))throw Error('Unsafe workforce coverage source privileges');
@@ -116,6 +128,7 @@ export async function createHostedOperationalApplication({mode,database,database
   await verifyIvObjects(config.pool,false);
   await verifyRosterObjects(config.pool,false);
   await verifyCoverageObjects(config.pool,allowSyntheticWorkforceCoverage,name==='callback');
+  await verifyCalendarPrivileges(config.pool,false,allowSyntheticWorkforceCoverage);
   actualRoles.add(identity.role);pools[name]=config.pool;
  }
  let registeredIvReview=null;
@@ -127,6 +140,7 @@ export async function createHostedOperationalApplication({mode,database,database
   await verifyIvObjects(pool,true);
   await verifyRosterObjects(pool,false);
   await verifyCoverageObjects(pool,allowSyntheticWorkforceCoverage);
+  await verifyCalendarPrivileges(pool,false,allowSyntheticWorkforceCoverage);
   const excessive=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND c.relkind IN ('r','p','v','m','f') AND NOT (n.nspname='oa_private' AND c.relname=ANY($1::text[])) AND (has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER'))) AS excessive",[ivObjects])).rows[0];
   if(excessive?.excessive!==false)throw Error('Registered IV runtime has excessive source privileges');
   const ivService=createHostedSchedulePolicy(schedulePolicy).services.find(s=>s.callback_codes.includes('iv_wellness'));
@@ -141,13 +155,25 @@ export async function createHostedOperationalApplication({mode,database,database
   if(!identity||identity.database!==database||identity.role!==db.rosterRole||identity.login!==identity.role||identity.rolcanlogin!==true||['rolsuper','rolcreatedb','rolcreaterole','rolbypassrls','rolreplication','rolinherit','member_of'].some(k=>identity[k]!==false))throw Error('Unexpected workforce roster runtime login');
   await verifyRosterObjects(pool,true);await verifyIvObjects(pool,false);
   await verifyCoverageObjects(pool,allowSyntheticWorkforceCoverage);
+  await verifyCalendarPrivileges(pool,false,allowSyntheticWorkforceCoverage);
   const excessive=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND c.relkind IN ('r','p','v','m','f') AND NOT (n.nspname='oa_private' AND c.relname=ANY($1::text[])) AND (has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER'))) AS excessive",[rosterObjects])).rows[0];
   const extraFunctions=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND p.prosecdef AND NOT (n.nspname='oa_private' AND p.proname='apply_workforce_roster_action') AND has_function_privilege(current_user,p.oid,'EXECUTE')) AS excessive")).rows[0];
   if(excessive?.excessive!==false||extraFunctions?.excessive!==false)throw Error('Workforce roster runtime has excessive source privileges');
   workforceRoster=createHostedWorkforceRoster({db,organizationId,allowSyntheticWorkforceRoster,now});
  }
- if(allowSyntheticWorkforceCoverage)await verifyCoverageObjects(workforceCoverageFixture.calendarPool,true,false,true);
- const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,registeredIvReview,workforceRoster,allowSyntheticWorkforceCoverage});
+ let workforceCalendar=null;
+ if(allowSyntheticWorkforceCoverage){
+  const db=workforceCoverageFixture,pool=db.calendarPool;
+  if(!pool||Object.values(pools).includes(pool)||actualRoles.has(db.calendarRole)||[db.rosterPool,registeredIvFixture?.ivReviewPool].includes(pool)||[db.rosterRole,registeredIvFixture?.ivReviewRole].includes(db.calendarRole))throw Error('Separate workforce calendar runtime required');
+  const identity=(await pool.query("SELECT current_database() AS database,current_user AS role,session_user AS login,r.rolcanlogin,r.rolsuper,r.rolcreatedb,r.rolcreaterole,r.rolbypassrls,r.rolreplication,r.rolinherit,EXISTS(SELECT 1 FROM pg_auth_members a WHERE a.member=r.oid) AS member_of FROM pg_roles r WHERE r.rolname=current_user")).rows[0];
+  if(!identity||identity.database!==database||identity.role!==db.calendarRole||identity.login!==identity.role||identity.rolcanlogin!==true||['rolsuper','rolcreatedb','rolcreaterole','rolbypassrls','rolreplication','rolinherit','member_of'].some(k=>identity[k]!==false))throw Error('Unexpected workforce calendar runtime login');
+  await verifyCoverageObjects(pool,true,false,true);await verifyCalendarPrivileges(pool,true,true);await verifyRosterObjects(pool,false);await verifyIvObjects(pool,false);
+  const excessive=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND c.relkind IN ('r','p','v','m','f') AND NOT (n.nspname='oa_private' AND c.relname=ANY($1::text[])) AND (has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER'))) AS excessive",[calendarObjects])).rows[0];
+  const extraFunctions=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND p.prosecdef AND NOT (n.nspname='oa_private' AND p.proname IN ('apply_workforce_shift','apply_workforce_planning')) AND has_function_privilege(current_user,p.oid,'EXECUTE')) AS excessive")).rows[0];
+  if(excessive?.excessive!==false||extraFunctions?.excessive!==false)throw Error('Workforce calendar runtime has excessive source privileges');
+  workforceCalendar=createHostedWorkforceCalendar({db,organizationId,allowSyntheticWorkforceCalendar:true,now});
+ }
+ const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,registeredIvReview,workforceRoster,allowSyntheticWorkforceCoverage,workforceCalendar});
  const business=hasBusiness?createHostedBusinessCore({pool:pools.business,reviewWritePool:pools.businessWrite,retailPool:pools.retail,timePool:pools.time,...workforce,organizationId,allowedOrigin,now,allowSyntheticInvoiceReview,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders}):null;
  return Object.freeze({guestRetailReviewEnabled:allowSyntheticGuestRetail,async handle(request){
   if(!(request instanceof Request))return response(400,'VALIDATION');

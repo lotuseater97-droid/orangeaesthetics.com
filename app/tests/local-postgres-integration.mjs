@@ -5,6 +5,7 @@ import './fixtures/workforce-roster-integration.mjs';
 import './fixtures/workforce-calendar-integration.mjs';
 import './fixtures/workforce-planning-integration.mjs';
 import './fixtures/workforce-coverage-integration.mjs';
+import './fixtures/workforce-calendar-transport-integration.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';

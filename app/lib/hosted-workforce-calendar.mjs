@@ -136,7 +136,9 @@ export function createHostedWorkforceCalendar({db,organizationId,allowSyntheticW
    const records=rows.map(project),active=records.filter(r=>r.status==='scheduled');
    const {availability,leave}=await planningRows(q,own);
    const calendar=request.view==='week'?calendarAbsences(weeklySchedule(request.date,active),leave):monthlySchedule(request.date,active).map(week=>calendarAbsences(week,leave));
-   return {records,calendar,availability,leave,timezone:'America/Los_Angeles',mode:'synthetic_test',payroll_execution:'disabled'};
+   const staff=(await q('SELECT staff_id,role,active FROM oa_private.workforce_calendar_staff WHERE organization_id=$1 AND ($2::uuid IS NULL OR staff_id=$2) ORDER BY staff_id LIMIT 501',[org,own])).rows;
+   if(staff.length>500)fail('CONFLICT','Workforce directory requires review');
+   return {records,calendar,availability,leave,staff,self_id:actor.user_id,role:actor.role,today:businessLocalTime(now()).slice(0,10),timezone:'America/Los_Angeles',mode:'synthetic_test',payroll_execution:'disabled'};
   });
  }
  async function history(actor,request){
