@@ -6,7 +6,7 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[8
 const roles=['manager','clinician','ma'],fields=['staff_id','request_id','expected_role','expected_active','expected_revision','to_role','to_active','review_note','reviewed'];
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const denied=()=>fail('FORBIDDEN','Verified current authorized workforce role required');
-const messages={VALIDATION:'Explicit reviewed workforce transition required',CONFLICT:'Roster evidence changed or request already used',NOT_FOUND:'Workforce record unavailable',FORBIDDEN:'Verified current owner required',OPEN_CLOCK:'Resolve the open clock session before offboarding',SCHEDULE_HOLD:'Resolve current or future assigned appointments before changing provider access'};
+const messages={VALIDATION:'Explicit reviewed workforce transition required',CONFLICT:'Roster evidence changed or request already used',NOT_FOUND:'Workforce record unavailable',FORBIDDEN:'Verified current owner required',OPEN_CLOCK:'Resolve the open clock session before offboarding',SHIFT_HOLD:'Resolve current or future planned shifts before offboarding',SCHEDULE_HOLD:'Resolve current or future assigned appointments before changing provider access'};
 export function createHostedWorkforceRoster({db,organizationId,allowSyntheticWorkforceRoster=false,now=Date.now}={}){
  if(!isDisposableWorkforceRosterPostgres(db)||allowSyntheticWorkforceRoster!==true||!uuid(organizationId)||typeof now!=='function'||!db.rosterPool||!/^oa_fixture_roster_[a-f0-9]{24}$/.test(db.rosterRole)||db.rosterRole.slice(-24)!==db.database.slice(-24))throw TypeError('Explicit restricted disposable workforce roster required');
  const org=organizationId,run=createPostgresTransactionRunner({pool:db.rosterPool});
@@ -36,7 +36,7 @@ export function createHostedWorkforceRoster({db,organizationId,allowSyntheticWor
    await identity(q);
    const result=(await q('SELECT oa_private.apply_workforce_roster_action($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS result',[actor.user_id,p.staff_id,p.request_id,p.expected_role,p.expected_active,p.expected_revision,p.to_role,p.to_active,p.review_note,new Date(now())])).rows[0]?.result;
    if(!result||typeof result!=='object')fail('INTERNAL','Roster transition unavailable');
-   if(result.error)fail(['OPEN_CLOCK','SCHEDULE_HOLD'].includes(result.error)?'CONFLICT':Object.hasOwn(messages,result.error)?result.error:'INTERNAL',messages[result.error]??'Roster transition unavailable');
+   if(result.error)fail(['OPEN_CLOCK','SHIFT_HOLD','SCHEDULE_HOLD'].includes(result.error)?'CONFLICT':Object.hasOwn(messages,result.error)?result.error:'INTERNAL',messages[result.error]??'Roster transition unavailable');
    return result;
   });
  }

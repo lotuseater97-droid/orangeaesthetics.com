@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {startDisposablePostgres} from '../../db/local-postgres-fixture.mjs';
 import {workforceCalendarGrantPlan} from '../../db/hosted-review/workforce-calendar-runtime-grants.mjs';
+import {createHostedWorkforceRoster} from '../../lib/hosted-workforce-roster.mjs';
 import {createHostedWorkforceCalendar} from '../../lib/hosted-workforce-calendar.mjs';
 import {createPostgresTransactionRunner} from '../../lib/postgres-transaction-runner.mjs';
 import {seedHostedOperationalFixture} from './hosted-operational-fixture.mjs';
@@ -66,4 +67,56 @@ test('canonical planned workforce shifts retain revisions, enforce overlap and p
  await assert.rejects(()=>db.calendarPool.query('UPDATE oa_private.workforce_shift_revisions SET revision=revision'),{code:'42501'});
  await assert.rejects(()=>db.calendarPool.query('DELETE FROM oa_private.workforce_shift_revisions'),{code:'42501'});
  await assert.rejects(()=>db.calendarPool.query('INSERT INTO oa_private.workforce_shift_revisions SELECT * FROM oa_private.workforce_shift_revisions'),{code:'42501'});
+});
+
+test('combined roster and planned calendar serialize offboarding against current and future shifts',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',workforceRoster:true,workforceCalendar:true});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',at:Date.parse('2027-03-09T17:00:00.000Z'),workforceRoster:true}),org=f.ids.org;
+ let now=Date.parse('2027-03-01T16:00:00.000Z');
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{for(const sql of workforceCalendarGrantPlan({roleName:db.calendarRole,organizationId:org,allowSyntheticWorkforceCalendar:true}))await query(sql);});
+ const roster=createHostedWorkforceRoster({db,organizationId:org,allowSyntheticWorkforceRoster:true,now:()=>now});
+ const calendar=createHostedWorkforceCalendar({db,organizationId:org,allowSyntheticWorkforceCalendar:true,now:()=>now});
+ const owner={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true};
+ const shift=(staff,start,end)=>({staff_id:staff,shift_id:randomUUID(),request_id:randomUUID(),expected_revision:0,action:'create',local_start:start,local_end:end,review_note:'Reviewed invented planned shift',reviewed:true});
+ const offboard=(staff,role)=>({staff_id:staff,request_id:randomUUID(),expected_role:role,expected_active:true,expected_revision:0,to_role:role,to_active:false,review_note:'Reviewed invented offboarding',reviewed:true});
+ const cancel=p=>({...p,request_id:randomUUID(),expected_revision:1,action:'cancel',local_start:null,local_end:null});
+ const historical=shift(f.ids.medicalAssistant,'2027-03-02T09:00','2027-03-02T10:00');
+ const future=shift(f.ids.medicalAssistant,'2027-03-12T09:00','2027-03-12T10:00');
+ const current=shift(f.ids.ma,'2027-03-03T09:00','2027-03-03T11:00');
+ for(const p of [historical,future,current])await calendar.change(owner,p);
+ now=Date.parse('2027-03-03T18:00:00.000Z');
+ const employeeOff=offboard(f.ids.medicalAssistant,'ma'),managerOff=offboard(f.ids.ma,'manager');
+ await assert.rejects(()=>roster.change(owner,employeeOff),/Resolve current or future planned shifts/);
+ await assert.rejects(()=>roster.change(owner,managerOff),/Resolve current or future planned shifts/);
+ const direct=(await db.rosterPool.query('SELECT oa_private.apply_workforce_roster_action($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS result',[owner.user_id,employeeOff.staff_id,employeeOff.request_id,employeeOff.expected_role,true,0,employeeOff.to_role,false,employeeOff.review_note,new Date(now)])).rows[0].result;
+ assert.equal(direct.error,'SHIFT_HOLD');
+ assert.equal((await roster.list(owner)).history.length,0);
+ assert.equal((await calendar.history(owner,{shift_id:future.shift_id})).records.length,1);
+ await calendar.change(owner,cancel(future));
+ const removed=await roster.change(owner,employeeOff);assert.equal(removed.roster_active,false);
+ assert.deepEqual(await roster.change(owner,employeeOff),removed);
+ assert.deepEqual((await calendar.history(owner,{shift_id:future.shift_id})).records.map(r=>r.result.status),['scheduled','cancelled']);
+ assert.equal((await calendar.history(owner,{shift_id:historical.shift_id})).records[0].result.status,'scheduled');
+ await assert.rejects(()=>calendar.change(owner,shift(f.ids.medicalAssistant,'2027-03-14T09:00','2027-03-14T10:00')),{code:'CONFLICT'});
+ // An elapsed shift ending at the exact cutoff is historical, not an offboarding hold.
+ now=Date.parse('2027-03-03T19:00:00.000Z');
+ assert.equal((await roster.change(owner,managerOff)).roster_active,false);
+ // Existing synthetic appointment has elapsed. Either shift creation or offboarding
+ // may acquire the shared lock first, but neither may leave future work on inactive staff.
+ now=Date.parse('2027-03-10T16:00:00.000Z');
+ const competing=shift(f.ids.clinician,'2027-03-15T09:00','2027-03-15T10:00');
+ const clinicianOff=offboard(f.ids.clinician,'clinician');
+ const raced=await Promise.allSettled([calendar.change(owner,competing),roster.change(owner,clinicianOff)]);
+ assert.equal(raced.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(raced.find(x=>x.status==='rejected').reason.code,'CONFLICT');
+ if(raced[0].status==='fulfilled'){await calendar.change(owner,cancel(competing));await roster.change(owner,clinicianOff);}
+ const retained=await roster.list(owner);
+ assert.equal(retained.history.length,3);
+ assert.ok(retained.records.filter(r=>r.staff_id!==owner.user_id).every(r=>r.access_active===false));
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM oa_private.workforce_current_shifts WHERE organization_id=$1 AND status='scheduled' AND ends_at>$2",[org,new Date(now)])).rows[0].n,0);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.staff_time_states')).rows[0].n,0);
+ assert.equal((await db.query('SELECT status FROM public.oa_resource_reservations WHERE organization_id=$1',[org])).rows[0].status,'confirmed');
+ await assert.rejects(()=>db.rosterPool.query('SELECT * FROM oa_private.workforce_current_shifts'),{code:'42501'});
+ await assert.rejects(()=>db.calendarPool.query('SELECT * FROM oa_private.workforce_roster_actions'),{code:'42501'});
+ await assert.rejects(()=>db.calendarPool.query('SELECT oa_private.apply_workforce_roster_action(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)'),{code:'42501'});
 });

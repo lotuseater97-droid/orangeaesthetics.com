@@ -62,6 +62,12 @@ export function workforceRosterGrantPlan({roleName,organizationId,allowSynthetic
   -- Canonical clock events are validated and chronologically retained by the existing time service.
   IF FOUND AND (jsonb_typeof(clock_events)<>'array' OR (jsonb_array_length(clock_events)>0 AND (clock_events->-1->>'action') IS DISTINCT FROM 'out'))
   THEN RETURN jsonb_build_object('error','OPEN_CLOCK'); END IF;
+  -- Standalone roster fixtures may omit the calendar. When installed, inspect its
+  -- current revisions under the shared scheduling lock; never cancel on offboarding.
+  IF to_regclass('oa_private.workforce_current_shifts') IS NOT NULL THEN
+   IF EXISTS(SELECT 1 FROM oa_private.workforce_current_shifts s WHERE s.organization_id=clinic AND s.staff_id=p_staff AND s.status='scheduled' AND s.ends_at>p_at)
+   THEN RETURN jsonb_build_object('error','SHIFT_HOLD'); END IF;
+  END IF;
  END IF;
  IF NOT p_to_active OR (target.role='clinician' AND p_to_role<>'clinician') THEN
   IF EXISTS(SELECT 1 FROM public.oa_resource_reservations r WHERE r.organization_id=clinic AND r.provider_id=p_staff AND r.status IN ('confirmed','under_review') AND r.ends_at>p_at)
