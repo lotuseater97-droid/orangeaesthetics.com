@@ -49,7 +49,7 @@ try{
   try{
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    origin='https://127.0.0.1:'+server.address().port;
-   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true});
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true});
    await db.query("INSERT INTO public.oa_vendors(organization_id,name) VALUES($1,'Demo supplier')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_tasks(organization_id,title) VALUES($1,'Demo review task')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-draft','Demo draft service',5000,true)",[f.ids.org]);
@@ -67,7 +67,7 @@ try{
    const layout=async(page)=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Page overflow');
    const snapshot=async(page,name)=>{await layout(page);await page.screenshot({path:join(output,'hosted-'+name+'-'+width+'.png'),fullPage:true});};
    const status=(page,path,options={})=>page.evaluate(async({path,options})=>(await fetch(path,{credentials:'same-origin',...options})).status,{path,options});
-   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock','overview','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','tasks'],clinician:['staffCheckin','staffTime'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin']};
+   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock','overview','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','tasks'],clinician:['staffCheckin','staffTime'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin','cart']};
    for(const [role,jwt] of Object.entries(credentials)){
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(context);
     const value=randomBytes(32).toString('base64url');sessions.set(value,jwt);cookies[role]=value;
@@ -85,6 +85,16 @@ try{
     await snapshot(page,role);
    }
    const {owner,manager,clinician,ma,member}=pages;
+   await go(member,'cart');await member.getByRole('button',{name:'Add Bio Serum Firm 30 mL',exact:true}).click();await wait(member,'Account cart saved.');
+   assert.match(await member.locator('#content').innerText(),/Bio Serum Firm/);assert.equal(await member.getByRole('button',{name:'Secure payment not available',exact:true}).isDisabled(),true);
+   await member.reload();await wait(member,'Hosted review records loaded.');await go(member,'cart');
+   assert.equal(await member.getByRole('button',{name:'Remove Bio Serum Firm 30 mL',exact:true}).count(),1);
+   await member.getByRole('button',{name:'Choose Wellness',exact:true}).click();await wait(member,'Account cart saved.');
+   await member.getByRole('button',{name:'Review checkout',exact:true}).click();await wait(member,'Hosted review records loaded.');assert.match(await member.locator('#content').innerText(),/not an order or payment/);assert.equal(await member.getByRole('button',{name:'Secure payment not available',exact:true}).isDisabled(),true);await layout(member);
+   assert.equal(await status(owner,'/api/member/cart'),401);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.member_draft_carts')).rows[0].n,1);
+   assert.deepEqual((await db.query('SELECT items FROM oa_private.member_draft_carts WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId])).rows[0].items,[[f.sku,1],['membership_wellness',1]]);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.orders')).rows[0].n,0);
    await go(owner,'businessContacts');assert.match(await owner.locator('#content').innerText(),/Synthetic member/);
    await go(owner,'vendors');assert.match(await owner.locator('#content').innerText(),/Demo supplier/);
    await go(manager,'tasks');assert.match(await manager.locator('#content').innerText(),/Demo review task/);
@@ -363,13 +373,13 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

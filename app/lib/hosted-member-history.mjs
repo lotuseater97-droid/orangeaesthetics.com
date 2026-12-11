@@ -3,6 +3,7 @@ import {BusinessError} from './business-api.mjs';
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {membershipOverview} from './membership-operations.mjs';
 import {projectRecordedGrant} from './benefit-history.mjs';
+import {projectCart,validateCartCommand,nextCartSelections} from './member-cart-policy.mjs';
 import {readFileSync} from 'node:fs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
@@ -19,10 +20,11 @@ const viewQueries=Object.freeze({
  invoices:'SELECT id,status,total_cents,balance_cents,currency,created_at FROM oa_private.history_invoices WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51',
  receipts:'SELECT id,invoice_id,amount_cents,status,created_at FROM oa_private.history_receipts WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51'
 });
-export function createHostedMemberHistory({pool,organizationId,now=Date.now}={}){
+export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false}={}){
+ if(typeof allowSyntheticMemberCart!=='boolean')throw TypeError('Explicit draft cart review flag required');
  const org=organizationId;
  if(typeof org!=='string'||!uuid.test(org)||typeof pool?.query!=='function'||typeof pool?.connect!=='function'||typeof now!=='function')throw TypeError('Dedicated member history database required');
- const tx=createPostgresTransactionRunner({pool,repeatableRead:true});
+ const tx=createPostgresTransactionRunner({pool,repeatableRead:true}),cartTx=createPostgresTransactionRunner({pool});
  function scoped(actor,role){if(actor?.role!==role||actor.active!==true||actor.organization_id!==org||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Verified scoped identity required');return actor.user_id;}
  async function load(q,id,at,full){
   const keys=full?Object.keys(viewQueries):['subscriptions','grants'];
@@ -76,5 +78,31 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now}={})
    return {mode:'hosted_candidate',records,complete:rows.length<=50&&records.every(r=>r.history_complete),limit:50,billing:'disabled',redemption:'disabled',expirationApproved:false};
   });
  }
- return Object.freeze({dashboard,review,verifySession});
+ async function withCart(actor,work){
+  if(!allowSyntheticMemberCart)fail('NOT_FOUND','Draft cart unavailable');
+  const id=scoped(actor,'member');
+  return cartTx(async({query:q})=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))',['oa-hosted-checkin:'+org+':'+id]);
+   await activeSession(q,actor);
+   return work(q,id);
+  });
+ }
+ async function cartRead(actor){
+  return withCart(actor,async(q,id)=>projectCart((await q('SELECT revision,items FROM oa_private.member_draft_carts WHERE organization_id=$1 AND member_id=$2',[org,id])).rows[0]));
+ }
+ async function cartChange(actor,command){
+  return withCart(actor,async(q,id)=>{
+   const requested=validateCartCommand(command),{operation,expected_revision}=command;
+   await q('INSERT INTO oa_private.member_draft_carts(organization_id,member_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[org,id]);
+   const current=(await q('SELECT revision,items FROM oa_private.member_draft_carts WHERE organization_id=$1 AND member_id=$2 FOR UPDATE',[org,id])).rows[0];
+   if(!current)fail('CONFLICT','Cart unavailable');
+   const next=nextCartSelections(current,operation,requested);
+   if(JSON.stringify(current.items)===JSON.stringify(next))return projectCart(current);
+   if(current.revision!==expected_revision)fail('CONFLICT','Cart changed; refresh and review');
+   const updated=(await q('UPDATE oa_private.member_draft_carts SET items=$3::jsonb,revision=revision+1 WHERE organization_id=$1 AND member_id=$2 AND revision=$4 RETURNING revision,items',[org,id,JSON.stringify(next),expected_revision])).rows;
+   if(updated.length!==1)fail('CONFLICT','Cart changed; refresh and review');
+   return projectCart(updated[0]);
+  });
+ }
+ return Object.freeze({dashboard,review,verifySession,cartRead,cartChange});
 }

@@ -740,6 +740,7 @@ test('complete hosted operational candidate composes all five restricted logins 
  const qr=await call('/api/member/check-in/issue',member,{});assert.equal(qr.status,200);
  const scan=await call('/api/staff/check-in/scan',ma,{token:qr.json.credential.token});assert.equal(scan.status,200);
  assert.equal((await call('/api/staff/reception/arrive',manager,{appointment_id:i.a1,scan_id:scan.json.checkin.id,reviewed:true})).status,200);
+ assert.equal((await call('/api/member/cart',member)).status,404);assert.equal((await call('/api/member/cart/update',member,{operation:'replace',items:[],expected_revision:0})).status,404);
  const dashboard=await call('/api/member/dashboard',member);assert.equal(dashboard.status,200);assert.equal(dashboard.headers.get('cache-control'),'no-store');assert.equal(dashboard.json.dashboard.appointments[0].id,i.a1);assert.equal(dashboard.json.dashboard.available_credits,0);
  assert.equal((await call('/api/owner/membership-review',owner)).status,200);
  assert.equal((await call('/api/owner/membership-review',manager)).status,403);
@@ -1385,4 +1386,46 @@ test('canonical retained specialist matches reconcile exact supplier receipts an
  assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_expenses WHERE status='approved' AND category IN ('skincare_inventory','gross_payroll')")).rows[0].n,4);
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
+});
+
+test('protected canonical draft cart reuses local reference policy and authoritative session with no commerce activation',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',memberCart:true}),q=db.query,org=f.ids.org,origin=f.configuration.allowedOrigin;
+ const second=u(320),secondContact=u(321),foreign=u(322),foreignContact=u(323);
+ for(const [member,contact,clinic,subject,sid] of [[second,secondContact,org,'member-two','session-two'],[foreign,foreignContact,f.ids.other,'foreign-member','foreign-session']]){
+  await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Synthetic second contact')",[contact,clinic]);
+  await q("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,$2,'Synthetic other member','active')",[member,subject]);
+  await q('INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)',[clinic,member,contact,f.issuer]);
+  await q('INSERT INTO oa_private.checkin_sessions(organization_id,member_id,session_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5)',[clinic,member,hashHostedSession({issuer:f.issuer,audience:'member',subject,sid}),new Date(f.at-1000),new Date(f.at+300000)]);
+ }
+ const app=await createHostedOperationalApplication(f.configuration);
+ await assert.rejects(()=>createHostedOperationalApplication({...f.configuration,allowSyntheticMemberCart:false}));
+ const member=await f.issue('member','member',false,'session-a'),other=await f.issue('member-two','member',false,'session-two'),foreignToken=await f.issue('foreign-member','member',false,'foreign-session'),owner=await f.issue('owner'),manager=await f.issue('manager');
+ const call=async(path,token=member,body,extra={})=>{const res=await app.handle(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin,'content-type':'application/json'}),...extra},...(body===undefined?{}:{body:JSON.stringify(body)})}));return {status:res.status,json:await res.json(),headers:res.headers};};
+ const read='/api/member/cart',update=read+'/update',command=(items,expected_revision=0,operation='replace')=>({items,expected_revision,operation});
+ const empty=await call(read);assert.equal(empty.status,200);assert.equal(empty.headers.get('cache-control'),'no-store');assert.equal(empty.json.cart.revision,0);assert.deepEqual(empty.json.cart.lines,[]);
+ assert.ok((await call('/api/private/session')).json.workspaces.includes('cart'));
+ for(const token of [owner,manager,foreignToken,await f.issue('member','member',false),null])assert.equal((await call(read,token)).status,401);
+ assert.equal((await call(read+'?member_id='+second)).status,400);
+ const first=command([[f.sku,2],['iv_basic_hydration',1],['membership_wellness',1]]);
+ const saved=await call(update,member,first);assert.equal(saved.status,200);assert.equal(saved.json.cart.revision,1);assert.equal(saved.json.cart.one_time_cents,63000);assert.equal(saved.json.cart.recurring_monthly_cents,9900);assert.equal(saved.json.cart.billing,'disabled');assert.equal(saved.json.cart.order,'draft_only');assert.equal(saved.json.cart.clinical_clearance,'not_granted');
+ assert.deepEqual((await call(update,member,first)).json,saved.json);
+ assert.equal((await call(update,member,command([[f.sku,3]],0))).status,409);
+ for(const bad of [command([[f.sku,11]],1),command([[f.sku,1],[f.sku,2]],1),command([['iv_basic_hydration',1],['iv_full_plenish',1]],1),command([['iv_basic_hydration',1]],1,'import_retail'),command([[f.sku,1,1]],1),{...command([],1),member_id:second}])assert.equal((await call(update,member,bad)).status,400);
+ assert.equal((await call(update,member,command([],1),{origin:'https://other.example.invalid'})).status,403);
+ const merged=await call(update,member,command([[f.sku,3]],1,'import_retail'));assert.equal(merged.status,200);assert.equal(merged.json.cart.revision,2);assert.equal(merged.json.cart.selections.find(row=>row[0]===f.sku)[1],3);assert.equal(merged.json.cart.lines.length,3);
+ assert.deepEqual((await call(update,member,command([[f.sku,3]],1,'import_retail'))).json,merged.json);
+ const conflict=await Promise.all([call(update,member,command([[f.sku,4]],2)),call(update,member,command([[f.sku,5]],2))]);assert.deepEqual(conflict.map(v=>v.status).sort(),[200,409]);
+ const own=await call(read,other);assert.deepEqual(own.json.cart.selections,[]);assert.equal((await call(update,other,command([[f.sku,1]]))).status,200);
+ assert.equal((await call(read,other)).json.cart.selections[0][1],1);assert.equal((await call(read)).json.cart.revision,3);
+ const restarted=await createHostedOperationalApplication(f.configuration);assert.equal((await restarted.handle(new Request(origin+read,{headers:{authorization:'Bearer '+member}}))).status,200);
+ await assert.rejects(()=>db.historyPool.query('INSERT INTO oa_private.member_draft_carts(organization_id,member_id) VALUES($1,$2)',[f.ids.other,foreign]),{code:'42501'});
+ for(const sql of ['DELETE FROM oa_private.member_draft_carts','UPDATE oa_private.member_draft_carts SET member_id=gen_random_uuid()','SELECT * FROM orange_app.orders','SELECT * FROM public.oa_payments'])await assert.rejects(()=>db.historyPool.query(sql),{code:'42501'});
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.member_draft_carts')),{code:'42501'});
+ await q('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[org,f.memberId,new Date(f.at)]);
+ assert.equal((await call(read)).status,401);assert.equal((await call(update,member,command([],3))).status,401);
+ assert.equal((await call(read,other)).status,200);
+ assert.equal((await q('SELECT count(*)::int AS n FROM oa_private.member_draft_carts')).rows[0].n,2);
+ for(const table of ['orange_app.orders','orange_app.payment_events','orange_app.benefit_grants','orange_app.redemptions','public.oa_payments'])assert.equal((await q('SELECT count(*)::int AS n FROM '+table)).rows[0].n,0);
+ assert.equal((await call('/api/member/checkout',other,{})).status,404);
 });
