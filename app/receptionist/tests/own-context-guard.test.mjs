@@ -32,3 +32,9 @@ test("first-person Spanish reporting does not create a contextual price request"
  for(const prior of ["Quisiera saber cuánto gastaría","Me interesa conocer el importe","Quiero que me expliquen cómo se paga"])assert.equal(reportedContext("es",prior),false)
  assert.equal(proposeContext(w,forced,{...req,lang:"es",prior:"Solo relato lo que gastó una compañera",text:"dificultad para respirar"}).canExecute,false)
 });
+
+test("explicit first-person progressive reporting is not a fresh price request",()=>{
+ for(const prior of ["I am merely quoting a charge from a leaflet","I am just recounting the amount somebody paid","I'm only reporting the cost I read","We are simply repeating a quoted price","I am describing the fee on my receipt"]){assert.equal(reportedContext("en",prior),true);const p=proposeContext(w,forced,{...req,prior,text:"Botox"});assert.notEqual(p.action,"proposal");assert.equal(p.canExecute,false);assert.equal(p.requiresPhysicalKeypad,true)}
+ for(const prior of ["I am requesting a quote","Could you quote a price for a visit","I am interested in knowing what I would pay","I am asking about the cost"])assert.equal(reportedContext("en",prior),false);
+ assert.equal(proposeContext(w,forced,{...req,prior:"I am merely quoting a charge from a leaflet",text:"chest pain"}).action,"emergency_handoff")
+});
