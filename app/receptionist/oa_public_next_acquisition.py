@@ -1,0 +1,118 @@
+"""Stage-2 bounded acquisition from already approved LibriSpeech/MLS families.
+Discover revision and repository-published SHA256 first; decode only approved
+new training rows. Preserve old receipt, original held metadata and attribution.
+"""
+import argparse,hashlib,io,json,math,re,unicodedata,urllib.request,urllib.parse
+from collections import Counter,defaultdict
+from pathlib import Path
+from oa_human_corpus import np,LANGS,CHAR,MAX_PUBLIC_SECONDS,canonical_hash,digest,download,transcript_column,textnorm,ids,normalized,symbols,need,verify_partitions,public_features,telephone,prior_exclusions
+from oa_public_selected_corpus import PILOT_CORPUS,PILOT_SOURCE
+from oa_public_expanded_data import RECEIPT
+from oa_public_expansion import prior_inventory,allowed_duration,TARGET,MINIMUM,TOTAL_SPEAKER_CAP,NEW_SPEAKER_CAP
+from oa_human_asr_train import load_base,GUIDED,CHALLENGE_PIN,V4_PIN,V5_PIN,write
+
+CANDIDATES={
+    "en":("openslr/librispeech_asr",["clean/train.100/0002.parquet","clean/train.100/0003.parquet","clean/train.100/0004.parquet"],"https://openslr.org/12"),
+    "es":("facebook/multilingual_librispeech",["spanish/train-00001-of-00030.parquet","spanish/train-00014-of-00030.parquet","spanish/train-00024-of-00030.parquet"],"https://openslr.org/94")}
+SHA=re.compile(r"^[0-9a-f]{64}$")
+REV=re.compile(r"^[0-9a-f]{40}$")
+
+def discover(old):
+    result=[];proof={}
+    for l,(repo,paths,license_url) in CANDIDATES.items():
+        u="https://huggingface.co/api/datasets/"+repo+"?blobs=true"
+        req=urllib.request.Request(u,headers={"Accept":"application/json","User-Agent":"oa-public-source-pin/1"})
+        with urllib.request.urlopen(req,timeout=60) as f:
+            raw=f.read(8*1024*1024+1)
+        if len(raw)>8*1024*1024:raise ValueError("Unbounded dataset metadata")
+        meta=json.loads(raw);rev=meta.get("sha","");card=meta.get("cardData",{})
+        if meta.get("id")!=repo or meta.get("private") is not False or meta.get("gated") not in (False,None) or not REV.fullmatch(rev) or card.get("license") not in ("cc-by-4.0",["cc-by-4.0"]):raise ValueError("Unverified public CC BY source revision")
+        files={s["rfilename"]:s for s in meta["siblings"]}
+        # Require the current published metadata still identifies every exact
+        # prior source file for this language, including held shards.
+        prior=[s for s in old["sources"] if s["lang"]==l]
+        for s in prior:
+            f=files.get(s["path"],{});published=f.get("lfs",{}).get("sha256")
+            if published!=s["sha256"]:raise ValueError("Original source revision drift "+s["path"])
+        for path in paths:
+            f=files.get(path,{});lf=f.get("lfs",{});h=lf.get("sha256","");size=lf.get("size",f.get("size",0))
+            if not SHA.fullmatch(h) or type(size) is not int or not 0<size<=600*1024*1024 or path in {s["path"] for s in prior} or h in {s["sha256"] for s in old["sources"]}:raise ValueError("Unverified new source shard "+path)
+            result.append({"lang":l,"partition":"train","repository":repo,"path":path,"revision":rev,"url":"https://huggingface.co/datasets/"+repo+"/resolve/"+rev+"/"+path,"sha256":h,"size":size,"license":"CC-BY-4.0","licenseSource":license_url,"attribution":old["attribution"][l]})
+        proof[l]={"repository":repo,"revision":rev,"license":"CC-BY-4.0","licenseSource":license_url,"metadataSha256":hashlib.sha256(raw).hexdigest(),"oldPinnedFilesMatched":len(prior),"newPaths":paths}
+    return result,proof
+
+def acquire(a,tokens,blocked):
+    import pyarrow.parquet as pq
+    import soundfile as sf
+    if digest(a.sources)!=PILOT_SOURCE or digest(a.pilot/"corpus-manifest.json")!=PILOT_CORPUS or digest(a.first_increment/"manifest.json")!=RECEIPT:raise ValueError("Changed original acquisition lineage")
+    old=json.loads((a.pilot/"corpus-manifest.json").read_text());first=json.loads((a.first_increment/"manifest.json").read_text());cfg=json.loads(a.sources.read_text())
+    if old["sources"]!=cfg or cfg["license"]!="CC-BY-4.0" or first["pilotCorpusSha256"]!=PILOT_CORPUS or first["sourceManifestSha256"]!=PILOT_SOURCE or first["testReserved"] is not True or first["canExecute"] is not False or first["tokenInventorySha256"]!=canonical_hash(tokens) or first["blockedTextSha256"]!=canonical_hash(sorted(blocked[0])) or first["blockedPhoneSha256"]!=canonical_hash(sorted(blocked[1])):raise ValueError("Changed retained exclusion set")
+    new,proof=discover(cfg)
+    a.out.mkdir(parents=True,exist_ok=False);a.cache.mkdir(parents=True,exist_ok=True)
+    pinned={"schema":"oa-approved-public-source-increment-v2","publicHumanASROnly":True,"diagnosticOnly":True,"canExecute":False,"license":"CC-BY-4.0","baseSourceManifestSha256":PILOT_SOURCE,"pilotCorpusSha256":PILOT_CORPUS,"priorIncrementSha256":RECEIPT,"sources":new,"sourceProof":proof,"attribution":cfg["attribution"],"officialHeldMetadata":[s for s in cfg["sources"] if s["partition"]!="train"],"limitations":"Same previously approved CC BY source families, revision and repository-published payload SHA256 pinned before download. No new license family or raw audio redistribution."}
+    write(a.out/"source-manifest.json",pinned);print("OA_PUBLIC_NEXT_SOURCE_PINS "+json.dumps(pinned),flush=True)
+    known,text,pcm,old_seconds,old_speakers=prior_inventory([*old["records"],*first["records"]])
+    metadata=[];by_source={};paths={};unique={};held=set();held_speakers=set()
+    for s in [*pinned["officialHeldMetadata"],*new]:
+        path=download(s,a.cache)
+        if "size" in s and path.stat().st_size!=s["size"]:raise ValueError("Changed published byte length")
+        pf=pq.ParquetFile(path);col=transcript_column(pf,s["lang"]);rs=[]
+        for i,r in enumerate(pf.read(columns=["id","speaker_id",col]).to_pylist()):
+            if r["id"] is None or r["speaker_id"] is None or not r[col]:raise ValueError("Missing source identity")
+            row={"lang":s["lang"],"part":s["partition"],"id":str(r["id"]),"speaker":str(r["speaker_id"]),"text":str(r[col]),"source":s["sha256"],"row":i}
+            rs.append(row);metadata.append(row);unique.setdefault((row["lang"],row["id"]),row)
+            if s["partition"]!="train":
+                held.add((s["lang"],normalized(textnorm(row["text"]))))
+                held_speakers.add((s["lang"],hashlib.sha256((s["lang"]+":"+row["speaker"]).encode()).hexdigest()))
+        by_source[s["sha256"]]=rs
+        if s["partition"]=="train":paths[s["sha256"]]=path
+        else:path.unlink() # only original official held metadata was read
+    partition_counts=verify_partitions(metadata)
+    tokenmap={c:i for i,c in enumerate(tokens) if i>=2};seconds=Counter();by_speaker=Counter();skips=Counter();records=[]
+    for s in new:
+        l=s["lang"];path=paths[s["sha256"]];rows=by_source[s["sha256"]];index=-1
+        if seconds[l]>=TARGET-1:path.unlink();continue
+        for b in pq.ParquetFile(path).iter_batches(batch_size=32,columns=["id","speaker_id","audio"]):
+            for rr in b.to_pylist():
+                index+=1;r=rows[index];k=(l,r["id"])
+                if seconds[l]>=TARGET-1:break
+                if k in known or unique[k]!=r:skips[l,"known_or_duplicate"]+=1;continue
+                speaker=hashlib.sha256((l+":"+r["speaker"]).encode()).hexdigest()
+                if (l,speaker) in held_speakers:raise ValueError("Held speaker leakage")
+                if old_seconds[l,speaker]+by_speaker[l,speaker]>=TOTAL_SPEAKER_CAP-1 or by_speaker[l,speaker]>=NEW_SPEAKER_CAP-1:continue
+                t=textnorm(r["text"]);th=canonical_hash(t)
+                if any(c.isalnum() and c not in CHAR for c in unicodedata.normalize("NFC",r["text"].casefold())) or not t or (l,th) in text or (l,normalized(t)) in held or (l,normalized(t)) in blocked[0]:skips[l,"text"]+=1;continue
+                if str(rr["id"])!=r["id"] or str(rr["speaker_id"])!=r["speaker"]:raise ValueError("Changed row metadata")
+                x,rate=sf.read(io.BytesIO(rr["audio"]["bytes"]),dtype="float32",always_2d=True);duration=len(x)/rate
+                if x.shape[1]!=1 or not allowed_duration(old_seconds,by_speaker,l,speaker,duration,seconds):skips[l,"duration_or_cap"]+=1;continue
+                raw=np.round(np.clip(x[:,0],-.9999,.9999)*32767).astype("<i2").tobytes();phash=hashlib.sha256(raw).hexdigest()
+                if phash in pcm:skips[l,"pcm"]+=1;continue
+                f=public_features(raw,rate);y=ids(t)
+                if f is None or need(y)>(len(f)+1)//2:skips[l,"alignment"]+=1;continue
+                weak=symbols(l,t);p=[tokenmap[c] for c in weak] if all(c in tokenmap for c in weak) else []
+                if p and (l,tuple(p)) in blocked[1]:skips[l,"held_phone"]+=1;continue
+                if p and need(p)>(len(f)+1)//2:p=[]
+                seed=int(canonical_hash([l,r["id"],"phone12db"])[:8],16);tf=public_features(telephone(raw,rate,seed),8000)
+                if tf is not None and max(need(y),need(p))>(len(tf)+1)//2:tf=None
+                rec={"lang":l,"part":"train","id":r["id"],"speaker":speaker,"sourceSha256":s["sha256"],"row":index,"seconds":duration,"textSha256":th,"pcmSha256":phash,"featureSha256":hashlib.sha256(f.tobytes()).hexdigest(),"telephoneFeatureSha256":None if tf is None else hashlib.sha256(tf.tobytes()).hexdigest(),"weakPhoneAvailable":bool(p)}
+                records.append(rec);known.add(k);text.add((l,th));pcm.add(phash);seconds[l]+=duration;by_speaker[l,speaker]+=duration
+            if seconds[l]>=TARGET-1:break
+        path.unlink();print("OA_PUBLIC_NEXT_ACQUIRE_SOURCE "+json.dumps({"lang":l,"source":s["sha256"],"newHours":seconds[l]/3600,"newRows":sum(r["lang"]==l for r in records)}),flush=True)
+    stats={}
+    for l in LANGS:
+        r=[v for v in records if v["lang"]==l];speakers={v["speaker"] for v in r}
+        if seconds[l]<MINIMUM or len(speakers)<3:raise ValueError("Insufficient verified additional source hours")
+        prior=first["stats"][l]["combinedAcquiredHours"]
+        stats[l]={"additionalAcquiredHours":seconds[l]/3600,"additionalUsedHours":0,"newRows":len(r),"newSubsetSpeakers":len(speakers),"newToPriorSpeakers":len(speakers-old_speakers[l,"train"]),"combinedAcquiredHours":prior+seconds[l]/3600,"previouslyAcquiredHours":prior,"targetAdditionalHours":TARGET/3600}
+    report={"schema":"oa-public-acquisition-increment-v2","publicHumanASROnly":True,"diagnosticOnly":True,"canExecute":False,"testReserved":True,"heldAudioDecoded":False,"sourceManifestSha256":digest(a.out/"source-manifest.json"),"pilotCorpusSha256":PILOT_CORPUS,"priorIncrementSha256":RECEIPT,"tokenInventorySha256":canonical_hash(tokens),"blockedTextSha256":canonical_hash(sorted(blocked[0])),"blockedPhoneSha256":canonical_hash(sorted(blocked[1])),"sourceMetadataSpeakerCounts":partition_counts,"stats":stats,"records":records,"skipped":{":".join(k):v for k,v in skips.items()},"limitations":"New distinct source audio acquired and verified only; no optimizer or new used hours. Same source families, original held metadata and earlier receipts retained. Feature fingerprints, not full acoustic payload."}
+    write(a.out/"manifest.json",report);(a.out/"pilot-corpus-manifest.json").write_bytes((a.pilot/"corpus-manifest.json").read_bytes());(a.out/"prior-increment-manifest.json").write_bytes((a.first_increment/"manifest.json").read_bytes())
+    print("OA_PUBLIC_NEXT_ACQUIRE_RESULT "+json.dumps({k:v for k,v in report.items() if k!="records"}),flush=True)
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--public-human-asr-only",action="store_true",required=True)
+    for k in ("prior","guided","sources","cache","pilot","first_increment","out","en_v4","es_v4","en_v5","es_v5","challenge_en","challenge_es"):p.add_argument("--"+k,type=Path,required=True)
+    a=p.parse_args();base,m=load_base(a.prior);del base
+    if digest(a.guided/"split.json")!=GUIDED:raise ValueError("Changed guided split")
+    plans=[(getattr(a,l+"_v4"),V4_PIN[l],False) for l in LANGS]+[(getattr(a,l+"_v5"),V5_PIN[l],False) for l in LANGS]+[(getattr(a,"challenge_"+l),CHALLENGE_PIN[l],True) for l in LANGS]
+    blocked=prior_exclusions(a.prior,plans,a.guided,Path(__file__).with_name("guided-task-v9-cases.mjs"));acquire(a,m["tokens"],blocked)
+if __name__=="__main__":main()
