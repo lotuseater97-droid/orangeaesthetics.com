@@ -9,6 +9,7 @@ import {createHostedManualInvoiceReview} from './hosted-manual-invoice-review.mj
 import {createHostedManualRecognition} from './hosted-manual-recognition.mjs';
 import {createHostedExpenseReview} from './hosted-expense-review.mjs';
 import {createHostedFinancialReport} from './hosted-financial-report.mjs';
+import {createHostedSpecialistMatches} from './hosted-specialist-matches.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const registerResponse=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const registerPlans=Object.freeze({
@@ -38,7 +39,7 @@ export function createHostedWorkforceVerifier({issuer,audience,jwksUrl,organizat
   return {user_id:row.user_id,organization_id:row.organization_id,active:true,role:row.role};
  };
 }
-export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet,allowSyntheticInvoiceReview=false}={}){
+export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet,now=Date.now,allowSyntheticInvoiceReview=false}={}){
  if(typeof allowSyntheticInvoiceReview!=='boolean'||allowSyntheticInvoiceReview&&!reviewWritePool)throw TypeError('Explicit manual invoice review writer required');
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function')throw TypeError('Trusted server database pool required');
  const origin=new URL(allowedOrigin);
@@ -57,7 +58,8 @@ export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePo
  const invoiceReview=allowSyntheticInvoiceReview?createHostedManualInvoiceReview({pool:reviewWritePool,organizationId}):null;
  const receiptRecognition=allowSyntheticInvoiceReview?createHostedManualRecognition({pool:reviewWritePool,organizationId}):null;
  const expenseReview=allowSyntheticInvoiceReview?createHostedExpenseReview({pool:reviewWritePool,organizationId}):null;
- const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId,retailPool,timePool}):null;
+ const specialistMatches=allowSyntheticInvoiceReview&&retailPool&&timePool?createHostedSpecialistMatches({pool:reviewWritePool,organizationId,retailPool,timePool,now}):null;
+ const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId,retailPool,timePool,specialistMatches,now}):null;
  async function handleFinancialReport(request){
   const reply=(status,error)=>registerResponse(status,{error});
   if(!financialReport)return reply(404,'NOT_FOUND');
@@ -111,12 +113,14 @@ export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePo
    const match=/^\/api\/business\/expenses\/([0-9a-f-]+)\/transition$/i.exec(url.pathname);
    const expenseMatch=/^\/api\/business\/expenses\/([0-9a-f-]+)\/(paid-evidence|date-review|classification-review)$/i.exec(url.pathname);
    if(expenseMatch&&!expenseReview)return reply(404,'NOT_FOUND');
+   const specialistMatch=/^\/api\/business\/expenses\/([0-9a-f-]+)\/(supplier-match|supplier-release|payroll-match)$/i.exec(url.pathname);
+   if(specialistMatch&&!specialistMatches)return reply(404,'NOT_FOUND');
    const taskMatch=/^\/api\/business\/tasks\/([0-9a-f-]+)\/(transition|reassign)$/i.exec(url.pathname);
    const invoiceMatch=/^\/api\/business\/invoices\/([0-9a-f-]+)\/(transition|receipt)$/i.exec(url.pathname);
    const recognitionMatch=/^\/api\/business\/receipts\/([0-9a-f-]+)\/(recognition|refund-evidence)$/i.exec(url.pathname);
    if(invoiceMatch&&!invoiceReview||recognitionMatch&&!receiptRecognition)return reply(404,'NOT_FOUND');
    const taskRoute=url.pathname==='/api/business/tasks'||!!taskMatch,vendorRoute=url.pathname==='/api/business/vendors';
-   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match&&!taskRoute&&!vendorRoute&&!invoiceMatch&&!recognitionMatch&&!expenseMatch)return reply(404,'NOT_FOUND');
+   if(url.pathname!=='/api/business/expenses'&&url.pathname!=='/api/business/invoices'&&!match&&!taskRoute&&!vendorRoute&&!invoiceMatch&&!recognitionMatch&&!expenseMatch&&!specialistMatch)return reply(404,'NOT_FOUND');
    if(request.method!=='POST')return reply(405,'METHOD_NOT_ALLOWED');
    if(url.origin!==allowedOrigin||h('origin')!==allowedOrigin||(h('sec-fetch-site')!==null&&h('sec-fetch-site')!=='same-origin'&&h('sec-fetch-site')!=='none'))return reply(403,'FORBIDDEN');
    if(url.search)return reply(400,'VALIDATION');
@@ -132,7 +136,9 @@ export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePo
    const exact=(value,keys,optional=[])=>value&&typeof value==='object'&&!Array.isArray(value)&&keys.every(k=>Object.hasOwn(value,k))&&Object.keys(value).every(k=>keys.includes(k)||optional.includes(k));
    const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
    let result;
-   if(expenseMatch){
+   if(specialistMatch){
+    result=await specialistMatches.review({actor,id:specialistMatch[1],payload,key,action:specialistMatch[2].replaceAll('-','_')});
+   }else if(expenseMatch){
     const action={'paid-evidence':'expense_payment_evidence','date-review':'expense_date_review','classification-review':'expense_classification_review'}[expenseMatch[2]];
     result=await expenseReview.review({actor,id:expenseMatch[1],payload,key,action});
    }else if(recognitionMatch){

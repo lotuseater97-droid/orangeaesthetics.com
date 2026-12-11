@@ -151,5 +151,13 @@ export function createHostedRetailOperations({pool,organizationId:org,now=Date.n
    return hostedRetailPeriodCosts(q,{organization_id:org,start:range.start,end:range.end,as_of:range.as_of});
   });
  }
- return Object.freeze({ownerStock,receive,admit,pickups,handoff,release,recordReturn,reportCosts});
+ async function receiptEvidence(actor){
+  return createPostgresTransactionRunner({pool,repeatableRead:true})(async({query:q})=>{
+   await q('SET TRANSACTION READ ONLY');await recheck(q,actor,['owner']);
+   const {rows}=await q('SELECT r.request_id AS id,r.quantity,r.unit_cost_cents,r.received_at,i.sku FROM oa_private.retail_stock_receipts r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id WHERE r.organization_id=$1 AND r.received_at<=CURRENT_TIMESTAMP ORDER BY r.received_at DESC,r.request_id LIMIT 10001',[org]);
+   if(rows.length>10000)fail('CONFLICT','Complete stock receipt review required');
+   return rows.map(r=>({...r,amount_cents:r.unit_cost_cents===null?null:r.quantity*r.unit_cost_cents}));
+  });
+ }
+ return Object.freeze({ownerStock,receive,admit,pickups,handoff,release,recordReturn,reportCosts,receiptEvidence});
 }

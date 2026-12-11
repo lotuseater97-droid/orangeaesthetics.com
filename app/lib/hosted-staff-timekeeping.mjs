@@ -290,10 +290,8 @@ export function createHostedStaffTimekeeping({pool,organizationId:org,now=Date.n
    }),complete:rows.length<=100,mode:'hosted_candidate'};
   });
  }
- async function exportWeek(actor,{week_start}={}){
-  guard(actor,true);
-  return tx(async({query:q})=>{
-   await lockClinic(q);await authorize(q,actor,true);
+ // Reuse precisely the same whole-week proof and approval digest for export and matching.
+ async function prepareWeek(q,actor,week_start,readState){
    if(typeof week_start!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(week_start)||!Number.isFinite(Date.parse(week_start+'T00:00:00Z'))||new Date(week_start+'T00:00:00Z').toISOString().slice(0,10)!==week_start||new Date(week_start+'T00:00:00Z').getUTCDay()!==1)fail('VALIDATION','Monday workweek date required');
    // All configured historical employees, including inactive or subsequently changed roles.
    const roster=(await q('SELECT staff_id FROM oa_private.time_staff_directory WHERE organization_id=$1 ORDER BY staff_id LIMIT 501',[org])).rows;
@@ -303,7 +301,7 @@ export function createHostedStaffTimekeeping({pool,organizationId:org,now=Date.n
    const data=[['employee_id','week_start','week_end','regular_minutes','overtime_minutes','doubletime_minutes','hourly_usd','meal_premium_days','rest_premium_days','gross_preparation_usd','status','hourly_rate_basis','reviewed_straight_time_usd','reviewed_overtime_premium_usd','break_premium_usd']];
    let total=0;const approvals=[];
    for(const {staff_id:id} of roster){
-    const s=await stateLock(q,id),w=previewFor(s,week_start);closedWeek(w);
+    const s=await readState(q,id),w=previewFor(s,week_start);closedWeek(w);
     if(w.worked_minutes===0)continue;
     const row=rows.find(r=>r.staff_id===id&&r.time_digest===digest(timeSnapshot(w)));
     if(!row||row.payroll_digest!==digest(wageSnapshot(w)))fail('CONFLICT','Current approved timesheet required for every employee with hours');
@@ -315,6 +313,26 @@ export function createHostedStaffTimekeeping({pool,organizationId:org,now=Date.n
    if(!Number.isSafeInteger(total))fail('CONFLICT','Payroll total exceeds safe range');
    const quote=v=>'"'+String(v).replaceAll('"','""')+'"';
    return {week_start,gross_preparation_cents:total,approval_digest:digest(approvals),csv:data.map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n',disbursement:false,mode:'hosted_candidate'};
+ }
+ async function exportWeek(actor,{week_start}={}){
+  guard(actor,true);
+  return tx(async({query:q})=>{
+   await lockClinic(q);await authorize(q,actor,true);
+   return prepareWeek(q,actor,week_start,stateLock);
+  });
+ }
+ async function matchPreparations(actor,weeks){
+  guard(actor,true);
+  if(!Array.isArray(weeks)||weeks.length>500||new Set(weeks).size!==weeks.length)fail('CONFLICT','Complete payroll match review required');
+  return createPostgresTransactionRunner({pool,repeatableRead:true})(async({query:q})=>{
+   await q('SET TRANSACTION READ ONLY');await authorize(q,actor,true);
+   const states=new Map(),readState=async(q,id)=>{if(!states.has(id))states.set(id,await read(q,id));return states.get(id);};
+   const result=[];
+   for(const week of weeks){
+    try{const p=await prepareWeek(q,actor,week,readState);result.push({week_start:week,approval_digest:p.approval_digest,gross_preparation_cents:p.gross_preparation_cents});}
+    catch(e){if(!(e instanceof BusinessError)||!['CONFLICT','VALIDATION'].includes(e.code))throw e;result.push({week_start:week,approval_digest:null,gross_preparation_cents:null});}
+   }
+   return result;
   });
  }
  async function reopenSheet(actor,{id,request_id,note,reviewed}={}){
@@ -375,5 +393,5 @@ export function createHostedStaffTimekeeping({pool,organizationId:org,now=Date.n
    return {...counts,payroll_paid:false,profitability_complete:false,basis:'Current valid gross wage approvals by review date, not workday accrual or wages paid. Whole workweeks intersecting the range are checked for missing, pending and stale approval. Superseded approval history is retained but not counted.'};
   });
  }
- return Object.freeze({own,owner,clock,requestCorrection,offboardCorrectionRequest,decideCorrection,rate,rateCorrection,preview,reviewWeightedRate,reviewOvernight,submit,offboardSubmit,decideSheet,sheets,exportWeek,reopenSheet,periodLabor});
+ return Object.freeze({own,owner,clock,requestCorrection,offboardCorrectionRequest,decideCorrection,rate,rateCorrection,preview,reviewWeightedRate,reviewOvernight,submit,offboardSubmit,decideSheet,sheets,exportWeek,reopenSheet,periodLabor,matchPreparations});
 }

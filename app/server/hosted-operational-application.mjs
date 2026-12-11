@@ -46,7 +46,7 @@ export async function createHostedOperationalApplication({mode,database,database
   actualRoles.add(identity.role);pools[name]=config.pool;
  }
  const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview});
- const business=hasBusiness?createHostedBusinessCore({pool:pools.business,reviewWritePool:pools.businessWrite,retailPool:pools.retail,timePool:pools.time,...workforce,organizationId,allowedOrigin,allowSyntheticInvoiceReview}):null;
+ const business=hasBusiness?createHostedBusinessCore({pool:pools.business,reviewWritePool:pools.businessWrite,retailPool:pools.retail,timePool:pools.time,...workforce,organizationId,allowedOrigin,now,allowSyntheticInvoiceReview}):null;
  return Object.freeze({async handle(request){
   if(!(request instanceof Request))return response(400,'VALIDATION');
   if(request.signal.aborted)return response(400,'VALIDATION');

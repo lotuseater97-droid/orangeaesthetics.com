@@ -154,7 +154,7 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.appointment_arrivals')).rows[0].n,1);
    await snapshot(manager,'reception-arrival');
    await go(owner,'retailStock');
-   const qty=owner.locator('input[aria-label^="Receive quantity "]').first();assert.equal(await qty.count(),1);await qty.fill('2');
+   const qty=owner.locator('input[aria-label^="Receive quantity "]').first();assert.equal(await qty.count(),1);await qty.fill('2');await owner.locator('input[aria-label^="Unit cost USD "]').first().fill('10.00');
    await owner.locator('button').filter({hasText:/^Receive /}).first().click();await wait(owner,'Test stock received.');
    assert.equal((await db.query('SELECT sum(quantity_delta)::int AS n FROM public.oa_inventory_movements')).rows[0].n,2);
    await snapshot(owner,'stock-receipt');
@@ -255,7 +255,7 @@ try{
    assert.equal(await reportMetric('Earned recognition movement').innerText(),'$10.00');
    assert.equal(await reportMetric('Known net FIFO cost movement').innerText(),'$0.00');
    assert.equal(await reportMetric('Current approved gross by review date').innerText(),'$0.00');
-   assert.match(await owner.locator('#content').innerText(),/Current supplier evidence \(unmatched\)/);assert.match(await owner.locator('#content').innerText(),/Current payroll expense evidence \(unmatched\)/);
+   assert.match(await owner.locator('#content').innerText(),/Current supplier evidence/);assert.match(await owner.locator('#content').innerText(),/Current payroll expense evidence/);
    const periods=owner.getByLabel('Financial reporting period');
    for(const period of ['day','week','year','custom']){
     await periods.selectOption(period);
@@ -265,6 +265,17 @@ try{
    assert.equal(await reportMetric('Dated ordinary paid expenses').innerText(),'$23.45');
    assert.equal(await status(manager,'/api/owner/financial-report?period=month'),403);
    assert.equal(await status(member,'/api/owner/financial-report?period=month'),401);
+   const supplierExpense=(await db.query("INSERT INTO public.oa_expenses(organization_id,vendor_id,category,amount_cents,incurred_on,status) SELECT $1,id,'skincare_inventory',2000,'2026-12-10','approved' FROM public.oa_vendors WHERE organization_id=$1 AND name='Demo supplier' RETURNING id",[f.ids.org])).rows[0].id;
+   const supplierReceipt=(await db.query('SELECT request_id FROM oa_private.retail_stock_receipts WHERE organization_id=$1',[f.ids.org])).rows[0].request_id;
+   await go(owner,'overview');await owner.getByText('Review supplier receipt matching',{exact:true}).click();
+   await owner.getByLabel('Supplier expense to match').selectOption(supplierExpense);await owner.getByLabel('Stock receipt '+supplierReceipt).check();
+   await owner.getByLabel('Invented accounting review note').fill('Reviewed invented supplier match');await owner.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
+   await owner.getByRole('button',{name:'Save reviewed supplier match',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   assert.match(await owner.locator('#content').innerText(),/Matched supplier expenses\s*\$20\.00/);
+   await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'overview');assert.match(await owner.locator('#content').innerText(),/Matched supplier expenses\s*\$20\.00/);
+   await owner.getByText('Review supplier receipt matching',{exact:true}).click();const releaseMatch=owner.locator('details').filter({has:owner.getByText('Release supplier match '+supplierExpense.slice(-8)+' · $20.00',{exact:true})}).last();
+   await releaseMatch.locator('summary').click();await releaseMatch.getByLabel('Invented accounting review note').fill('Reviewed invented supplier release');await releaseMatch.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
+   await releaseMatch.getByRole('button',{name:'Release reviewed supplier match',exact:true}).click();await wait(owner,'Synthetic action saved.');assert.match(await owner.locator('#content').innerText(),/Matched supplier expenses\s*\$0\.00/);
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);
