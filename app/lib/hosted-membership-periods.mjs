@@ -46,7 +46,7 @@ export function membershipInvoiceCandidatesSql(organizationId){
  JOIN (VALUES ${planValues}) p(code,price,credits) ON il.service_code='membership_'||p.code AND il.quantity=1 AND il.unit_price_cents=p.price AND il.total_cents=p.price AND i.total_cents=p.price
  WHERE l.organization_id=${org} AND l.active AND i.status='paid' AND i.balance_cents=0 AND i.currency='USD'
  AND (SELECT count(*) FROM public.oa_invoice_lines x WHERE x.organization_id=i.organization_id AND x.invoice_id=i.id)=1
- AND NOT EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id=i.organization_id AND k.status='committed' AND k.result_json->>'invoice_id'=i.id::text AND k.result_json->>'evidence_kind' IN ('membership_paid_period','guest_order_evidence'))`;
+ AND NOT EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id=i.organization_id AND k.status='committed' AND k.result_json->>'invoice_id'=i.id::text AND k.result_json->>'evidence_kind' IN ('membership_paid_period','guest_order_evidence','member_order_evidence'))`;
 }
 export function membershipSourceSql(organizationId){
  const org=literalOrg(organizationId);
@@ -75,7 +75,7 @@ export function applyMembershipPeriodSql(organizationId,roleName){
  PERFORM pg_advisory_xact_lock(hashtextextended('oa-manual-invoice-review:'||${org}::text||':'||v_invoice::text,0));
  SELECT * INTO source FROM oa_private.membership_period_source x WHERE x.organization_id=${org} AND x.member_id=v_member AND x.active AND x.status='active';
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.oa_invoices i JOIN public.oa_invoice_lines il ON il.organization_id=i.organization_id AND il.invoice_id=i.id WHERE i.organization_id=${org} AND i.id=v_invoice AND i.contact_id=source.contact_id AND i.total_cents=v_price AND il.service_code='membership_'||v_plan AND il.quantity=1 AND il.unit_price_cents=v_price AND il.total_cents=v_price AND (SELECT count(*) FROM public.oa_invoice_lines x WHERE x.organization_id=i.organization_id AND x.invoice_id=i.id)=1 AND ${creationProof} AND ${settlementProof}) THEN RAISE EXCEPTION 'Exact membership settlement required' USING ERRCODE='23514'; END IF;
- IF EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id=${org} AND k.status='committed' AND k.id<>p_evidence AND k.result_json->>'invoice_id'=v_invoice::text AND k.result_json->>'evidence_kind' IN ('membership_paid_period','guest_order_evidence')) THEN RAISE EXCEPTION 'Invoice already attributed' USING ERRCODE='23514'; END IF;
+ IF EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id=${org} AND k.status='committed' AND k.id<>p_evidence AND k.result_json->>'invoice_id'=v_invoice::text AND k.result_json->>'evidence_kind' IN ('membership_paid_period','guest_order_evidence','member_order_evidence')) THEN RAISE EXCEPTION 'Invoice already attributed' USING ERRCODE='23514'; END IF;
  IF EXISTS(SELECT 1 FROM orange_app.benefit_grants WHERE id=p_evidence) THEN RAISE EXCEPTION 'Period already applied' USING ERRCODE='23514'; END IF;
  FOR previous_invoice IN SELECT x.invoice_id FROM oa_private.membership_paid_periods x WHERE x.organization_id=${org} AND x.member_id=v_member ORDER BY x.invoice_id LOOP
   PERFORM pg_advisory_xact_lock(hashtextextended('oa-manual-invoice-review:'||${org}::text||':'||previous_invoice::text,0));
@@ -111,7 +111,7 @@ export function createHostedMembershipPeriods({pool,organizationId:org,now=Date.
  const inv=(await q('SELECT id,contact_id,status,currency,total_cents,balance_cents FROM public.oa_invoices WHERE organization_id=$1 AND id=$2',[org,invoice])).rows[0];
  if(!source||!inv)fail('NOT_FOUND','Member or invoice unavailable');
  if(!source.active||source.status!=='active'||inv.contact_id!==source.contact_id||inv.status!=='paid'||inv.currency!=='USD'||cents(inv.balance_cents)!==0)fail('CONFLICT','Exact active member settlement required');
- if((await q("SELECT 1 FROM public.oa_idempotency_keys WHERE organization_id=$1 AND status='committed' AND result_json->>'invoice_id'=$2 AND result_json->>'evidence_kind' IN ('membership_paid_period','guest_order_evidence') LIMIT 1",[org,invoice])).rows.length)fail('CONFLICT','Invoice already attributed');
+ if((await q("SELECT 1 FROM public.oa_idempotency_keys WHERE organization_id=$1 AND status='committed' AND result_json->>'invoice_id'=$2 AND result_json->>'evidence_kind' IN ('membership_paid_period','guest_order_evidence','member_order_evidence') LIMIT 1",[org,invoice])).rows.length)fail('CONFLICT','Invoice already attributed');
  const rows=(await q('SELECT id,service_code,description,quantity,unit_price_cents,total_cents FROM public.oa_invoice_lines WHERE organization_id=$1 AND invoice_id=$2 ORDER BY line_number,id LIMIT 2',[org,invoice])).rows;
  const line=rows[0],plan=plans.get(line?.service_code);
  if(rows.length!==1||!plan||line.quantity!==1||cents(line.unit_price_cents)!==plan.price_cents||cents(line.total_cents)!==plan.price_cents||cents(inv.total_cents)!==plan.price_cents)fail('CONFLICT','Exact membership-only reference line required');

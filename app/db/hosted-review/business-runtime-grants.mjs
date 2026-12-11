@@ -38,7 +38,8 @@ export const businessDraftInsertColumns=Object.freeze({
  oa_tasks:['organization_id','title','status','assigned_to','due_at']
 });
 export const businessDraftUpdateColumns=Object.freeze({oa_expenses:['status'],oa_idempotency_keys:['status','result_ref','result_json'],oa_tasks:['status','assigned_to']});
-export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInvoiceReview=false,includeGuestOrders=false,includeMembershipPeriods=false}={}){
+export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInvoiceReview=false,includeGuestOrders=false,includeMembershipPeriods=false,includeMemberOrders=false}={}){
+ if(typeof includeMemberOrders!=='boolean'||includeMemberOrders&&!includeInvoiceReview)throw TypeError('Registered order evidence requires invoice review');
  if(typeof includeMembershipPeriods!=='boolean'||includeMembershipPeriods&&!includeInvoiceReview)throw TypeError('Membership period review requires invoice review');
  if(typeof includeGuestOrders!=='boolean'||includeGuestOrders&&!includeInvoiceReview)throw TypeError('Guest order evidence requires invoice review');
  if(typeof includeInvoiceReview!=='boolean')throw TypeError('Explicit invoice review flag required');
@@ -52,7 +53,7 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInv
   oa_invoices:scope+" AND status='draft' AND balance_cents=total_cents",
   oa_invoice_lines:scope+" AND EXISTS(SELECT 1 FROM public.oa_invoices i WHERE i.organization_id=oa_invoice_lines.organization_id AND i.id=oa_invoice_lines.invoice_id AND i.status='draft')",
   oa_idempotency_keys:scope+" AND status='pending'",
-  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign'))"+(includeInvoiceReview?" OR (entity_type='invoice' AND action IN ('reviewed_transition'"+(includeGuestOrders?",'reviewed_guest_order'":"")+(includeMembershipPeriods?",'reviewed_membership_period'":"")+")) OR (entity_type='payment' AND action IN ('recorded_manual_receipt','reviewed_manual_recognition','reviewed_manual_refund')) OR (entity_type='expense' AND action IN ('reviewed_expense_payment','reviewed_expense_date','reviewed_expense_classification','reviewed_supplier_match','reviewed_supplier_release','reviewed_payroll_match'))":"")+")",
+  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign'))"+(includeInvoiceReview?" OR (entity_type='invoice' AND action IN ('reviewed_transition'"+(includeGuestOrders?",'reviewed_guest_order'":"")+(includeMembershipPeriods?",'reviewed_membership_period'":"")+(includeMemberOrders?",'reviewed_member_order'":"")+")) OR (entity_type='payment' AND action IN ('recorded_manual_receipt','reviewed_manual_recognition','reviewed_manual_refund')) OR (entity_type='expense' AND action IN ('reviewed_expense_payment','reviewed_expense_date','reviewed_expense_classification','reviewed_supplier_match','reviewed_supplier_release','reviewed_payroll_match'))":"")+")",
   oa_vendors:scope+" AND name LIKE 'Demo: %'",
   oa_tasks:scope+" AND status='open' AND title LIKE 'Demo: %' AND (assigned_to IS NULL OR EXISTS(SELECT 1 FROM public.oa_team_members m WHERE m.organization_id=oa_tasks.organization_id AND m.user_id=oa_tasks.assigned_to AND m.active AND m.role IN ('manager','clinician','ma')))"
  };
@@ -76,6 +77,11 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInv
  `CREATE POLICY oa_business_draft_expense_update ON public.oa_expenses FOR UPDATE TO ${role} USING (${scope} AND (status IN ('draft','submitted','rejected')${includeInvoiceReview?` OR (status='approved' AND ${expensePaidProof})`:''})) WITH CHECK (${scope} AND ${includeInvoiceReview?`((status IN ('draft','submitted','approved','rejected') AND NOT ${expensePaidProof}) OR (status='paid' AND ${expensePaidProof}))`:"status IN ('draft','submitted','approved','rejected')"});`,
  `CREATE POLICY oa_business_draft_idempotency_finish ON public.oa_idempotency_keys FOR UPDATE TO ${role} USING (${scope} AND status='pending') WITH CHECK (${scope} AND status='committed');`,
  `CREATE POLICY oa_business_task_update ON public.oa_tasks FOR UPDATE TO ${role} USING (${scope} AND status IN ('open','in_progress')) WITH CHECK (${scope} AND status IN ('open','in_progress','done','cancelled') AND (assigned_to IS NULL OR EXISTS(SELECT 1 FROM public.oa_team_members m WHERE m.organization_id=oa_tasks.organization_id AND m.user_id=oa_tasks.assigned_to AND m.role IN ('manager','clinician','ma'))));`,
+ ...(includeMemberOrders?[
+ `CREATE VIEW oa_private.member_order_source WITH (security_barrier=true) AS SELECT l.organization_id,l.member_id,l.contact_id,c.revision,c.items FROM oa_private.member_business_links l JOIN orange_app.members m ON m.id=l.member_id JOIN oa_private.member_draft_carts c ON c.organization_id=l.organization_id AND c.member_id=l.member_id WHERE l.organization_id=${org} AND l.active AND m.status='active';`,
+ `REVOKE ALL ON oa_private.member_order_source FROM PUBLIC,anon,authenticated;`,
+ `GRANT SELECT ON oa_private.member_order_source TO ${role};`
+ ]:[]),
  ...(includeMembershipPeriods?[
  `CREATE VIEW oa_private.membership_period_source WITH (security_barrier=true) AS ${membershipSourceSql(organizationId)};`,
  `REVOKE ALL ON oa_private.membership_period_source FROM PUBLIC;`,
