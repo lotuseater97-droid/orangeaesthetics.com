@@ -17,7 +17,7 @@ const hostedSchedulePaths=Object.freeze([...hostedCallbackPaths,'db/hosted-revie
 const hostedCheckinPaths=Object.freeze([...hostedSchedulePaths,'db/hosted-review/business-checkin.sql']);
 const hostedTimePaths=Object.freeze([...hostedCheckinPaths,'db/hosted-review/business-staff-time.sql','db/hosted-review/business-staff-weekly.sql']);
 const hostedRetailPaths=Object.freeze([...hostedCheckinPaths,'db/hosted-review/business-retail.sql','db/hosted-review/business-retail-returns.sql']);
-const hostedOperationalPaths=Object.freeze([...new Set([...hostedRetailPaths,...hostedTimePaths,'db/hosted-review/business-member-cart.sql','db/hosted-review/business-guest-retail.sql','db/hosted-review/business-membership-periods.sql'])]);
+const hostedOperationalPaths=Object.freeze([...new Set([...hostedRetailPaths,...hostedTimePaths,'db/hosted-review/business-member-cart.sql','db/hosted-review/business-guest-retail.sql','db/hosted-review/business-membership-periods.sql','db/hosted-review/business-retail-registered-evidence.sql'])]);
 export function requireDisposableConfig(env=process.env){
  if(env.OA_DISPOSABLE_POSTGRES!=='1')throw Error('Explicit disposable PostgreSQL mode required');
  if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');

@@ -39,7 +39,7 @@ export async function seedHostedOperationalFixture({db,allowedOrigin,at=Date.now
   for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org,includeScheduling:true,includePublicIntake:publicIntake,includeGuestRetail:guestRetail,includeGuestOrders:guestRetail&&invoiceReview}))await query(sql);
   for(const sql of hostedCheckinGrantPlan({roleName:db.checkinRole,scheduleRoleName:db.runtimeRole,organizationId:i.org}))await query(sql);
   for(const sql of hostedMemberHistoryGrantPlan({roleName:db.historyRole,organizationId:i.org,includeCart:memberCart,includeGuestRetail:guestRetail,includeGuestOrders:guestRetail&&invoiceReview,includeMembershipPeriods:membershipPeriods,includeMemberOrders:memberOrders}))await query(sql);
-  for(const sql of hostedRetailGrantPlan({roleName:db.retailRole,organizationId:i.org}))await query(sql);
+  for(const sql of hostedRetailGrantPlan({roleName:db.retailRole,organizationId:i.org,includeMemberOrders:memberOrders}))await query(sql);
   for(const sql of hostedStaffTimeGrantPlan({roleName:db.timeRole,organizationId:i.org}))await query(sql);
   if(businessRecords)for(const sql of hostedBusinessReadGrantPlan({roleName:db.businessRole,organizationId:i.org}))await query(sql);
   if(businessDrafts)for(const sql of hostedBusinessDraftGrantPlan({roleName:db.businessWriteRole,organizationId:i.org,includeInvoiceReview:invoiceReview,includeGuestOrders:guestRetail&&invoiceReview,includeMembershipPeriods:membershipPeriods,includeMemberOrders:memberOrders}))await query(sql);

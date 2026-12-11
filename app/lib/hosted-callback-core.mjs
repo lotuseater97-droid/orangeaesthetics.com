@@ -44,6 +44,7 @@ const routes=Object.freeze({
  '/api/owner/membership-review':{method:'GET',kind:'staff',history:true,action:'review',response:'review'},
  '/api/owner/retail/stock':{method:'GET',kind:'staff',retail:true,owner:true,action:'ownerStock',response:'stock'},
  '/api/owner/retail/receive':{method:'POST',kind:'staff',retail:true,owner:true,action:'receive',fields:['sku','quantity','request_id','unit_cost_cents'],response:'receipt'},
+ '/api/owner/retail/admit-evidence':{method:'POST',kind:'staff',retail:true,memberOrders:true,owner:true,action:'admitEvidence',fields:['invoice_id','order_evidence_id','reviewed'],response:'pickup'},
  '/api/owner/retail/admit':{method:'POST',kind:'staff',retail:true,owner:true,action:'admit',fields:['invoice_id','order_id','reviewed'],response:'pickup'},
  '/api/staff/retail/pickups':{method:'GET',kind:'staff',retail:true,action:'pickups',query:['invoice_id','offset'],optionalQuery:true,response:'pickups'},
  '/api/staff/retail/handoff':{method:'POST',kind:'staff',retail:true,action:'handoff',fields:['invoice_id','reviewed'],response:'fulfillment'},
@@ -92,7 +93,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
  const history=historyPool===undefined?null:createHostedMemberHistory({pool:historyPool,organizationId,now,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders});
  const guest=allowSyntheticGuestRetail?createHostedGuestRetail({pool,organizationId,now,allowSyntheticGuestOrders}):null;
  if(retailPool!==undefined&&[pool,checkinPool,historyPool].includes(retailPool))throw TypeError('Separate retail pool required');
- const retail=retailPool===undefined?null:createHostedRetailOperations({pool:retailPool,organizationId,now});
+ const retail=retailPool===undefined?null:createHostedRetailOperations({pool:retailPool,organizationId,now,allowMemberOrders:allowSyntheticMemberOrders});
  if(timePool!==undefined&&[pool,checkinPool,historyPool,retailPool].includes(timePool))throw TypeError('Separate workforce time pool required');
  const time=timePool===undefined?null:createHostedStaffTimekeeping({pool:timePool,organizationId,now});
  const verifyCheckinMember=checkin||history?createHostedSubjectVerifier({...member,requireMfa:false,requireSession:true}):null;
@@ -112,7 +113,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
    let url;try{url=new URL(request?.url);}catch{return response(400,{error:'VALIDATION'});}
    if(url.origin!==allowedOrigin)return response(403,{error:'FORBIDDEN'});
    const route=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
-   if(!route||(route.publicIntake&&!allowSyntheticPublicIntake)||(route.session&&(!history||!checkin||!schedule||!retail||!time))||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.cart&&!allowSyntheticMemberCart)||(route.guestRetail&&!guest)||(route.guestOrders&&!allowSyntheticGuestOrders)||(route.membershipPeriods&&!allowSyntheticMembershipPeriods)||(route.retail&&!retail)||(route.time&&!time))return response(404,{error:'NOT_FOUND'});
+   if(!route||(route.publicIntake&&!allowSyntheticPublicIntake)||(route.session&&(!history||!checkin||!schedule||!retail||!time))||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.cart&&!allowSyntheticMemberCart)||(route.guestRetail&&!guest)||(route.guestOrders&&!allowSyntheticGuestOrders)||(route.membershipPeriods&&!allowSyntheticMembershipPeriods)||(route.retail&&!retail)||(route.memberOrders&&!allowSyntheticMemberOrders)||(route.time&&!time))return response(404,{error:'NOT_FOUND'});
    if(request.method!==route.method)return response(405,{error:'METHOD_NOT_ALLOWED'});
    const header=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const suppliedOrigin=header('origin'),site=header('sec-fetch-site');

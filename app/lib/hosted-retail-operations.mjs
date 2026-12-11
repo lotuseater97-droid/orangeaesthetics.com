@@ -11,7 +11,8 @@ const allowed=new Map(referenceCartCatalog.filter(x=>x.kind==='retail').map(x=>[
 const title=sku=>{const x=allowed.get(sku);return x?x.name+' '+x.size:sku;};
 const balance=`SELECT COALESCE((SELECT sum(quantity_delta) FROM public.oa_inventory_movements WHERE organization_id=$1 AND item_id=$2),0)::text AS on_hand,
  COALESCE((SELECT sum(r.quantity) FROM oa_private.retail_reserved_items r LEFT JOIN oa_private.retail_handoffs h ON h.organization_id=r.organization_id AND h.invoice_id=r.invoice_id LEFT JOIN oa_private.retail_releases z ON z.organization_id=r.organization_id AND z.invoice_id=r.invoice_id WHERE r.organization_id=$1 AND r.item_id=$2 AND h.invoice_id IS NULL AND z.invoice_id IS NULL),0)::text AS reserved`;
-export function createHostedRetailOperations({pool,organizationId:org,now=Date.now}={}){
+export function createHostedRetailOperations({pool,organizationId:org,now=Date.now,allowMemberOrders=false}={}){
+ if(typeof allowMemberOrders!=='boolean')throw TypeError('Explicit registered retail flag required');
  if(!uuid.test(org??'')||typeof pool?.query!=='function'||typeof pool?.connect!=='function'||typeof now!=='function')throw TypeError('Dedicated retail database required');
  const tx=createPostgresTransactionRunner({pool});
  const stamp=()=>new Date(now()).toISOString();
@@ -35,7 +36,7 @@ export function createHostedRetailOperations({pool,organizationId:org,now=Date.n
    const configured=(await q('SELECT sku FROM oa_private.retail_catalog ORDER BY sku')).rows.map(r=>r.sku).filter(s=>allowed.has(s));
    const rows=(await q('SELECT id,sku,reorder_threshold FROM public.oa_inventory_items WHERE organization_id=$1 AND sku=ANY($2::text[]) ORDER BY sku',[org,configured])).rows;
    const records=[];for(const sku of configured){const item=rows.find(r=>r.sku===sku),b=item?await stock(q,item.id):{on_hand:0,reserved:0,available:0};records.push({sku,name:title(sku),...b,configured:!!item,reorder_threshold:item?.reorder_threshold??0,low_stock:!!item&&b.available<=item.reorder_threshold});}
-   return {mode:'hosted_candidate',records};
+   return {mode:'hosted_candidate',records,...(allowMemberOrders?{registered_order_evidence_enabled:true}:{})};
   });
  }
  async function receive(actor,{sku,quantity,request_id,unit_cost_cents}={}){
@@ -54,21 +55,30 @@ export function createHostedRetailOperations({pool,organizationId:org,now=Date.n
    return {sku,quantity,unit_cost_cents,movement_id:movement,mode:'hosted_candidate'};
   });
  }
- async function evidence(q,invoice,order){
-  const row=(await q('SELECT oa_private.lock_retail_settlement($1,$2) AS evidence',[invoice,order])).rows[0]?.evidence;
-  if(!row||!Array.isArray(row.items)||!row.items.length||row.items.some(x=>!allowed.has(x.sku)||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>100))fail('CONFLICT','Reconciled retail-only paid records required');
+ async function evidence(q,invoice,order,orderEvidence=null){
+  if(orderEvidence&&!allowMemberOrders)fail('CONFLICT','Registered pickup evidence disabled');
+  const row=(await q(orderEvidence?'SELECT oa_private.lock_retail_member_order($1,$2) AS evidence':'SELECT oa_private.lock_retail_settlement($1,$2) AS evidence',[invoice,orderEvidence??order])).rows[0]?.evidence;
+  if(!row||!Array.isArray(row.items)||!row.items.length||row.items.some(x=>!allowed.has(x.sku)||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>100))fail('CONFLICT','Reconciled exact paid skincare evidence required');
   return row;
  }
- async function admit(actor,{invoice_id,order_id,reviewed}={}){
+ async function admit(actor,{invoice_id,order_id,reviewed}={}){return admitSource(actor,{invoice_id,order_id,order_evidence_id:null,reviewed});}
+ async function admitEvidence(actor,{invoice_id,order_evidence_id,reviewed}={}){
+  if(!allowMemberOrders)fail('NOT_FOUND','Registered pickup unavailable');
+  if(!uuid.test(order_evidence_id??''))fail('VALIDATION','Exact retained order evidence required');
+  return admitSource(actor,{invoice_id,order_id:null,order_evidence_id,reviewed});
+ }
+ async function admitSource(actor,{invoice_id,order_id,order_evidence_id,reviewed}){
   worker(actor,['owner']);if(!uuid.test(invoice_id??'')||order_id!==null&&!uuid.test(order_id??'')||reviewed!==true)fail('VALIDATION','Reviewed explicit invoice/order linkage required');
   return tx(async({query:q})=>{
    await lock(q);const actorId=await recheck(q,actor,['owner']);
-   const prior=(await q('SELECT order_id FROM oa_private.retail_pickups WHERE organization_id=$1 AND invoice_id=$2',[org,invoice_id])).rows[0];
-   if(prior){if(prior.order_id!==order_id)fail('CONFLICT','Pickup source changed');return {id:invoice_id,mode:'hosted_candidate'};}
+   const prior=(await q('SELECT order_id'+(allowMemberOrders?',order_evidence_id':'')+' FROM oa_private.retail_pickups WHERE organization_id=$1 AND invoice_id=$2',[org,invoice_id])).rows[0];
+   if(prior){if(prior.order_id!==order_id||(prior.order_evidence_id??null)!==order_evidence_id)fail('CONFLICT','Pickup source changed');return {id:invoice_id,mode:'hosted_candidate'};}
    if(order_id!==null&&(await q('SELECT 1 FROM oa_private.retail_pickups WHERE organization_id=$1 AND order_id=$2',[org,order_id])).rows.length)fail('CONFLICT','Canonical order already linked');
-   const e=await evidence(q,invoice_id,order_id);
+   if(order_evidence_id&&(await q('SELECT 1 FROM oa_private.retail_pickups WHERE organization_id=$1 AND order_evidence_id=$2',[org,order_evidence_id])).rows.length)fail('CONFLICT','Retained order already linked');
+   const e=await evidence(q,invoice_id,order_id,order_evidence_id);
    const items=[];for(const line of e.items){const item=(await q('SELECT id FROM public.oa_inventory_items WHERE organization_id=$1 AND sku=$2',[org,line.sku])).rows[0];if(!item||(await stock(q,item.id)).available<line.quantity)fail('CONFLICT','Reserved stock unavailable');items.push({...line,item_id:item.id});}
-   await q('INSERT INTO oa_private.retail_pickups(organization_id,invoice_id,contact_id,order_id,member_id,admitted_by,admitted_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,invoice_id,e.contact_id,order_id,e.member_id,actorId,stamp()]);
+   if(order_evidence_id)await q('INSERT INTO oa_private.retail_pickups(organization_id,invoice_id,contact_id,order_id,member_id,admitted_by,admitted_at,order_evidence_id) VALUES($1,$2,$3,NULL,$4,$5,$6,$7)',[org,invoice_id,e.contact_id,e.member_id,actorId,stamp(),order_evidence_id]);
+   else await q('INSERT INTO oa_private.retail_pickups(organization_id,invoice_id,contact_id,order_id,member_id,admitted_by,admitted_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,invoice_id,e.contact_id,order_id,e.member_id,actorId,stamp()]);
    for(const item of items)await q('INSERT INTO oa_private.retail_reserved_items(organization_id,invoice_id,item_id,quantity) VALUES($1,$2,$3,$4)',[org,invoice_id,item.item_id,item.quantity]);
    return {id:invoice_id,mode:'hosted_candidate'};
   });
@@ -80,7 +90,7 @@ export function createHostedRetailOperations({pool,organizationId:org,now=Date.n
    await recheck(q,actor,['owner','manager']);
    const rows=(await q(`SELECT p.*,COALESCE((SELECT jsonb_agg(jsonb_build_object('sku',i.sku,'quantity',r.quantity) ORDER BY i.sku) FROM oa_private.retail_reserved_items r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id WHERE r.organization_id=p.organization_id AND r.invoice_id=p.invoice_id),'[]'::jsonb) AS items
     FROM oa_private.retail_pickup_status p WHERE p.organization_id=$1 AND (($2::uuid IS NOT NULL AND p.invoice_id=$2) OR ($2::uuid IS NULL AND p.fulfilled_at IS NULL AND p.released_at IS NULL)) ORDER BY p.admitted_at,p.invoice_id LIMIT 51 OFFSET $3`,[org,invoice_id??null,n])).rows;
-   return {mode:'hosted_candidate',records:rows.slice(0,50).map(r=>({id:r.invoice_id,source:r.order_id===null?'guest':'registered',customer_label:r.customer_label,admitted_at:r.admitted_at,fulfilled_at:r.fulfilled_at,items:r.items.map(x=>({...x,name:title(x.sku)})),released_at:r.released_at,status:r.fulfilled_at?'fulfilled':r.released_at?'released':!r.items.length?'inventory_review':!r.settlement_recorded?'settlement_review':'review_required',can_handoff:!r.fulfilled_at&&!r.released_at&&r.items.length>0&&r.settlement_recorded})),offset:n,next_offset:rows.length>50?n+50:null};
+   return {mode:'hosted_candidate',records:rows.slice(0,50).map(r=>({id:r.invoice_id,source:r.order_evidence_id?'registered_reviewed':r.order_id===null?'guest':'registered',customer_label:r.customer_label,admitted_at:r.admitted_at,fulfilled_at:r.fulfilled_at,items:r.items.map(x=>({...x,name:title(x.sku)})),released_at:r.released_at,status:r.fulfilled_at?'fulfilled':r.released_at?'released':!r.items.length?'inventory_review':!r.settlement_recorded?'settlement_review':'review_required',can_handoff:!r.fulfilled_at&&!r.released_at&&r.items.length>0&&r.settlement_recorded})),offset:n,next_offset:rows.length>50?n+50:null};
   });
  }
  async function handoff(actor,{invoice_id,reviewed}={}){
@@ -91,7 +101,7 @@ export function createHostedRetailOperations({pool,organizationId:org,now=Date.n
    if(!p)fail('NOT_FOUND','Pickup unavailable');
    if((await q('SELECT 1 FROM oa_private.retail_releases WHERE organization_id=$1 AND invoice_id=$2',[org,invoice_id])).rows.length)fail('CONFLICT','Pickup reservation released');
    if((await q('SELECT 1 FROM oa_private.retail_handoffs WHERE organization_id=$1 AND invoice_id=$2',[org,invoice_id])).rows.length)return {id:invoice_id,retail_status:'fulfilled',mode:'hosted_candidate'};
-   const e=await evidence(q,invoice_id,p.order_id);
+   const e=await evidence(q,invoice_id,p.order_id,p.order_evidence_id??null);
    const items=(await q('SELECT r.item_id,r.quantity,i.sku FROM oa_private.retail_reserved_items r JOIN public.oa_inventory_items i ON i.organization_id=r.organization_id AND i.id=r.item_id WHERE r.organization_id=$1 AND r.invoice_id=$2 ORDER BY i.sku',[org,invoice_id])).rows;
    if(e.contact_id!==p.contact_id||e.member_id!==p.member_id||items.length!==e.items.length||items.some(x=>!e.items.some(y=>y.sku===x.sku&&y.quantity===x.quantity)))fail('CONFLICT','Retained pickup evidence changed');
    for(const item of items){const b=await stock(q,item.item_id);if(b.on_hand<item.quantity||b.reserved<item.quantity)fail('CONFLICT','Reserved stock unavailable');}
@@ -159,5 +169,5 @@ export function createHostedRetailOperations({pool,organizationId:org,now=Date.n
    return rows.map(r=>({...r,amount_cents:r.unit_cost_cents===null?null:r.quantity*r.unit_cost_cents}));
   });
  }
- return Object.freeze({ownerStock,receive,admit,pickups,handoff,release,recordReturn,reportCosts,receiptEvidence});
+ return Object.freeze({ownerStock,receive,admit,admitEvidence,pickups,handoff,release,recordReturn,reportCosts,receiptEvidence});
 }

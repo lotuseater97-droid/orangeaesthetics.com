@@ -1852,3 +1852,68 @@ test('canonical mixed membership periods reuse exact attributed settlement and r
  await assert.rejects(()=>db.businessWritePool.query('UPDATE orange_app.benefit_grants SET quantity=99'),{code:'42501'});
  await assert.rejects(()=>db.historyPool.query('SELECT oa_private.apply_synthetic_membership_period($1)',[p.id]),{code:'42501'});
 });
+
+test('canonical registered retail reservations use exact skincare lines and preserve existing handoff and physical return limits',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,memberOrders:true}),q=db.query,org=f.ids.org,origin=f.configuration.allowedOrigin,sku=f.sku;
+ const app=await createHostedOperationalApplication(f.configuration),owner=await f.issue('owner'),manager=await f.issue('manager'),clinician=await f.issue('clinician'),member=await f.issue('member','member',false,'session-a');
+ const call=async(path,token,body,key=randomUUID())=>{const res=await app.handle(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin,'content-type':'application/json','idempotency-key':key})},...(body===undefined?{}:{body:JSON.stringify(body)})}));return {status:res.status,json:await res.json()};};
+ const o='/api/owner/retail/',staff='/api/staff/retail/',base='/api/business/invoices',order='/api/business/members/'+f.memberId+'/order-evidence';
+ await q("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,$2,'Invented skincare',29000,true),($1,'iv_basic_hydration','Invented IV',5000,true),($1,'membership_wellness','Invented membership',9900,true)",[org,sku]);
+ let revision=0;
+ const mixed=async(quantity,withOther=true)=>{
+  const items=[[sku,quantity],...(withOther?[['iv_basic_hydration',1],['membership_wellness',1]]:[])],total=29000*quantity+(withOther?14900:0);
+  const cart=await call('/api/member/cart/update',member,{operation:'replace',expected_revision:revision,items});assert.equal(cart.status,200);revision=cart.json.cart.revision;
+  const inv=await call(base,owner,{customer_id:f.ids.contact,currency:'USD',line_items:items.map(([code,quantity])=>({code,quantity})),reviewed:true});assert.equal(inv.status,200);const invoice=inv.json.record.id;
+  assert.equal((await call(base+'/'+invoice+'/transition',owner,{expected_status:'draft',to:'issued',review_note:'Reviewed invented invoice',reviewed:true})).status,200);
+  const receipt=await call(base+'/'+invoice+'/receipt',owner,{expected_balance_cents:total,amount_cents:total,method:'cash',review_note:'Already received invented funds',reviewed:true});assert.equal(receipt.status,200);const payment=receipt.json.record.payment_id;
+  const lines=(await q('SELECT id,total_cents FROM public.oa_invoice_lines WHERE organization_id=$1 AND invoice_id=$2',[org,invoice])).rows;
+  const proof=await call(order,owner,{invoice_id:invoice,expected_cart_revision:revision,allocations:lines.map(l=>[payment,l.id,Number(l.total_cents)]),review_note:'Reviewed exact invented order allocation',reviewed:true});assert.equal(proof.status,200);
+  return {invoice,total,payment,proof:proof.json.record,body:{invoice_id:invoice,order_evidence_id:proof.json.record.id,reviewed:true}};
+ };
+ const stock=async()=>{const x=await call(o+'stock',owner);assert.equal(x.status,200);return x.json.stock.records.find(r=>r.sku===sku);};
+ const pickup=async x=>{const p=await call(staff+'pickups?invoice_id='+x.invoice,manager);assert.equal(p.status,200);return p.json.pickups.records[0];};
+ const first=await mixed(2);
+ assert.equal((await call(o+'admit-evidence',owner,first.body)).status,409);
+ assert.equal((await call(o+'receive',owner,{sku,quantity:3,request_id:randomUUID(),unit_cost_cents:1000})).status,200);
+ for(const token of [manager,clinician])assert.equal((await call(o+'admit-evidence',token,first.body)).status,403);
+ assert.equal((await call(o+'admit-evidence',member,first.body)).status,401);
+ assert.equal((await call(o+'admit-evidence',owner,{...first.body,order_evidence_id:randomUUID()})).status,409);
+ assert.equal((await call(o+'admit',owner,{invoice_id:first.invoice,order_id:null,reviewed:true})).status,409);
+ const [admit,replay]=await Promise.all([call(o+'admit-evidence',owner,first.body),call(o+'admit-evidence',owner,first.body)]);assert.equal(admit.status,200);assert.deepEqual(admit,replay);
+ const reserved=await stock();assert.deepEqual([reserved.on_hand,reserved.reserved,reserved.available],[3,2,1]);
+ assert.equal((await pickup(first)).source,'registered_reviewed');assert.deepEqual((await pickup(first)).items.map(x=>[x.sku,x.quantity]),[[sku,2]]);
+ const second=await mixed(2,false);assert.equal((await call(o+'admit-evidence',owner,second.body)).status,409);
+ const hand={invoice_id:first.invoice,reviewed:true};
+ assert.equal((await call(staff+'handoff',clinician,hand)).status,403);
+ // An independently changed member state holds the existing reservation.
+ await q('UPDATE oa_private.member_business_links SET active=false WHERE organization_id=$1 AND member_id=$2',[org,f.memberId]);
+ assert.equal((await pickup(first)).status,'settlement_review');assert.equal((await call(staff+'handoff',manager,hand)).status,409);
+ await q('UPDATE oa_private.member_business_links SET active=true WHERE organization_id=$1 AND member_id=$2',[org,f.memberId]);
+ const handed=await Promise.all([call(staff+'handoff',manager,hand),call(staff+'handoff',manager,hand)]);assert.deepEqual(handed.map(x=>x.status),[200,200]);
+ assert.equal((await stock()).on_hand,1);assert.equal((await pickup(first)).status,'fulfilled');
+ const returned={invoice_id:first.invoice,sku,quantity:1,disposition:'resellable',reason:'customer_return',request_id:randomUUID(),reviewed:true};
+ assert.equal((await call(o+'return',manager,returned)).status,403);
+ const ret=await call(o+'return',owner,returned);assert.equal(ret.status,200);assert.deepEqual(await call(o+'return',owner,returned),ret);
+ const damaged={...returned,request_id:randomUUID(),disposition:'not_resellable',reason:'damaged'};assert.equal((await call(o+'return',owner,damaged)).status,200);
+ assert.equal((await call(o+'return',owner,{...returned,request_id:randomUUID()})).status,409);
+ assert.equal((await stock()).on_hand,2);
+ assert.equal((await q('SELECT sum(quantity)::int AS n FROM oa_private.retail_cost_allocations WHERE invoice_id=$1',[first.invoice])).rows[0].n,2);
+ assert.equal((await q('SELECT sum(quantity)::int AS n FROM oa_private.retail_return_allocations WHERE invoice_id=$1',[first.invoice])).rows[0].n,2);
+ // Retained canonical refund evidence before admission must prevent new reservation.
+ const receiptPath='/api/business/receipts/'+second.payment;
+ const recognized=await call(receiptPath+'/recognition',owner,{expected_review_id:null,expected_amount_cents:second.total,earned_cents:0,review_note:'Reviewed invented funds',reviewed:true});assert.equal(recognized.status,200);
+ const refund=await call(receiptPath+'/refund-evidence',owner,{expected_review_id:recognized.json.record.review_id,expected_amount_cents:second.total,expected_refunded_cents:0,amount_cents:1000,earned_refund_cents:0,receivable_reopened:true,review_note:'Reviewed already returned invented funds',reviewed:true});assert.equal(refund.status,200);
+ assert.equal((await call(o+'admit-evidence',owner,second.body)).status,409);
+ const third=await mixed(1,false);assert.equal((await call(o+'admit-evidence',owner,third.body)).status,200);
+ assert.deepEqual((await pickup(third)).items.map(x=>[x.sku,x.quantity]),[[sku,1]]);
+ assert.equal((await call(o+'release',owner,{invoice_id:third.invoice,reviewed:true})).status,409);
+ const history=(await call('/api/member/dashboard',member)).json.dashboard.registered_order_history;
+ assert.deepEqual(history.find(x=>x.evidence_id===first.proof.id).lines,first.proof.lines);assert.equal(history.find(x=>x.evidence_id===second.proof.id).current_refunded_cents,1000);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,3);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,3);
+ assert.equal((await q('SELECT count(*)::int AS n FROM oa_private.retail_handoffs')).rows[0].n,1);
+ for(const table of ['orange_app.orders','orange_app.payment_events','orange_app.benefit_grants','orange_app.redemptions'])assert.equal((await q('SELECT count(*)::int AS n FROM '+table)).rows[0].n,0);
+ for(const sql of ['SELECT * FROM public.oa_payments','SELECT * FROM oa_private.member_order_history','SELECT * FROM oa_private.registered_retail_source','UPDATE oa_private.retail_pickups SET order_evidence_id=NULL'])await assert.rejects(()=>db.retailPool.query(sql),{code:'42501'});
+ for(const pool of [db.runtimePool,db.historyPool,db.businessWritePool,db.businessPool,db.checkinPool,db.timePool])await assert.rejects(()=>pool.query('SELECT oa_private.lock_retail_member_order($1,$2)',[first.invoice,first.proof.id]),{code:'42501'});
+});
