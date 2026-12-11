@@ -188,6 +188,18 @@ test('protected medication HTTP transport uses canonical services, reviewed oper
  assert.equal((await post('physical-count/history',owner,{qr:multi})).records.length,2);
  assert.equal((await call(root+'physical-count/history',ma,{qr:multi})).status,403);
  assert.equal((await post('container',clinician,{qr:multi})).container.remaining_units,5000);
+ // Physical shortage evidence remains intact; nested costs are administrative-only.
+ for(const token of [owner,manager]){
+  const loss=(await post('container/history',token,{qr:multi})).records.find(r=>r.action==='physical_count');
+  assert.ok(loss);assert.equal(loss.result.inventory_loss_delta,2500);assert.equal(loss.result.inventory_loss_cost_cents,100);
+ }
+ for(const token of [clinician,ma]){
+  const loss=(await post('container/history',token,{qr:multi})).records.find(r=>r.action==='physical_count');
+  assert.ok(loss);assert.equal(loss.result.inventory_loss_delta,2500);assert.equal(loss.result.remaining_units,5000);
+  for(const key of ['used_cost_cents','wasted_cost_cents','inventory_loss_cost_cents']){
+   assert.equal(Object.hasOwn(loss,key),false);assert.equal(Object.hasOwn(loss.result,key),false);
+  }
+ }
  assert.equal((await post('container/change',manager,ev(quarantine,'quarantine',0))).state,'quarantined');
  const recall={item_id:mdv,request_id:randomUUID(),catalog_revision:2,lot:'FIXTURE-LOT-M',source_ref:'fixture-recall-http',reviewed:true};
  const rr=await post('recalls/record',owner,recall);assert.equal((await get('recalls',ma)).records.length,1);

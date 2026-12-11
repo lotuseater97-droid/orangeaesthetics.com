@@ -50,7 +50,12 @@ export function createHostedMedicationLifecycle({db,organizationId,allowSyntheti
    if(!(await q('SELECT 1 FROM oa_private.medication_received_containers WHERE organization_id=$1 AND vial_id=$2',[org,parsed.vialId])).rows.length)throw new BusinessError('NOT_FOUND','Container unavailable');
    const rows=(await q('SELECT revision,request_id,actor_id,action,state,occurred_at,reason_ref,result,used_cost_cents,wasted_cost_cents FROM oa_private.medication_container_events WHERE organization_id=$1 AND vial_id=$2 ORDER BY revision LIMIT 501',[org,parsed.vialId])).rows;
    if(rows.length>500)throw new BusinessError('CONFLICT','Container history requires bounded review');
-   return {records:rows.map(({used_cost_cents,wasted_cost_cents,...r})=>({...r,...(admins.includes(actor.role)?{used_cost_cents,wasted_cost_cents}:{})})),mode:'synthetic_test',clinical_use_enabled:false};
+   // Preserve retained administrator evidence; staff must not receive nested financial costs.
+   return {records:rows.map(({used_cost_cents,wasted_cost_cents,result,...r})=>{
+    if(admins.includes(actor.role))return {...r,result,used_cost_cents,wasted_cost_cents};
+    const {inventory_loss_cost_cents,...safeResult}=result;
+    return {...r,result:safeResult};
+   }),mode:'synthetic_test',clinical_use_enabled:false};
   });
  }
  return Object.freeze({change,history});
