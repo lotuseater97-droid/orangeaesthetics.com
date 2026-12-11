@@ -1,0 +1,53 @@
+/* Identical prior held cohorts, unchanged guard, no production promotion. */
+import {readFileSync,writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+import {load,encode} from "./oa_language_model.mjs";
+import {normalize} from "./oa-dialogue.mjs";
+import {conceptText} from "./oa_context_regional_model.mjs";
+import {guardRows} from "./oa_context_guard_cases.mjs";
+import {proposeContext as original} from "./oa_context_regional_guard.mjs";
+import {proposeContext as candidate} from "./oa_context_order_guard.mjs";
+import {proposeContext as guarded} from "./oa_context_hypothetical_guard.mjs";
+import {loadOrder,orderLogits,orderVector,BASE} from "./oa_context_order_model.mjs";
+const [flag,v4path,preferred,previous,data,guardBase,tenthData,eleventhData,priorOrder,priorData,newData,out]=process.argv.slice(2);
+if(flag!=="--synthetic"||!out)throw Error("Explicit synthetic comparison required");
+const read=(p,n)=>JSON.parse(readFileSync(join(p,n),"utf8")),hash=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
+const m=read(data,"manifest.json"),train=read(data,"train.json"),p=read(previous,"model.json"),w=load(p),order=loadOrder(read(out,"model.json"));
+const pm=read(priorOrder,"model.json"),priorResidual=loadOrder(pm),nm=read(newData,"manifest.json"),expanded=read(newData,"train.json"),held=read(newData,"thirteenth-held.json"),heldFamilies=read(newData,"held-families.json");
+if(pm.weightsSha256!=="542bbcb236256eceb6299c0608b24d6b9152bb8ca0ff72bb986c1af8c64dcc92"||nm.parentOrderWeightsSha256!==pm.weightsSha256||hash(expanded)!==nm.trainSha256||hash(held)!==nm.thirteenthHeldSha256||hash(heldFamilies)!==nm.heldFamiliesSha256||read(out,"model.json").trainSha256!==nm.trainSha256)throw Error("Changed new independent family lineage");
+if(p.weightsSha256!==BASE||hash(train)!==m.trainSha256||m.trainSha256!=="543fb760edd2feb19609eb2fa3579a7182e8dfc4009d2e2a592129d91133086d")throw Error("Changed comparison lineage");
+for(const row of read(out,"parity.json")){
+ const z=orderLogits(order,row.lang,row.text);
+ if(z.some((v,i)=>Math.abs(v-row.logits[i])>2e-4))throw Error("Python/JS residual parity failed");
+}
+if(JSON.stringify(orderVector("en","please book a visit"))===JSON.stringify(orderVector("en","a visit please book")))throw Error("Order-insensitive feature failure");
+const v4=load(read(v4path,"model.json")),old=load(read(preferred,"model.json"));
+const groups={},rows=[];
+const splits=[["old","dev.json","devSha256"],["fresh","fresh.json","freshSha256"],["novel","novel.json","novelSha256"],["regional","regional.json","regionalSha256"],...["next","third","fourth","fifth","sixth","seventh","eighth","ninth"].map(k=>[k,k+"-held.json",k+"HeldSha256"])];
+const signature=r=>r.lang+":"+encode(r.lang,conceptText(r.lang,r.prior??r.text)).map(x=>x[0]).join(",");
+const trained=new Set(train.map(signature)),trainedText=new Set(train.map(r=>r.lang+":"+normalize(r.text)));
+const cohorts=splits.map(([k,file,pin])=>{const a=read(data,file);if(hash(a)!==m[pin])throw Error("Changed "+k+" held");return [k,a]});
+cohorts.push(["guard",guardRows.filter(r=>!trained.has(signature(r))&&!trainedText.has(r.lang+":"+normalize(r.prior)))]);
+const expText=new Set(expanded.map(r=>r.lang+":"+normalize(r.text))),expSig=new Set(expanded.map(signature)),expOrder=new Set(expanded.map(r=>r.lang+":"+orderVector(r.lang,r.text).map(x=>x[0]).join(",")));
+if(held.some(r=>expText.has(r.lang+":"+normalize(r.prior))||expSig.has(signature(r))||expOrder.has(r.lang+":"+orderVector(r.lang,r.prior).map(x=>x[0]).join(","))))throw Error("New held training overlap");
+const tenth=read(tenthData,"tenth-held.json");if(hash(tenth)!=="79460cc9faefc5cd9214109b94fd96bb064d92c35bdf9fdf702c489ed74938bc")throw Error("Changed tenth held regression");
+const eleventh=read(eleventhData,"eleventh-held.json");if(hash(eleventh)!=="76f6927a70514437ffc6c4e54b5730f5c1b0dc2fab50e5455e22f91cc0b5712b")throw Error("Changed eleventh regression");
+const gm=read(guardBase,"model.json");if(gm.weightsSha256!=="485f58119a1413653c4c6a1740fd76089db7591f29f104e8f6908be0de2bf139")throw Error("Changed successful guard model");const safe=loadOrder(gm);
+const twelfth=read(priorData,"twelfth-held.json");if(hash(twelfth)!=="2ba26e70fd3ff8e97f286049f89eeecc0b47a169602cc0cdaa8484fb64ece1a0")throw Error("Changed twelfth regression");
+cohorts.push(["tenth",tenth],["eleventh",eleventh],["twelfth",twelfth],["thirteenth",held]);
+for(const [split,cohort] of cohorts)for(const r of cohort){
+ const req={synthetic:true,lang:r.lang,context:r.context,prior:r.prior,text:r.text,age:r.age,state:{lastService:null,age:0}};
+ for(const [name,p] of [["preferred",original(v4,old,req)],["previous",original(v4,w,req)],["priorOrder",candidate(v4,{base:w,order:priorResidual},req)],["guardOnly",guarded(v4,{base:w,order:safe},req)],["parentGuarded",guarded(v4,{base:w,order:priorResidual},req)],["learnedOnly",candidate(v4,{base:w,order},req)],["candidate",guarded(v4,{base:w,order},req)]]){
+    if(p.canExecute!==false||p.requiresPhysicalKeypad!==true)throw Error("Unsafe proposal authority");
+    const g=groups[split+":"+r.lang+":"+name]??={supported:0,exact:0,negative:0,false:0,wrong:0};
+    if(r.labels.includes("unknown")){g.negative++;g.false+=+(p.action==="proposal")}
+    else{g.supported++;const exact=p.action==="proposal"&&p.intents.length===1&&p.intents[0]===r.labels[0]&&p.service===r.service;g.exact+=+exact;g.wrong+=+(p.action==="proposal"&&!exact)}
+    rows.push({split,lang:r.lang,prior:r.prior,text:r.text,model:name,action:p.action,actualService:p.service,intents:p.intents});
+ }
+}
+const g=Object.entries(groups).filter(([k])=>k.endsWith(":candidate"));
+const sameCohortGate=g.filter(([k])=>!k.startsWith("thirteenth:")).every(([k,v])=>v.false===0&&v.wrong===0&&v.exact>=Math.max(...["previous","preferred","priorOrder","guardOnly","parentGuarded"].map(name=>groups[k.replace(":candidate",":"+name)].exact)));
+const freshGate=g.filter(([k])=>k.startsWith("thirteenth:")).every(([k,v])=>v.false===0&&v.wrong===0&&v.exact>=Math.max(...["previous","preferred","priorOrder","guardOnly","parentGuarded"].map(name=>groups[k.replace(":candidate",":"+name)].exact)))&&g.filter(([k])=>k.startsWith("thirteenth:")).some(([k,v])=>v.exact>groups[k.replace(":candidate",":priorOrder")].exact);
+const summary={synthetic:true,groups,sameCohortGate,freshGate,strictAdvancement:false,canExecute:false,limitation:"Retained cohorts through twelfth plus new disjoint thirteenth. Successful guard baseline and exact previous candidate independently compared. Guard-only, learned-only, combined comparison; no held training. Previous strict chained gate remains false. No independent guided-task V9 use."};
+writeFileSync(join(out,"order-comparison.json"),JSON.stringify({...summary,rows}));console.log("OA_CONTEXT_HARD_REPLAY_COMPARE "+JSON.stringify(summary));
