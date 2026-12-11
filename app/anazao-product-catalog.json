@@ -450,5 +450,958 @@
     "Hormone/oil-based and other injection-only listings must not be offered as same-bag IV options.",
     "Immunity Support is a supplier marketing category, not proof of immune benefit or suitability for IV admixture.",
     "NeuroReset NAD/niacin products are sublingual tablets, not IV preparations."
-  ]
+  ],
+  "office_use_reference": {
+    "version": "2026-12-11-source-review-1",
+    "status": "source_reference_only_not_verified_stock",
+    "source": {
+      "id": "anazao-office-use-form-110126",
+      "url": "https://www.anazaohealth.com/_files/ugd/6e2d68_64e14ba2d7e545709af1490bdcd4c142.pdf",
+      "locator": "page 1, compounded products table; form footer 110126",
+      "revision": "110126",
+      "retrieved_on": "2026-12-11",
+      "access": "public_order_page_link_and_visual_page_review",
+      "sha256": null,
+      "hash_status": "source_bytes_not_retrieved",
+      "limitations": "Order form is not an actual dispensed label, exact SKU, GTIN, purchase receipt, in-use stability, product-level regulatory approval or compatibility evidence."
+    },
+    "variants": [
+      {
+        "product_id": "aminomultiplex_pf",
+        "reference_id": "ref-aminomultiplex-pf-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 1,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "arginine_hcl",
+            "amount": 50,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "glutamine",
+            "amount": 15,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "lysine_hcl",
+            "amount": 15,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "proline",
+            "amount": 25,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "sdv",
+        "listed_routes": [
+          "iv"
+        ],
+        "preservation": "preservative_free",
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "aminomultiplex_preserved",
+        "reference_id": "ref-aminomultiplex-preserved-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 2,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "arginine_hcl",
+            "amount": 50,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "glutamine",
+            "amount": 15,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "lysine_hcl",
+            "amount": 15,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "proline",
+            "amount": 25,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": "preserved",
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "ascorbic_acid_pf",
+        "reference_id": "ref-ascorbic-pf-10ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 3,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "ascorbic_acid",
+            "amount": 500,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 10,
+        "container_type": "sdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": "preservative_free",
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "ascorbic_acid_pf",
+        "reference_id": "ref-ascorbic-pf-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 3,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "ascorbic_acid",
+            "amount": 500,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "sdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": "preservative_free",
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "ascorbic_acid_preserved",
+        "reference_id": "ref-ascorbic-preserved-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 4,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "ascorbic_acid",
+            "amount": 500,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": "preserved",
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "nad_preserved",
+        "reference_id": "ref-nad-preserved-100mgml-10ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 5,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "nad_plus",
+            "amount": 100,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 10,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv",
+          "sq"
+        ],
+        "preservation": "preserved",
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "nad_pf",
+        "reference_id": "ref-nad-pf-125mgml-4ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 6,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "nad_plus",
+            "amount": 125,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 4,
+        "container_type": "sdv",
+        "listed_routes": [
+          "im",
+          "iv",
+          "sq"
+        ],
+        "preservation": "preservative_free",
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "plaquex_compounded",
+        "reference_id": "ref-plaquex-50mgml-50ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 7,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "phosphatidylcholine",
+            "amount": 50,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 50,
+        "container_type": "mdv",
+        "listed_routes": [
+          "iv_after_dilution"
+        ],
+        "preservation": null,
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required",
+        "unquantified_ingredients": [
+          "sodium_deoxycholate"
+        ],
+        "notes": "Order form quantifies phosphatidylcholine only; ingredient identity from supplier IV listing; full formulation and label required."
+      },
+      {
+        "product_id": "glutathione_preserved",
+        "reference_id": "ref-glutathione-preserved-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 8,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "glutathione",
+            "amount": 200,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": "preserved",
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "glutathione_pf",
+        "reference_id": "ref-glutathione-pf-10ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 9,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "glutathione",
+            "amount": 200,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 10,
+        "container_type": "sdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": "preservative_free",
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "lipoic_acid",
+        "reference_id": "ref-lipoic-acid-10ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 10,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "lipoic_acid",
+            "amount": 25,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 10,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": null,
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "lysine_hcl",
+        "reference_id": "ref-lysine-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 11,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "lysine_hcl",
+            "amount": 100,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": null,
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "methylcobalamin",
+        "reference_id": "ref-methylcobalamin-5000mcgml-10ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 12,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "methylcobalamin",
+            "amount": 5000,
+            "unit": "mcg/mL"
+          }
+        ],
+        "package_volume_ml": 10,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": null,
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "methylcobalamin",
+        "reference_id": "ref-methylcobalamin-10000mcgml-10ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 13,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "methylcobalamin",
+            "amount": 10000,
+            "unit": "mcg/mL"
+          }
+        ],
+        "package_volume_ml": 10,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": null,
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "mic",
+        "reference_id": "ref-mic-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 14,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "methionine",
+            "amount": 25,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "inositol",
+            "amount": 50,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "choline",
+            "amount": 50,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im"
+        ],
+        "preservation": null,
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "not_selected",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "mic_b12",
+        "reference_id": "ref-mic-b12-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 15,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "methionine",
+            "amount": 25,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "inositol",
+            "amount": 50,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "choline",
+            "amount": 50,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "cyanocobalamin",
+            "amount": 1,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im"
+        ],
+        "preservation": null,
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "phosphatidylcholine",
+        "reference_id": "ref-phosphatidylcholine-sq-50ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 17,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "phosphatidylcholine",
+            "amount": 50,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 50,
+        "container_type": "mdv",
+        "listed_routes": [
+          "sq"
+        ],
+        "preservation": null,
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "not_selected",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required",
+        "notes": "Not an IV Plaquex substitute."
+      },
+      {
+        "product_id": "plenishiv",
+        "reference_id": "ref-plenishiv-50ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 18,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "dexpanthenol",
+            "amount": 6.6,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "pyridoxine_hcl",
+            "amount": 2.7,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "thiamine_hcl",
+            "amount": 2.6,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "niacinamide",
+            "amount": 2.6,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "riboflavin",
+            "amount": 0.05,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "magnesium_chloride_hexahydrate",
+            "amount": 10.5,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "calcium_gluconate",
+            "amount": 1.3,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "cyanocobalamin",
+            "amount": 0.03,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 50,
+        "container_type": "sdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": null,
+        "ships_on_ice": true,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required",
+        "notes": "The form separately lists a 10 mL ascorbic acid SDV for use with PlenishIV; this is not admixture compatibility evidence."
+      },
+      {
+        "product_id": "proline",
+        "reference_id": "ref-proline-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 20,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "proline",
+            "amount": 100,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": null,
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "replenx",
+        "reference_id": "ref-replenx-50ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 21,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "dexpanthenol",
+            "amount": 6.6,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "pyridoxine_hcl",
+            "amount": 2.7,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "thiamine_hcl",
+            "amount": 2.6,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "niacinamide",
+            "amount": 2.6,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "riboflavin",
+            "amount": 0.05,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "magnesium_chloride_hexahydrate",
+            "amount": 10.5,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "calcium_gluconate",
+            "amount": 1.3,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 50,
+        "container_type": "sdv",
+        "listed_routes": [
+          "im",
+          "iv"
+        ],
+        "preservation": null,
+        "ships_on_ice": true,
+        "availability": "supplier_confirmation_required",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      },
+      {
+        "product_id": "thiamine_pyridoxine",
+        "reference_id": "ref-b1-b6-30ml",
+        "source_id": "anazao-office-use-form-110126",
+        "source_page": 1,
+        "source_row": 23,
+        "listed_classification": "503b_compounded_office_use",
+        "listed_strengths": [
+          {
+            "ingredient": "thiamine_hcl",
+            "amount": 20,
+            "unit": "mg/mL"
+          },
+          {
+            "ingredient": "pyridoxine_hcl",
+            "amount": 100,
+            "unit": "mg/mL"
+          }
+        ],
+        "package_volume_ml": 30,
+        "container_type": "mdv",
+        "listed_routes": [
+          "im",
+          "slow_iv"
+        ],
+        "preservation": null,
+        "ships_on_ice": false,
+        "availability": "not_verified",
+        "formulary_status": "requires_review",
+        "stock_enabled": false,
+        "clinical_use_enabled": false,
+        "verified_supplier_sku": null,
+        "verified_gtin": null,
+        "verified_label": null,
+        "verified_storage": null,
+        "verified_expiry_bud_policy": null,
+        "verified_opened_discard_policy": null,
+        "regulatory_review": "required",
+        "compatibility_review": "required"
+      }
+    ],
+    "excluded_legacy_products": [
+      {
+        "product_id": "vitamin_d3_olive_oil",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "l_carnitine",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "nandrolone_decanoate",
+        "reason": "outside_selected_formulary"
+      },
+      {
+        "product_id": "testosterone_cypionate_grapeseed",
+        "reason": "outside_selected_formulary"
+      },
+      {
+        "product_id": "testosterone_cypionate_enanthate_sesame",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "testosterone_cypionate_anastrozole_grapeseed",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "testosterone_enanthate_grapeseed",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "gonadorelin",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "sermorelin",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "neuroreset",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "neuroreset_plus",
+        "reason": "no_verified_office_use_variant"
+      },
+      {
+        "product_id": "neuroreset_max",
+        "reason": "no_verified_office_use_variant"
+      }
+    ],
+    "commercial_candidates": {
+      "source_id": "anazao-iv-therapy-listing",
+      "source_url": "https://www.anazaohealth.com/iv-therapy",
+      "listed": [
+        "calcium_chloride",
+        "calcium_gluconate",
+        "cyanocobalamin_preserved",
+        "folic_acid",
+        "hylenex",
+        "magnesium_chloride",
+        "sodium_bicarbonate",
+        "tralement",
+        "zinc_chloride"
+      ],
+      "status": "separate_lawful_commercial_source_and_label_required",
+      "stock_enabled": false
+    },
+    "unverified_separate_source_candidates": [
+      "iv_fluids",
+      "electrolyte_formulations"
+    ],
+    "verified_scan_mappings": [],
+    "policy": "No automatic selection, receiving, preparation, clinical use, commercial or patient-specific substitution from this source."
+  }
 }

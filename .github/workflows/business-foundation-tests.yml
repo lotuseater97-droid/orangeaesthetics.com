@@ -9,6 +9,12 @@ on:
       - 'app/server/**'
       - 'app/tests/**'
       - 'app/prototypes/**'
+      - 'scripts/check-workforce-calendar-browser.mjs'
+      - 'scripts/check-hosted-portal-browser.mjs'
+      - '.github/workflows/checkout-integration-tests.yml'
+      - 'app/anazao-product-catalog.json'
+      - 'app/iv-evidence-review.json'
+      - 'app/iv-combination-policy.json'
       - '.github/workflows/business-foundation-tests.yml'
   pull_request:
     paths:
@@ -19,6 +25,12 @@ on:
       - 'app/server/**'
       - 'app/tests/**'
       - 'app/prototypes/**'
+      - 'scripts/check-workforce-calendar-browser.mjs'
+      - 'scripts/check-hosted-portal-browser.mjs'
+      - '.github/workflows/checkout-integration-tests.yml'
+      - 'app/anazao-product-catalog.json'
+      - 'app/iv-evidence-review.json'
+      - 'app/iv-combination-policy.json'
 jobs:
   unit:
     runs-on: ubuntu-latest

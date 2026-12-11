@@ -120,5 +120,22 @@
     "selectable": "Documented compatibility and clinic-approved ordering policy; still subject to clinical review before administration.",
     "requires_review": "Evidence incomplete or formulation-specific verification pending; not automatically orderable; not a finding of incompatibility.",
     "blocked": "Known incompatibility, duplicate treatment, route mismatch, or another established restriction, with documented rationale."
+  },
+  "supplier_reference_review": {
+    "version": "2026-12-11-source-review-1",
+    "status": "requires_review",
+    "source_id": "anazao-office-use-form-110126",
+    "source_catalog": "app/anazao-product-catalog.json",
+    "evidence_review": "app/iv-evidence-review.json",
+    "approved_formulations": [],
+    "approved_pairs": [],
+    "public_activation": false,
+    "notes": [
+      "Source-listed routes and strengths are reference metadata, not an exact-product or same-bag authorization.",
+      "Mini and Full Myers share one PlenishIV reference; the existing half-dose relationship is retained.",
+      "Glutathione remains separate sequential review; no same-bag authorization.",
+      "M.I.C. plus B12 is source-listed IM only; plain phosphatidylcholine is source-listed SQ only and not interchangeable with Plaquex.",
+      "RePlenX is subject to supplier confirmation. Unknown exact-product label and compatibility evidence stays held."
+    ]
   }
 }

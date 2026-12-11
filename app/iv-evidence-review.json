@@ -36,6 +36,26 @@
       "id": "anaphylaxis-2023",
       "url": "https://www.allergyparameters.org/parameters-and-guidelines/anaphylaxis/2023-anaphylaxis-update",
       "finding": "IM epinephrine first-line for suspected anaphylaxis; other treatments must not delay."
+    },
+    {
+      "id": "anazao-office-use-form-110126",
+      "url": "https://www.anazaohealth.com/_files/ugd/6e2d68_64e14ba2d7e545709af1490bdcd4c142.pdf",
+      "finding": "Public 503B order form, footer 110126, visually reviewed 2026-12-11. Reference presentations only; not a verified dispensed label or compatibility evidence."
+    },
+    {
+      "id": "anazao-iv-therapy-listing",
+      "url": "https://www.anazaohealth.com/iv-therapy",
+      "finding": "Supplier distinguishes compounded office-use, commercial products, and patient-specific listings. Confirm actual product classification and California supply."
+    },
+    {
+      "id": "fda-outsourcing-register-2026-12-07",
+      "url": "https://www.fda.gov/drugs/human-drug-compounding/registered-outsourcing-facilities",
+      "finding": "FDA register dated 2026-12-07 includes Las Vegas AnazaoHealth; product-specific legal eligibility and state licensure remain unverified."
+    },
+    {
+      "id": "cdc-injection-safety",
+      "url": "https://www.cdc.gov/injection-safety/hcp/clinical-safety/",
+      "finding": "Single-dose containers must not be reused across patients; multi-dose handling and discard depend on label, applicable standards and reviewed clinic policy. Do not infer in-use shelf life from MDV listing."
     }
   ],
   "reviews": [
@@ -157,5 +177,59 @@
     }
   ],
   "unknown_not_incompatible": true,
-  "auto_approved_pairs": []
+  "auto_approved_pairs": [],
+  "supplier_catalog_review": {
+    "version": "2026-12-11-source-review-1",
+    "status": "requires_review",
+    "catalog": "app/anazao-product-catalog.json",
+    "source_ids": [
+      "anazao-office-use-form-110126",
+      "anazao-iv-therapy-listing",
+      "fda-outsourcing-register-2026-12-07",
+      "cdc-injection-safety"
+    ],
+    "review_candidates": [
+      {
+        "id": "standalone_b12",
+        "product_ids": [
+          "methylcobalamin"
+        ],
+        "historical_price_cents": 3900,
+        "status": "requires_review",
+        "public_activation": false
+      },
+      {
+        "id": "replenx_b12_free",
+        "product_ids": [
+          "replenx"
+        ],
+        "status": "requires_review",
+        "public_activation": false
+      },
+      {
+        "id": "ala_iv",
+        "product_ids": [
+          "lipoic_acid"
+        ],
+        "status": "requires_review",
+        "public_activation": false
+      },
+      {
+        "id": "mic_b12_im",
+        "product_ids": [
+          "mic_b12"
+        ],
+        "status": "requires_review",
+        "public_activation": false
+      }
+    ],
+    "clinical_hold_reasons": [
+      "exact dispensed label, SKU, lot and current California eligibility missing",
+      "supplier listings do not establish exact formulation compatibility, diluent, concentration, volume, rate or stability",
+      "pharmacy and clinician review not completed"
+    ],
+    "auto_approved_pairs": [],
+    "sdv_reuse_allowed": false,
+    "mdv_discard_default_from_supplier_listing": false
+  }
 }
