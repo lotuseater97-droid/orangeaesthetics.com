@@ -64,9 +64,16 @@ test('canonical disposable medication catalog independently reviews exact mappin
  const fn='oa_private.apply_medication_catalog_review(uuid,uuid,uuid,integer,text,jsonb,timestamptz)';
  const direct=await db.medicationCatalogPool.query('SELECT '+fn.split('(')[0]+'($1,$2,$3,$4,$5,$6,$7) AS r',[manager.user_id,item,randomUUID(),retired.revision,'propose',JSON.stringify(evidence),new Date()]);
  assert.equal(direct.rows[0].r.error,'FORBIDDEN');
+ // Resolve object OIDs with the fixture owner: unrelated logins can lack schema USAGE,
+ // so name-based privilege introspection itself is correctly denied (SQLSTATE 42501).
+ // OID-based checks inspect the exact ACL without granting schema visibility.
+ const objects=(await q("SELECT 'oa_private.medication_catalog_revisions'::regclass::oid AS revisions,'oa_private.medication_catalog_current'::regclass::oid AS current_view,'oa_private.medication_catalog_staff'::regclass::oid AS staff_view,$1::regprocedure::oid AS routine",[fn])).rows[0];
  for(const pool of [db.runtimePool,db.checkinPool,db.historyPool,db.retailPool,db.timePool,db.businessPool,db.businessWritePool]){
-  assert.equal((await pool.query("SELECT has_table_privilege(current_user,'oa_private.medication_catalog_revisions','SELECT') AS r,has_function_privilege(current_user,$1,'EXECUTE') AS w",[fn])).rows[0].r,false);
-  assert.equal((await pool.query("SELECT has_function_privilege(current_user,$1,'EXECUTE') AS w",[fn])).rows[0].w,false);
+  const acl=(await pool.query("SELECT has_table_privilege(current_user,$1::oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS r,has_any_column_privilege(current_user,$1::oid,'SELECT,INSERT,UPDATE,REFERENCES') AS rc,has_table_privilege(current_user,$2::oid,'SELECT') AS c,has_any_column_privilege(current_user,$2::oid,'SELECT') AS cc,has_table_privilege(current_user,$3::oid,'SELECT') AS s,has_any_column_privilege(current_user,$3::oid,'SELECT') AS sc,has_function_privilege(current_user,$4::oid,'EXECUTE') AS w",[objects.revisions,objects.current_view,objects.staff_view,objects.routine])).rows[0];
+  assert.deepEqual(acl,{r:false,rc:false,c:false,cc:false,s:false,sc:false,w:false});
+  await assert.rejects(()=>pool.query('SELECT * FROM oa_private.medication_catalog_revisions'),{code:'42501'});
+  await assert.rejects(()=>pool.query('SELECT * FROM oa_private.medication_catalog_current'),{code:'42501'});
+  await assert.rejects(()=>pool.query('SELECT oa_private.apply_medication_catalog_review($1::uuid,$2::uuid,$3::uuid,$4::integer,$5::text,$6::jsonb,$7::timestamptz)',[owner.user_id,item,randomUUID(),retired.revision,'propose',JSON.stringify(evidence),new Date()]),{code:'42501'});
  }
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT * FROM oa_private.medication_catalog_current')),{code:'42501'});
  await assert.rejects(()=>db.medicationCatalogPool.query('UPDATE oa_private.medication_catalog_revisions SET status=status'),{code:'42501'});
