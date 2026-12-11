@@ -51,7 +51,85 @@ function lifecycle(s,v,role,qr,write,status){
   write(root+'container/change',{qr,request_id:crypto.randomUUID(),expected_revision:v.revision,action:a,quantity_units:['use','waste'].includes(a)?integer(amount.value,1,v.remaining_units):null,unit:['use','waste'].includes(a)?v.unit:null,discard_at:a==='open'?utc(discard.value):null,policy_ref:a==='open'?fixtureRef(policy.value,'fixture-policy-'):null,session_ref:['open','use'].includes(a)?fixtureRef(session.value,'fixture-session-'):null,reason_ref:fixtureRef(reason.value,'fixture-event-'),reviewed:true});
  });s.append(el('h3','Reviewed inventory action'),el('p','Inventory simulation only. No administration or permission to treat is established.','fine'),f);
 }
-export function renderMedicationWorkspace({parent,overview,catalog,identified,history,code,receipt,role,write,status,selectCode,renderScanner}){
+
+const uuid=value=>{if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value))throw Error('Exact existing record reference required');return value.toLowerCase();};
+function namedField(form,label,options){const input=field(form,label,options);input.setAttribute('aria-label',label);return input;}
+function reviewCurrentForm(form){const check=reviewed(form);form.addEventListener('input',e=>{if(e.target!==check)check.checked=false;});form.addEventListener('change',e=>{if(e.target!==check)check.checked=false;});return check;}
+function catalogEvidence(parent,e){if(!e)return;for(const [label,key] of [['Supplier reference','vendor_id'],['Label reference','label_ref'],['Supplier product code','supplier_code'],['GTIN','gtin'],['Container classification','container_type'],['Exact quantity unit','unit'],['Quantity per container','quantity_units']])pair(parent,label,e[key]??'Not verified');}
+function catalogReview(parent,catalog,write,read,status){
+ const s=section(parent,'Catalog evidence and independent review','medication-catalog-review');
+ s.append(el('p','Existing canonical inventory and supplier references only. Use invented label evidence in this review environment. Catalog mapping does not establish clinical authorization.','fine'));
+ const f=el('form'),item=namedField(f,'Canonical inventory item reference',{maxLength:36}),vendor=namedField(f,'Canonical supplier reference',{maxLength:36}),label=namedField(f,'Synthetic label evidence reference',{pattern:'fixture-label-[a-z0-9_-]{1,60}'}),supplier=namedField(f,'Synthetic supplier product code',{pattern:'FIXTURE-MED-[A-Z0-9_-]{1,60}'}),gtin=namedField(f,'GTIN if verified (optional)',{required:false,maxLength:14,pattern:'[0-9]{14}'}),type=namedField(f,'Container classification',{options:[['','Select classification'],['sdv','Single-dose vial'],['mdv','Multi-dose vial']]}),unit=namedField(f,'Catalog quantity unit',{options:[['','Select exact unit'],['microliter','Microliter'],['each','Each']]}),quantity=namedField(f,'Exact quantity per container',{type:'number',min:1,max:999999999,step:1}),current=el('p','Enter an existing inventory reference to review its catalog state.','fine');
+ f.append(current);item.addEventListener('input',()=>{const r=catalog.records.find(x=>x.item_id===item.value.toLowerCase());current.textContent=r?'Current catalog: '+r.sku+', '+r.status+', revision '+r.revision:'No matching catalog revision in this current snapshot. Server must verify the existing inventory reference.';});
+ const check=reviewCurrentForm(f);
+ formAction(f,'Propose catalog evidence',check,status,()=>{const id=uuid(item.value),r=catalog.records.find(x=>x.item_id===id);if(r&&!['retired','rejected'].includes(r.status))throw Error('Retire or review existing record first');write(root+'catalog/change',{item_id:id,request_id:crypto.randomUUID(),expected_revision:r?.revision??0,action:'propose',evidence:{vendor_id:uuid(vendor.value),label_ref:fixtureRef(label.value,'fixture-label-'),supplier_code:supplier.value,gtin:gtin.value||null,container_type:type.value,unit:unit.value,quantity_units:integer(quantity.value,1,999999999)},reviewed:true});});
+ s.append(f,el('h3','Current records and retained revisions'));
+ const chooser=el('form'),selected=namedField(chooser,'Catalog record to review',{options:[['','Select catalog record'],...catalog.records.map(r=>[r.item_id,r.sku+' · '+r.status+' · revision '+r.revision])]}),detail=el('div');
+ chooser.addEventListener('submit',e=>e.preventDefault());s.append(chooser,detail);
+ const draw=()=>{detail.replaceChildren();const r=catalog.records.find(x=>x.item_id===selected.value);if(!r)return;
+  pair(detail,'Canonical inventory item reference',r.item_id);pair(detail,'Current revision',r.revision);pair(detail,'Current status',r.status);catalogEvidence(detail,r.evidence);
+  if(['pending','approved'].includes(r.status)){const reviewForm=el('form');reviewForm.append(el('p',r.status==='pending'?'A different authorized administrator must independently review the retained proposal.':'Retirement preserves prior catalog evidence and does not clear any lot hold.','fine'));const reviewed=reviewCurrentForm(reviewForm);
+   const actions=r.status==='pending'?[['approve','Approve catalog proposal'],['reject','Reject catalog proposal']]:[['retire','Retire catalog mapping']];
+   for(const [action,title] of actions)formAction(reviewForm,title,reviewed,status,()=>write(root+'catalog/change',{item_id:r.item_id,request_id:crypto.randomUUID(),expected_revision:r.revision,action,evidence:{},reviewed:true}));
+   detail.append(reviewForm);
+  }
+  const history=el('div');history.id='medication-catalog-history';
+  detail.append(button('Load catalog history',()=>{history.replaceChildren();read(root+'catalog/history?'+new URLSearchParams({item_id:r.item_id}),undefined,result=>{
+    history.replaceChildren(el('h3','Retained catalog evidence'));
+    for(const revision of result.records){const block=el('div','','workforce-record');pair(block,'Revision',revision.revision);pair(block,'Action',revision.action);pair(block,'Status',revision.status);pair(block,'Actor reference',revision.actor_id);pair(block,'Proposer reference',revision.proposer_id);pair(block,'Request reference',revision.request_id);pair(block,'Recorded at',revision.occurred_at);catalogEvidence(block,revision.evidence);history.append(block);}
+   });}),history);
+ };
+ selected.addEventListener('change',draw);
+}
+function recallRegister(parent,catalog,initial,admin,write,read,status,selectCode){
+ const s=section(parent,'Persistent medication lot recalls','medication-recall-register');
+ s.append(el('p','A retained lot hold blocks future receiving and simulated use. A recall notice is not physical disposal or clinical clearance. Counts below reflect the original notice; affected-container lookup shows current retained stock.','fine'));
+ if(admin){
+  const f=el('form'),item=namedField(f,'Recall inventory item reference',{maxLength:36}),rev=namedField(f,'Previously approved catalog revision',{type:'number',min:1,max:2147483646,step:1}),lot=namedField(f,'Recalled lot',{pattern:'FIXTURE-LOT-[A-Z0-9_-]{1,8}'}),source=namedField(f,'Synthetic recall source reference',{pattern:'fixture-recall-[a-z0-9_-]{1,70}'}),check=reviewCurrentForm(f);
+  const known=catalog.records.filter(r=>r.status==='approved');
+  if(known.length){const options=el('div');options.append(el('p','Choose a current approved product, or enter a previously approved revision from retained catalog history.','fine'));
+   const pick=namedField(options,'Approved recall product',{required:false,options:[['','Select current approved product'],...known.map(r=>[r.item_id,r.sku+' · revision '+r.revision])]});
+   pick.addEventListener('change',()=>{const r=known.find(r=>r.item_id===pick.value);if(r){item.value=r.item_id;rev.value=r.revision;check.checked=false;}});s.append(options);
+  }
+  formAction(f,'Record reviewed lot recall',check,status,()=>write(root+'recalls/record',{item_id:uuid(item.value),request_id:crypto.randomUUID(),catalog_revision:integer(rev.value,1,2147483646),lot:lot.value,source_ref:fixtureRef(source.value,'fixture-recall-'),reviewed:true}));s.append(f);
+ }
+ const list=el('div'),affected=el('div');affected.id='medication-recall-affected';s.append(list,affected);
+ const showAffected=(id,after=null)=>{affected.replaceChildren();read(root+'recalls/affected',{recall_id:id,after},data=>{
+  affected.replaceChildren(el('h3','Affected containers for '+data.recall.lot));
+  table(affected,['Vial reference','State','Remaining','Previously used','Non-use loss','Review'],data.records.map(v=>[v.vial_id,human(v.state),v.remaining_units+' '+v.unit,v.used_units+' '+v.unit,v.wasted_units+' '+v.unit,button('Review affected vial',()=>selectCode(v.qr))]));
+  if(data.next_cursor)affected.append(el('p','More affected containers are retained.','fine'),button('Next affected containers',()=>showAffected(id,data.next_cursor)));
+  if(after)affected.append(button('First affected containers',()=>showAffected(id)));
+ });};
+ const draw=(data,after=null)=>{list.replaceChildren();affected.replaceChildren();
+  table(list,['Product reference','Lot','Source','Recorded','Affected at notice','Hold','Review'],data.records.map(r=>[catalog.records.find(c=>c.item_id===r.item_id)?.sku??r.item_id,r.lot,r.source_ref,r.recorded_at,r.affected_count,r.hold_active?'Active':'Review required',button('Review affected containers',()=>showAffected(r.recall_id))]));
+  if(data.next_cursor)list.append(el('p','More recall notices are retained.','fine'),button('Next recall notices',()=>read(root+'recalls?'+new URLSearchParams({after:data.next_cursor}),undefined,next=>draw(next,data.next_cursor))));
+  if(after)list.append(button('First recall notices',()=>read(root+'recalls',undefined,next=>draw(next))));
+ };
+ draw(initial);
+}
+function thresholdReview(parent,overview,catalog,write,read,status){
+ const s=section(parent,'Independent reorder threshold review','medication-threshold-review');
+ s.append(el('p','Thresholds are whole unopened-container counts, not medication doses. Only independent approval changes the existing inventory threshold. No automatic purchase or notification.','fine'));
+ const options=el('form'),selected=namedField(options,'Reorder threshold product',{options:[['','Select product'],...overview.products.map(p=>[p.item_id,p.sku])]}),detail=el('div');options.addEventListener('submit',e=>e.preventDefault());s.append(options,detail);
+ selected.addEventListener('change',()=>{detail.replaceChildren();const p=overview.products.find(p=>p.item_id===selected.value);if(!p)return;
+  pair(detail,'Current reorder threshold',p.alerts.reorder_threshold);pair(detail,'Unheld unopened containers',p.unheld_unopened_count);pair(detail,'Review revision',p.threshold_revision);
+  const current=p.threshold_review;
+  if(current?.status==='pending'){
+   const f=el('form');pair(f,'Proposed threshold',current.new_threshold);pair(f,'Original threshold',current.old_threshold);pair(f,'Retained reason',current.reason_ref);pair(f,'Proposer reference',current.proposer_id);f.append(el('p','Independent administrator decision required.','fine'));const check=reviewCurrentForm(f);
+   for(const [action,title] of [['approve','Approve threshold proposal'],['reject','Reject threshold proposal']])formAction(f,title,check,status,()=>write(root+'threshold/change',{item_id:p.item_id,request_id:crypto.randomUUID(),expected_revision:current.revision,action,old_threshold:current.old_threshold,new_threshold:current.new_threshold,reason_ref:current.reason_ref,reviewed:true}));
+   detail.append(f);
+  }else if(catalog.records.some(r=>r.item_id===p.item_id&&r.status==='approved')){
+   const f=el('form'),value=namedField(f,'Proposed reorder threshold',{type:'number',min:0,max:100000,step:1}),reason=namedField(f,'Synthetic threshold reason reference',{pattern:'fixture-threshold-[a-z0-9_-]{1,60}'}),check=reviewCurrentForm(f);
+   formAction(f,'Propose reorder threshold',check,status,()=>{const next=integer(value.value,0,100000);if(next===p.alerts.reorder_threshold)throw Error('New threshold required');write(root+'threshold/change',{item_id:p.item_id,request_id:crypto.randomUUID(),expected_revision:p.threshold_revision,action:'propose',old_threshold:p.alerts.reorder_threshold,new_threshold:next,reason_ref:fixtureRef(reason.value,'fixture-threshold-'),reviewed:true});});detail.append(f);
+  }else detail.append(el('p','No current approved catalog mapping. New threshold proposal unavailable.'));
+  const history=el('div');history.id='medication-threshold-history';detail.append(button('Load threshold history',()=>{history.replaceChildren();read(root+'threshold/history?'+new URLSearchParams({item_id:p.item_id}),undefined,data=>{
+   history.replaceChildren(el('h3','Retained threshold review history'));
+   table(history,['Revision','Action','Status','Old','Proposed','Reason','Actor','Request','Recorded'],data.records.map(r=>[r.revision,r.action,r.status,r.old_threshold,r.new_threshold,r.reason_ref,r.actor_id,r.request_id,r.occurred_at]));
+  });}),history);
+ });
+}
+
+export function renderMedicationWorkspace({parent,overview,catalog,recalls,identified,history,code,receipt,role,write,read,status,selectCode,renderScanner}){
  const admin=['owner','manager'].includes(role);
  const s=section(parent,'Medication stock and alerts','medication-overview');
  s.append(el('p','Protected synthetic workspace. No actual administration, clinical clearance, real patient data or purchasing. Counts are containers; unlike medication units are never summed.','fine'));
@@ -72,5 +150,7 @@ export function renderMedicationWorkspace({parent,overview,catalog,identified,hi
  }else found.append(el('p','Unresolved medication code. Verify the exact label manually. No stock action or clinical authorization.'));
  if(receipt&&admin){const r=section(parent,'Saved receipt and individual vial codes','medication-receipt');pair(r,'Receipt reference',receipt.receipt_id);pair(r,'Lot',receipt.lot);r.append(el('p','Each code identifies a single synthetic container. No clinical authorization.','fine'));table(r,['Individual vial code','Position','Review'],receipt.containers.map(v=>[v.qr,v.position,button('Review vial '+v.position,()=>selectCode(v.qr))]));}
  const c=section(parent,'Medication catalog','medication-catalog');table(c,['Product','Revision','Review status','Label evidence','Unit'],catalog.records.map(r=>[r.sku,r.revision,human(r.status),r.evidence?.label_ref,r.evidence?.unit]));
- if(admin)receiving(parent,catalog,write,status);
+ if(admin){receiving(parent,catalog,write,status);catalogReview(parent,catalog,write,read,status);}
+ recallRegister(parent,catalog,recalls,admin,write,read,status,selectCode);
+ if(admin)thresholdReview(parent,overview,catalog,write,read,status);
 }

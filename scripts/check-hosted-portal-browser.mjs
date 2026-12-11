@@ -675,9 +675,10 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
    const grant=(await import('../app/db/hosted-review/medication-'+file+'-runtime-grants.mjs'))['medication'+name+'GrantPlan'];
    for(const sql of grant({roleName:db.medicationCatalogRole,organizationId:org,['allowSyntheticMedication'+name]:true}))await db.query(sql);
   }
-  const vendor=randomUUID(),item=randomUUID(),sku='FIXTURE-MED-BROWSER';
+  const vendor=randomUUID(),item=randomUUID(),reviewItem=randomUUID(),sku='FIXTURE-MED-BROWSER',reviewSku='FIXTURE-MED-REVIEW';
   await db.query("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Invented browser supplier')",[vendor,org]);
   await db.query("INSERT INTO public.oa_inventory_items(id,organization_id,sku,description,reorder_threshold) VALUES($1,$2,$3,'Invented browser medication',1)",[item,org,sku]);
+  await db.query("INSERT INTO public.oa_inventory_items(id,organization_id,sku,description,reorder_threshold) VALUES($1,$2,$3,'Invented review product',0)",[reviewItem,org,reviewSku]);
   const {createHostedMedicationCatalog}=await import('../app/lib/hosted-medication-catalog.mjs'),catalog=createHostedMedicationCatalog({db,organizationId:org,allowSyntheticMedicationCatalog:true,now:()=>at});
   const a={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true},m={...a,user_id:f.ids.ma,role:'manager'};
   await catalog.change(a,{item_id:item,request_id:randomUUID(),expected_revision:0,action:'propose',evidence:{vendor_id:vendor,label_ref:'fixture-label-browser',supplier_code:sku,gtin:null,container_type:'mdv',unit:'microliter',quantity_units:10000},reviewed:true});
@@ -722,6 +723,45 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
   assert.match(await clinician.locator('#medication-identified').innerText(),/Remaining quantity: 7500 microliter/);assert.equal(await clinician.locator('#medication-identified tbody tr').count(),2);
   await identify(manager,code);life=manager.locator('.medication-lifecycle-form');await life.getByRole('combobox',{name:/^Inventory action/}).selectOption('quarantine');await life.getByLabel('Synthetic event reason reference').fill('fixture-event-browser');await life.getByLabel(review).check();await life.getByRole('button',{name:'Save reviewed inventory action'}).click();await wait(manager,'Synthetic action saved.');assert.match(await manager.locator('#medication-identified').innerText(),/State: quarantined/);
   await identify(clinician,code);assert.equal(await clinician.locator('.medication-lifecycle-form select option[value="use"]').count(),0);
+
+  // Catalog proposal, independent rejection and reproposal/approval via the real protected UI.
+  const cat=page=>page.locator('#medication-catalog-review'),threshold=page=>page.locator('#medication-threshold-review'),recalls=page=>page.locator('#medication-recall-register');
+  for(const page of [clinician,ma]){assert.equal(await cat(page).count(),0);assert.equal(await threshold(page).count(),0);assert.equal(await recalls(page).getByRole('button',{name:'Record reviewed lot recall',exact:true}).count(),0);assert.equal(await recalls(page).count(),1);}
+  const proposeCatalog=async()=>{const c=cat(owner);
+   await c.getByLabel('Canonical inventory item reference',{exact:true}).fill(reviewItem);await c.getByLabel('Canonical supplier reference',{exact:true}).fill(vendor);
+   await c.getByLabel('Synthetic label evidence reference',{exact:true}).fill('fixture-label-browser-review');await c.getByLabel('Synthetic supplier product code',{exact:true}).fill(reviewSku);
+   await c.getByLabel('Container classification',{exact:true}).selectOption('sdv');await c.getByLabel('Catalog quantity unit',{exact:true}).selectOption('each');await c.getByLabel('Exact quantity per container',{exact:true}).fill('1');
+   await c.locator('form').first().getByLabel(review).check();await c.getByRole('button',{name:'Propose catalog evidence',exact:true}).click();await wait(owner,'Synthetic action saved.');
+  };
+  const pickCatalog=async page=>{await cat(page).getByLabel('Catalog record to review',{exact:true}).selectOption(reviewItem);};
+  const decideCatalog=async(page,title,result)=>{await pickCatalog(page);const c=cat(page);await c.locator('form').filter({has:c.getByRole('button',{name:title,exact:true})}).getByLabel(review).check();await c.getByRole('button',{name:title,exact:true}).click();await wait(page,result);};
+  await go(owner);await proposeCatalog();
+  await decideCatalog(owner,'Approve catalog proposal','This action is not permitted.');
+  await identify(ma,reviewSku);assert.match(await ma.locator('#medication-identified').innerText(),/Unresolved medication code/);
+  await go(manager);await decideCatalog(manager,'Reject catalog proposal','Synthetic action saved.');
+  await go(owner);await proposeCatalog();
+  await go(manager);await decideCatalog(manager,'Approve catalog proposal','Synthetic action saved.');
+  await pickCatalog(manager);await cat(manager).getByRole('button',{name:'Load catalog history',exact:true}).click();await wait(manager,'Medication evidence loaded.');
+  const catalogHistory=manager.locator('#medication-catalog-history');assert.equal(await catalogHistory.locator('.workforce-record').count(),4);assert.match(await catalogHistory.innerText(),/Status: rejected/);assert.match(await catalogHistory.innerText(),/Status: approved/);
+  await identify(ma,reviewSku);assert.match(await ma.locator('#medication-identified').innerText(),/Verified catalog match: FIXTURE-MED-REVIEW/);
+  // Reorder decisions use the canonical current revision, and never post an expense or movement.
+  const pickThreshold=async page=>{await threshold(page).getByLabel('Reorder threshold product',{exact:true}).selectOption(item);};
+  const proposeThreshold=async value=>{await pickThreshold(owner);const p=threshold(owner);await p.getByLabel('Proposed reorder threshold',{exact:true}).fill(String(value));await p.getByLabel('Synthetic threshold reason reference',{exact:true}).fill('fixture-threshold-browser');await p.locator('form').filter({has:p.getByRole('button',{name:'Propose reorder threshold',exact:true})}).getByLabel(review).check();await p.getByRole('button',{name:'Propose reorder threshold',exact:true}).click();await wait(owner,'Synthetic action saved.');};
+  const decideThreshold=async(page,title,result)=>{await pickThreshold(page);const p=threshold(page);await p.locator('form').filter({has:p.getByRole('button',{name:title,exact:true})}).getByLabel(review).check();await p.getByRole('button',{name:title,exact:true}).click();await wait(page,result);};
+  await go(owner);await proposeThreshold(3);await decideThreshold(owner,'Approve threshold proposal','This action is not permitted.');
+  assert.equal((await db.query('SELECT reorder_threshold FROM public.oa_inventory_items WHERE id=$1',[item])).rows[0].reorder_threshold,1);
+  await go(manager);await decideThreshold(manager,'Reject threshold proposal','Synthetic action saved.');
+  await go(owner);await proposeThreshold(4);await go(manager);await decideThreshold(manager,'Approve threshold proposal','Synthetic action saved.');
+  assert.equal((await db.query('SELECT reorder_threshold FROM public.oa_inventory_items WHERE id=$1',[item])).rows[0].reorder_threshold,4);
+  await pickThreshold(manager);await threshold(manager).getByRole('button',{name:'Load threshold history',exact:true}).click();await wait(manager,'Medication evidence loaded.');assert.equal(await manager.locator('#medication-threshold-history tbody tr').count(),4);assert.match(await threshold(manager).innerText(),/Current reorder threshold: 4/);
+  // Retained lot notice and staff-visible affected container; no automatic inventory movement.
+  await go(owner);const rr=recalls(owner);await rr.getByLabel('Approved recall product',{exact:true}).selectOption(item);await rr.getByLabel('Recalled lot',{exact:true}).fill('FIXTURE-LOT-B');await rr.getByLabel('Synthetic recall source reference',{exact:true}).fill('fixture-recall-browser');await rr.getByLabel(review).check();await rr.getByRole('button',{name:'Record reviewed lot recall',exact:true}).click();await wait(owner,'Synthetic action saved.');
+  await go(ma);await recalls(ma).getByRole('button',{name:'Review affected containers',exact:true}).click();await wait(ma,'Medication evidence loaded.');const affected=ma.locator('#medication-recall-affected');assert.match(await affected.innerText(),/Affected containers for FIXTURE-LOT-B/);assert.match(await affected.innerText(),/7500 microliter/);assert.equal(await affected.locator('tbody tr').count(),1);
+  await affected.getByRole('button',{name:'Review affected vial',exact:true}).click();await wait(ma,'Hosted review records loaded.');assert.match(await ma.locator('#medication-identified').innerText(),/Hold reason: lot recalled/);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_lot_recalls')).rows[0].n,1);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_catalog_revisions WHERE item_id=$1',[reviewItem])).rows[0].n,4);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_threshold_revisions WHERE item_id=$1',[item])).rows[0].n,4);
+  console.log('Protected medication administrative review passed: '+width+'px, independent catalog rejection/approval, retained catalog evidence, independent threshold rejection/approval, canonical threshold and recall register/affected lookup.');
   const denied=await member.evaluate(async()=> (await fetch('/api/staff/medications/overview',{credentials:'same-origin'})).status);assert.equal(denied,401);
   await owner.locator('[data-view="overview"]').click();await wait(owner,'Hosted review records loaded.');assert.match(await owner.locator('.medication-summary').innerText(),/Medication inventory evidence \(nonadditive\)/);assert.match(await owner.locator('.medication-summary').innerText(),/Additional expense posted: \$0.00/);
   for(const page of [owner,manager,clinician,ma])await layout(page);

@@ -1822,10 +1822,10 @@ function renderMedicationScan(canonical=false){
 async function showHosted(name){
  if(name==='medicationScan')return {render:renderMedicationScan};
  if(name==='medicationInventory'&&hostedMedication){
-  const [overview,catalog]=await Promise.all([api('/api/staff/medications/overview'),api('/api/staff/medications/catalog')]);
+  const [overview,catalog,recalls]=await Promise.all([api('/api/staff/medications/overview'),api('/api/staff/medications/catalog'),api('/api/staff/medications/recalls')]);
   const code=medicationCode,identified=code?await api('/api/staff/medications/identify',{method:'POST',body:{code}}):null;
   const history=identified?.status==='container_found'?await api('/api/staff/medications/container/history',{method:'POST',body:{qr:code}}):null;
-  return {render:()=>renderMedicationWorkspace({parent:content,overview,catalog,identified,history,code,receipt:medicationReceipt,role,write:beginWrite,status:setStatus,selectCode:value=>{medicationCode=value;void show('medicationInventory');},renderScanner:()=>renderMedicationScan(true)})};
+  return {render:()=>renderMedicationWorkspace({parent:content,overview,catalog,recalls,identified,history,code,receipt:medicationReceipt,role,write:beginWrite,read:readMedicationEvidence,status:setStatus,selectCode:value=>{medicationCode=value;void show('medicationInventory');},renderScanner:()=>renderMedicationScan(true)})};
  }
  if(name==='workforceRoster'){const data=await api('/api/staff/roster');return {render:()=>renderHostedWorkforceRoster(data)};}
  if(name==='workforceCalendar'){const data=await api(workforcePath+'?'+new URLSearchParams({date:workforceDate||pacificDateTime(new Date()).slice(0,10),view:workforceView}));return {render:()=>renderHostedWorkforceCalendar(data)};}
@@ -1901,7 +1901,17 @@ async function show(name,message=''){
  }catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}content.replaceChildren();setStatus(errorText(e));}
  finally{if(stamp===epoch)lock(false);}
 }
-const canSubmitWrite=path=>path.startsWith('/api/staff/medications/')?hostedReview&&hostedMedication&&view==='medicationInventory'&&((path==='/api/staff/medications/receive'&&['owner','manager'].includes(role))||(path==='/api/staff/medications/container/change'&&['owner','manager','clinician'].includes(role))):hostedReview&&hostedViews.includes('workforceCalendar')&&['owner','manager','clinician','ma'].includes(role)&&view==='workforceCalendar'&&['/api/staff/workforce-calendar/shift','/api/staff/workforce-calendar/planning'].includes(path)||role==='owner'||hostedReview&&role==='member'&&path==='/api/member/membership/cancel-period'||hostedReview&&role==='manager'&&hostedRegisterWrites&&typeof path==='string'&&/^\/api\/business\/tasks(?:\/[0-9a-f-]+\/(?:transition|reassign))?$/.test(path);
+async function readMedicationEvidence(path,body,render){
+ if(!hostedReview||!hostedMedication||view!=='medicationInventory'||busy||pending||typeof render!=='function')return;
+ const endpoint=path.split('?')[0],base='/api/staff/medications/';
+ const admin=['owner','manager'].includes(role);
+ if(!((body===undefined&&endpoint===base+'recalls')||(body!==undefined&&endpoint===base+'recalls/affected')||(admin&&body===undefined&&[base+'catalog/history',base+'threshold/history'].includes(endpoint))))return;
+ const stamp=epoch;stopCheckinCamera();lock(true);setStatus('Loading medication evidence…');
+ try{const result=await api(path,body===undefined?{}:{method:'POST',body});if(stamp===epoch){render(result);setStatus('Medication evidence loaded.');}}
+ catch(e){if(stamp===epoch){if(e.status===401){signout(errorText(e));return;}setStatus(errorText(e));}}
+ finally{if(stamp===epoch)lock(false);}
+}
+const canSubmitWrite=path=>path.startsWith('/api/staff/medications/')?hostedReview&&hostedMedication&&view==='medicationInventory'&&((['/api/staff/medications/receive','/api/staff/medications/catalog/change','/api/staff/medications/recalls/record','/api/staff/medications/threshold/change'].includes(path)&&['owner','manager'].includes(role))||(path==='/api/staff/medications/container/change'&&['owner','manager','clinician'].includes(role))):hostedReview&&hostedViews.includes('workforceCalendar')&&['owner','manager','clinician','ma'].includes(role)&&view==='workforceCalendar'&&['/api/staff/workforce-calendar/shift','/api/staff/workforce-calendar/planning'].includes(path)||role==='owner'||hostedReview&&role==='member'&&path==='/api/member/membership/cancel-period'||hostedReview&&role==='manager'&&hostedRegisterWrites&&typeof path==='string'&&/^\/api\/business\/tasks(?:\/[0-9a-f-]+\/(?:transition|reassign))?$/.test(path);
 function beginWrite(path,body){if(!canSubmitWrite(path)||busy||pending)return;pending={path,body,key:crypto.randomUUID()};submitWrite();}
 async function submitWrite(){
  if(busy||!pending||!canSubmitWrite(pending.path))return;
