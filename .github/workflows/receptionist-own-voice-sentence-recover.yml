@@ -1,0 +1,91 @@
+name: Receptionist recover completed native sentence voice without retraining
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_voice_sentence_recover.py'
+      - '.github/workflows/receptionist-own-voice-sentence-recover.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  voice:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only training and numeric inference libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_voice_continue_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-voice-spectral-targets
+          run-id: 48511275912
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old-targets
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-detail-training
+          run-id: 48686307920
+          github-token: ${{ github.token }}
+          path: /tmp/oa-detail-training
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-detail-export
+          run-id: 48686307920
+          github-token: ${{ github.token }}
+          path: /tmp/oa-detail-export
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-bilingual-export
+          run-id: 48682699405
+          github-token: ${{ github.token }}
+          path: /tmp/oa-shared
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-sentence-training
+          run-id: 48688827122
+          github-token: ${{ github.token }}
+          path: /tmp/oa-saved
+      - name: Export exact completed saved model and optimizer; no additional training
+        run: python app/receptionist/oa_voice_sentence_recover.py --synthetic --saved /tmp/oa-saved --detail /tmp/oa-detail-training --detail_export /tmp/oa-detail-export --out /tmp/oa-sentence-training --exportout /tmp/oa-sentence-export
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-sentence-training
+          path: /tmp/oa-sentence-training/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-voice-sentence-export
+          path: /tmp/oa-sentence-export/
+          retention-days: 14
+      - name: Compare old and previously unevaluated held recordings and all approved replies
+        run: python app/receptionist/oa_voice_sentence_eval.py --synthetic --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --shared /tmp/oa-shared --detail /tmp/oa-detail-export --candidate /tmp/oa-sentence-export --out /tmp/oa-voice-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-sentence-evaluation
+          path: /tmp/oa-voice-eval/
+          retention-days: 14
+          if-no-files-found: warn

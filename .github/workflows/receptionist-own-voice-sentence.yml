@@ -1,14 +1,6 @@
 name: Receptionist own expanded native sentence voice learning
 on:
-  push:
-    branches: ['feature/receptionist']
-    paths:
-      - 'app/receptionist/oa_voice_sentence_train.py'
-      - 'app/receptionist/oa_voice_sentence_eval.py'
-      - 'app/receptionist/oa_voice_sentence_data.py'
-      - '.github/workflows/receptionist-own-voice-sentence.yml'
-    # Runtime-only fixes use the separate three-model probe with saved weights.
-    # Explicit workflow_dispatch remains available for authorized retraining.
+  # Do not rerun completed learning merely to correct its export.
   workflow_dispatch:
 permissions:
   contents: read
