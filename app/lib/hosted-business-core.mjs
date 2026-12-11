@@ -38,7 +38,7 @@ export function createHostedWorkforceVerifier({issuer,audience,jwksUrl,organizat
   return {user_id:row.user_id,organization_id:row.organization_id,active:true,role:row.role};
  };
 }
-export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet,allowSyntheticInvoiceReview=false}={}){
+export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet,allowSyntheticInvoiceReview=false}={}){
  if(typeof allowSyntheticInvoiceReview!=='boolean'||allowSyntheticInvoiceReview&&!reviewWritePool)throw TypeError('Explicit manual invoice review writer required');
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function')throw TypeError('Trusted server database pool required');
  const origin=new URL(allowedOrigin);
@@ -57,7 +57,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,issuer,audience,j
  const invoiceReview=allowSyntheticInvoiceReview?createHostedManualInvoiceReview({pool:reviewWritePool,organizationId}):null;
  const receiptRecognition=allowSyntheticInvoiceReview?createHostedManualRecognition({pool:reviewWritePool,organizationId}):null;
  const expenseReview=allowSyntheticInvoiceReview?createHostedExpenseReview({pool:reviewWritePool,organizationId}):null;
- const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId}):null;
+ const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId,retailPool,timePool}):null;
  async function handleFinancialReport(request){
   const reply=(status,error)=>registerResponse(status,{error});
   if(!financialReport)return reply(404,'NOT_FOUND');

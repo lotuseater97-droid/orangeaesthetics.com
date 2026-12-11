@@ -337,5 +337,43 @@ export function createHostedStaffTimekeeping({pool,organizationId:org,now=Date.n
    return {id:request_id,status:'pending',supersedes_id:id};
   });
  }
- return Object.freeze({own,owner,clock,requestCorrection,offboardCorrectionRequest,decideCorrection,rate,rateCorrection,preview,reviewWeightedRate,reviewOvernight,submit,offboardSubmit,decideSheet,sheets,exportWeek,reopenSheet});
+ async function periodLabor(actor,{start,end,as_of}){
+  guard(actor,true);
+  return createPostgresTransactionRunner({pool,repeatableRead:true})(async({query:q})=>{
+   await q('SET TRANSACTION READ ONLY');await authorize(q,actor,true);
+   const rows=(await q("SELECT staff_id,week_start::text AS week_start,status,time_digest,payroll_digest,payroll_snapshot,reviewed_at FROM oa_private.staff_weekly_sheets WHERE organization_id=$1 AND status IN ('pending','approved') AND ((week_start BETWEEN ($2::date-(extract(isodow FROM $2::date)::int-1)) AND $3::date) OR (reviewed_at<=$4::timestamptz AND (reviewed_at AT TIME ZONE 'America/Los_Angeles')::date BETWEEN $2::date AND $3::date)) LIMIT 10001",[org,start,end,as_of])).rows;
+   if(rows.length>10000)fail('CONFLICT','Complete payroll evidence review required');
+   const roster=(await q('SELECT staff_id FROM oa_private.time_staff_directory WHERE organization_id=$1 ORDER BY staff_id LIMIT 501',[org])).rows;
+   if(roster.length>500)fail('CONFLICT','Complete workforce roster review required');
+   const states=new Map(),current=new Map(),clock=Date.parse(as_of),day=86400000;
+   const first=Date.parse(start+'T00:00:00Z'),last=Date.parse(end+'T00:00:00Z'),monday=first-((new Date(first).getUTCDay()+6)%7)*day;
+   const weeks=[];for(let t=monday;t<=last;t+=7*day)weeks.push(new Date(t).toISOString().slice(0,10));
+   for(const {staff_id:id} of roster)states.set(id,await read(q,id));
+   if(roster.length*weeks.length>20000)fail('CONFLICT','Select a narrower payroll reporting period');
+   const counts={known_approved_gross_cents:0,current_approved_count:0,stale_approved_count:0,missing_approval_weeks:0,pending_approval_weeks:0,stale_workweeks:0};
+   for(const row of rows){
+    if(!states.has(row.staff_id))fail('CONFLICT','Unknown workforce profile');
+    const w=previewFor(states.get(row.staff_id),row.week_start);
+    const valid=row.status==='approved'&&row.time_digest===digest(timeSnapshot(w))&&row.payroll_digest===digest(wageSnapshot(w))&&w.base_and_overtime_cents!==null&&row.reviewed_at!==null&&new Date(row.reviewed_at).getTime()<=clock;
+    current.set(row.staff_id+':'+row.week_start,{status:row.status,valid});
+    if(row.status!=='approved'||row.reviewed_at===null||new Date(row.reviewed_at).getTime()>clock)continue;
+    const d=businessLocalTime(row.reviewed_at).slice(0,10);
+    if(d<start||d>end)continue;
+    if(!valid){counts.stale_approved_count++;continue;}
+    const amount=row.payroll_snapshot?.gross_preparation_cents;
+    if(!Number.isSafeInteger(amount)||amount<0||row.payroll_snapshot.disbursement!==false)fail('INTERNAL','Invalid approved payroll evidence');
+    counts.known_approved_gross_cents+=amount;counts.current_approved_count++;
+   }
+   for(const [id,state] of states)for(const week of weeks){
+    const w=previewFor(state,week);
+    if(!w.worked_minutes&&!w.flags.some(x=>['OPEN_CLOCK_SESSION','CROSS_MIDNIGHT_REVIEW','DST_WORKWEEK_REVIEW'].includes(x)))continue;
+    const row=current.get(id+':'+week);
+    if(row?.valid)continue;
+    counts[row?.status==='approved'?'stale_workweeks':row?.status==='pending'?'pending_approval_weeks':'missing_approval_weeks']++;
+   }
+   if(!Number.isSafeInteger(counts.known_approved_gross_cents))fail('INTERNAL','Invalid approved gross total');
+   return {...counts,payroll_paid:false,profitability_complete:false,basis:'Current valid gross wage approvals by review date, not workday accrual or wages paid. Whole workweeks intersecting the range are checked for missing, pending and stale approval. Superseded approval history is retained but not counted.'};
+  });
+ }
+ return Object.freeze({own,owner,clock,requestCorrection,offboardCorrectionRequest,decideCorrection,rate,rateCorrection,preview,reviewWeightedRate,reviewOvernight,submit,offboardSubmit,decideSheet,sheets,exportWeek,reopenSheet,periodLabor});
 }

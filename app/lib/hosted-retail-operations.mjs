@@ -2,7 +2,7 @@
 // transactional reserve/handoff behavior. No provider calls, actual sales or treatment.
 import {referenceCartCatalog} from './reference-member-cart-catalog.mjs';
 import {retailStockCounts} from './retail-stock-counts.mjs';
-import {allocateHostedRetailCost,allocateHostedRetailReturn} from './hosted-retail-costs.mjs';
+import {allocateHostedRetailCost,allocateHostedRetailReturn,hostedRetailPeriodCosts} from './hosted-retail-costs.mjs';
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {BusinessError} from './business-api.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -145,5 +145,11 @@ export function createHostedRetailOperations({pool,organizationId:org,now=Date.n
    return {invoice_id,sku,quantity,disposition,movement_id:movement,request_id,mode:'hosted_candidate'};
   });
  }
- return Object.freeze({ownerStock,receive,admit,pickups,handoff,release,recordReturn});
+ async function reportCosts(actor,range){
+  return createPostgresTransactionRunner({pool,repeatableRead:true})(async({query:q})=>{
+   await q('SET TRANSACTION READ ONLY');await recheck(q,actor,['owner']);
+   return hostedRetailPeriodCosts(q,{organization_id:org,start:range.start,end:range.end,as_of:range.as_of});
+  });
+ }
+ return Object.freeze({ownerStock,receive,admit,pickups,handoff,release,recordReturn,reportCosts});
 }

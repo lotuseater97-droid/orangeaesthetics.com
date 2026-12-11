@@ -253,6 +253,9 @@ try{
    assert.equal(await reportMetric('Reviewed gross recorded receipts').innerText(),'$40.00');
    assert.equal(await reportMetric('Retained refunds').innerText(),'$10.00');
    assert.equal(await reportMetric('Earned recognition movement').innerText(),'$10.00');
+   assert.equal(await reportMetric('Known net FIFO cost movement').innerText(),'$0.00');
+   assert.equal(await reportMetric('Current approved gross by review date').innerText(),'$0.00');
+   assert.match(await owner.locator('#content').innerText(),/Current supplier evidence \(unmatched\)/);assert.match(await owner.locator('#content').innerText(),/Current payroll expense evidence \(unmatched\)/);
    const periods=owner.getByLabel('Financial reporting period');
    for(const period of ['day','week','year','custom']){
     await periods.selectOption(period);
