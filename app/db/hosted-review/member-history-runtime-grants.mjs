@@ -1,8 +1,10 @@
 // Read-only, tenant-scoped projections over canonical records. No duplicate ledger or merchant writes.
 // Apply only to a distinct, approved, non-inheriting server login in an authorized candidate.
 import {guestOrderProjectionSql} from '../../lib/hosted-guest-order-evidence.mjs';
+import {membershipPeriodProjectionSql,membershipInvoiceCandidatesSql} from '../../lib/hosted-membership-periods.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCart=false,includeGuestRetail=false,includeGuestOrders=false}={}){
+export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCart=false,includeGuestRetail=false,includeGuestOrders=false,includeMembershipPeriods=false}={}){
+ if(typeof includeMembershipPeriods!=='boolean'||includeMembershipPeriods&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable membership history required');
  if(typeof includeGuestOrders!=='boolean'||includeGuestOrders&&!includeGuestRetail)throw TypeError('Paid history requires guest retail');
  if(typeof includeGuestRetail!=='boolean'||includeGuestRetail&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable guest history login required');
  if(typeof includeCart!=='boolean'||includeCart&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable cart review login required');
@@ -45,6 +47,7 @@ export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCar
   ['history_receipts',`SELECT l.organization_id,l.member_id,p.id,p.invoice_id,p.amount_cents::text AS amount_cents,p.status,p.created_at FROM oa_private.member_business_links l JOIN public.oa_invoices i ON i.organization_id=l.organization_id AND i.contact_id=l.contact_id JOIN public.oa_payments p ON p.organization_id=i.organization_id AND p.invoice_id=i.id WHERE ${scoped} AND i.status<>'draft' AND p.status IN ('succeeded','refunded')`]
  ];
  return [
+  ...(includeMembershipPeriods?[`DO $period$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' THEN RAISE EXCEPTION 'Disposable membership history required'; END IF; END $period$;`]:[]),
   ...(includeGuestRetail?[`DO $guest$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' THEN RAISE EXCEPTION 'Disposable guest history required'; END IF; END $guest$;`]:[]),
   ...(includeCart?[`DO $cart$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' THEN RAISE EXCEPTION 'Disposable member draft cart required'; END IF; END $cart$;`]:[]),
   `DO $review$ BEGIN
@@ -80,6 +83,15 @@ export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCar
    `GRANT SELECT,INSERT ON oa_private.guest_retail_paid_links TO ${role};`,
    `CREATE POLICY oa_guest_paid_read ON oa_private.guest_retail_paid_links FOR SELECT TO ${role} USING (organization_id=${org});`,
    `CREATE POLICY oa_guest_paid_insert ON oa_private.guest_retail_paid_links FOR INSERT TO ${role} WITH CHECK (organization_id=${org} AND EXISTS(SELECT 1 FROM oa_private.guest_order_claimable e WHERE e.organization_id=guest_retail_paid_links.organization_id AND e.draft_id=guest_retail_paid_links.draft_id AND e.member_id=guest_retail_paid_links.member_id AND e.evidence_id=guest_retail_paid_links.evidence_id AND e.claimable) AND EXISTS(SELECT 1 FROM oa_private.history_members m WHERE m.organization_id=guest_retail_paid_links.organization_id AND m.member_id=guest_retail_paid_links.member_id AND m.active AND m.status='active'));`
+  ]:[]),
+  ...(includeMembershipPeriods?[
+   `CREATE VIEW oa_private.membership_paid_periods WITH (security_barrier=true) AS ${membershipPeriodProjectionSql(organizationId)};`,
+   `CREATE VIEW oa_private.membership_invoice_candidates WITH (security_barrier=true) AS ${membershipInvoiceCandidatesSql(organizationId)};`,
+   `REVOKE ALL ON oa_private.membership_paid_periods,oa_private.membership_invoice_candidates FROM PUBLIC;`,
+   `GRANT SELECT ON oa_private.membership_paid_periods,oa_private.membership_invoice_candidates TO ${role};`,
+   `GRANT SELECT,INSERT ON oa_private.member_period_cancellations TO ${role};`,
+   `CREATE POLICY oa_membership_cancel_read ON oa_private.member_period_cancellations FOR SELECT TO ${role} USING (organization_id=${org});`,
+   `CREATE POLICY oa_membership_cancel_insert ON oa_private.member_period_cancellations FOR INSERT TO ${role} WITH CHECK (organization_id=${org} AND EXISTS(SELECT 1 FROM oa_private.history_members m WHERE m.organization_id=member_period_cancellations.organization_id AND m.member_id=member_period_cancellations.member_id AND m.active AND m.status='active') AND EXISTS(SELECT 1 FROM oa_private.membership_paid_periods p WHERE p.organization_id=member_period_cancellations.organization_id AND p.member_id=member_period_cancellations.member_id AND p.membership_id=member_period_cancellations.membership_id AND p.evidence_id=member_period_cancellations.evidence_id AND p.cancellation_requested_at IS NULL AND member_period_cancellations.effective_at=GREATEST(p.period_end,member_period_cancellations.requested_at) AND NOT EXISTS(SELECT 1 FROM oa_private.membership_paid_periods later WHERE later.organization_id=p.organization_id AND later.membership_id=p.membership_id AND later.period_end>p.period_end)));`
   ]:[]),
   ...(includeCart?[
    `GRANT SELECT ON oa_private.member_draft_carts TO ${role};`,

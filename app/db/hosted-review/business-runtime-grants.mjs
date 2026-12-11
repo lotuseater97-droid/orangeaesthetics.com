@@ -1,6 +1,7 @@
 // Disposable review only: canonical business register access and restricted synthetic evidence.
 import {manualRefundTotalSql,manualInvoiceNetSql} from '../../lib/hosted-manual-refund-evidence.mjs';
 import {hostedExpensePaymentProofSql} from '../../lib/hosted-expense-review.mjs';
+import {applyMembershipPeriodSql,membershipSourceSql} from '../../lib/hosted-membership-periods.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function hostedBusinessReadGrantPlan({roleName,organizationId}={}){
  if(typeof roleName!=='string'||!/^oa_fixture_business_[a-f0-9]{24}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Explicit disposable business login and clinic required');
@@ -37,7 +38,8 @@ export const businessDraftInsertColumns=Object.freeze({
  oa_tasks:['organization_id','title','status','assigned_to','due_at']
 });
 export const businessDraftUpdateColumns=Object.freeze({oa_expenses:['status'],oa_idempotency_keys:['status','result_ref','result_json'],oa_tasks:['status','assigned_to']});
-export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInvoiceReview=false,includeGuestOrders=false}={}){
+export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInvoiceReview=false,includeGuestOrders=false,includeMembershipPeriods=false}={}){
+ if(typeof includeMembershipPeriods!=='boolean'||includeMembershipPeriods&&!includeInvoiceReview)throw TypeError('Membership period review requires invoice review');
  if(typeof includeGuestOrders!=='boolean'||includeGuestOrders&&!includeInvoiceReview)throw TypeError('Guest order evidence requires invoice review');
  if(typeof includeInvoiceReview!=='boolean')throw TypeError('Explicit invoice review flag required');
  if(typeof roleName!=='string'||!/^oa_fixture_businesswrite_[a-f0-9]{24}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Explicit disposable draft login and clinic required');
@@ -50,7 +52,7 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInv
   oa_invoices:scope+" AND status='draft' AND balance_cents=total_cents",
   oa_invoice_lines:scope+" AND EXISTS(SELECT 1 FROM public.oa_invoices i WHERE i.organization_id=oa_invoice_lines.organization_id AND i.id=oa_invoice_lines.invoice_id AND i.status='draft')",
   oa_idempotency_keys:scope+" AND status='pending'",
-  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign'))"+(includeInvoiceReview?" OR (entity_type='invoice' AND action IN ('reviewed_transition'"+(includeGuestOrders?",'reviewed_guest_order'":"")+")) OR (entity_type='payment' AND action IN ('recorded_manual_receipt','reviewed_manual_recognition','reviewed_manual_refund')) OR (entity_type='expense' AND action IN ('reviewed_expense_payment','reviewed_expense_date','reviewed_expense_classification','reviewed_supplier_match','reviewed_supplier_release','reviewed_payroll_match'))":"")+")",
+  oa_audit_events:scope+" AND ((entity_type IN ('invoice','vendor') AND action='create') OR (entity_type='expense' AND action IN ('create','transition')) OR (entity_type='task' AND action IN ('create','transition','reassign'))"+(includeInvoiceReview?" OR (entity_type='invoice' AND action IN ('reviewed_transition'"+(includeGuestOrders?",'reviewed_guest_order'":"")+(includeMembershipPeriods?",'reviewed_membership_period'":"")+")) OR (entity_type='payment' AND action IN ('recorded_manual_receipt','reviewed_manual_recognition','reviewed_manual_refund')) OR (entity_type='expense' AND action IN ('reviewed_expense_payment','reviewed_expense_date','reviewed_expense_classification','reviewed_supplier_match','reviewed_supplier_release','reviewed_payroll_match'))":"")+")",
   oa_vendors:scope+" AND name LIKE 'Demo: %'",
   oa_tasks:scope+" AND status='open' AND title LIKE 'Demo: %' AND (assigned_to IS NULL OR EXISTS(SELECT 1 FROM public.oa_team_members m WHERE m.organization_id=oa_tasks.organization_id AND m.user_id=oa_tasks.assigned_to AND m.active AND m.role IN ('manager','clinician','ma')))"
  };
@@ -74,6 +76,14 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInv
  `CREATE POLICY oa_business_draft_expense_update ON public.oa_expenses FOR UPDATE TO ${role} USING (${scope} AND (status IN ('draft','submitted','rejected')${includeInvoiceReview?` OR (status='approved' AND ${expensePaidProof})`:''})) WITH CHECK (${scope} AND ${includeInvoiceReview?`((status IN ('draft','submitted','approved','rejected') AND NOT ${expensePaidProof}) OR (status='paid' AND ${expensePaidProof}))`:"status IN ('draft','submitted','approved','rejected')"});`,
  `CREATE POLICY oa_business_draft_idempotency_finish ON public.oa_idempotency_keys FOR UPDATE TO ${role} USING (${scope} AND status='pending') WITH CHECK (${scope} AND status='committed');`,
  `CREATE POLICY oa_business_task_update ON public.oa_tasks FOR UPDATE TO ${role} USING (${scope} AND status IN ('open','in_progress')) WITH CHECK (${scope} AND status IN ('open','in_progress','done','cancelled') AND (assigned_to IS NULL OR EXISTS(SELECT 1 FROM public.oa_team_members m WHERE m.organization_id=oa_tasks.organization_id AND m.user_id=oa_tasks.assigned_to AND m.role IN ('manager','clinician','ma'))));`,
+ ...(includeMembershipPeriods?[
+ `CREATE VIEW oa_private.membership_period_source WITH (security_barrier=true) AS ${membershipSourceSql(organizationId)};`,
+ `REVOKE ALL ON oa_private.membership_period_source FROM PUBLIC;`,
+ `GRANT SELECT ON oa_private.membership_period_source,oa_private.membership_paid_periods TO ${role};`,
+ applyMembershipPeriodSql(organizationId,roleName),
+ `REVOKE ALL ON FUNCTION oa_private.apply_synthetic_membership_period(uuid) FROM PUBLIC,anon,authenticated;`,
+ `GRANT EXECUTE ON FUNCTION oa_private.apply_synthetic_membership_period(uuid) TO ${role};`
+ ]:[]),
  ...(includeGuestOrders?[
  `CREATE VIEW oa_private.guest_order_source WITH (security_barrier=true) AS SELECT organization_id,id,contact_id,items,subtotal_cents FROM oa_private.guest_retail_drafts WHERE organization_id=${org};`,
  `REVOKE ALL ON oa_private.guest_order_source FROM PUBLIC;`,

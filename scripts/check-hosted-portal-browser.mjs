@@ -49,7 +49,7 @@ try{
   try{
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    origin='https://127.0.0.1:'+server.address().port;
-   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,guestRetail:true});
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,guestRetail:true,membershipPeriods:true});
    await db.query("INSERT INTO public.oa_vendors(organization_id,name) VALUES($1,'Demo supplier')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_tasks(organization_id,title) VALUES($1,'Demo review task')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-draft','Demo draft service',5000,true)",[f.ids.org]);
@@ -374,6 +374,29 @@ try{
    assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind'='guest_order_evidence'")).rows[0].n,1);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.guest_retail_paid_links')).rows[0].n,1);
    await layout(owner);await layout(member);
+   await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'membership_wellness','Synthetic Wellness',9900,true)",[f.ids.org]);
+   const membershipInvoiceCreated=await guestReviewPost('/api/business/invoices',{customer_id:f.ids.contact,currency:'USD',line_items:[{code:'membership_wellness',quantity:1}],reviewed:true});
+   assert.equal(membershipInvoiceCreated.status,200);const membershipInvoiceId=membershipInvoiceCreated.json.record.id;
+   assert.equal((await guestReviewPost('/api/business/invoices/'+membershipInvoiceId+'/transition',{expected_status:'draft',to:'issued',review_note:'Invented membership invoice',reviewed:true})).status,200);
+   assert.equal((await guestReviewPost('/api/business/invoices/'+membershipInvoiceId+'/receipt',{expected_balance_cents:9900,amount_cents:9900,method:'cash',review_note:'Invented already received membership receipt',reviewed:true})).status,200);
+   await go(owner,'membershipReview');
+   const membershipReviewRow=owner.locator('tbody tr').filter({hasText:'Synthetic member'}).first();
+   await membershipReviewRow.getByText('Review history',{exact:true}).click();
+   await membershipReviewRow.getByText('Review membership paid period',{exact:true}).click();
+   await membershipReviewRow.getByLabel('Membership settlement invoice').selectOption(membershipInvoiceId);
+   await membershipReviewRow.getByLabel('Membership period review note').fill('Reviewed exact invented membership settlement');
+   await membershipReviewRow.getByLabel('I reviewed the fictional membership invoice and original receipt evidence.').check();
+   await membershipReviewRow.getByRole('button',{name:'Save reviewed membership period',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   await go(member,'membership');assert.match(await member.locator('#content').innerText(),/Verified synthetic settlement/);
+   await member.getByLabel('I request cancellation of future synthetic renewals. Historical credits are retained.').check();
+   await member.getByRole('button',{name:'Request future renewal cancellation',exact:true}).click();await wait(member,'Synthetic action saved.');
+   assert.match(await member.locator('#content').innerText(),/Future renewal cancellation retained/);
+   await member.reload();await wait(member,'Hosted review records loaded.');await go(member,'membership');
+   assert.match(await member.locator('#content').innerText(),/Future renewal cancellation retained/);
+   await go(member,'benefits');assert.match(await member.locator('#content').innerText(),/synthetic membership paid period/i);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.benefit_grants')).rows[0].n,1);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.member_period_cancellations')).rows[0].n,1);
+   await layout(owner);await layout(member);
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);
@@ -436,17 +459,17 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.appointment_arrivals WHERE appointment_id=$1',[booked[0].id])).rows[0].n,1);
    assert.deepEqual((await db.query('SELECT service_request_id,status FROM oa_private.callback_notification_outbox')).rows,notice);
    await layout(publicPage);
-   assert.deepEqual((await db.query('SELECT invoice_id FROM public.oa_payments ORDER BY invoice_id')).rows.map(x=>x.invoice_id),[manualInvoice,guestInvoiceId].sort()); // exactly the two deliberate synthetic receipts; callback creates none
+   assert.deepEqual((await db.query('SELECT invoice_id FROM public.oa_payments ORDER BY invoice_id')).rows.map(x=>x.invoice_id),[manualInvoice,guestInvoiceId,membershipInvoiceId].sort()); // exactly the three deliberate synthetic receipts; callback creates none
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,canonicalSyntheticMembershipPeriodAndCancellation:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history, canonical synthetic paid membership period and retained cancellation.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

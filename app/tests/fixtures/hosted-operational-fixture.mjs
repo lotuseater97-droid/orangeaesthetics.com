@@ -12,7 +12,8 @@ import {createPostgresTransactionRunner} from '../../lib/postgres-transaction-ru
 import {businessLocalTime} from '../../lib/business-local-time.mjs';
 const u=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const i=Object.freeze({org:u(1),other:u(2),owner:u(3),clinician:u(5),ma:u(6),contact:u(10),a1:u(50),room:u(60)});
-export async function seedHostedOperationalFixture({db,allowedOrigin,at=Date.now(),browserWindows=false,publicIntake=false,businessRecords=false,businessDrafts=false,invoiceReview=false,memberCart=false,guestRetail=false}={}){
+export async function seedHostedOperationalFixture({db,allowedOrigin,at=Date.now(),browserWindows=false,publicIntake=false,businessRecords=false,businessDrafts=false,invoiceReview=false,memberCart=false,guestRetail=false,membershipPeriods=false}={}){
+ if(membershipPeriods&&!invoiceReview)throw Error('Membership periods require synthetic invoice review');
  if(invoiceReview&&!businessDrafts)throw Error('Invoice review requires draft writer');
  if(db?.mode!=='disposable-postgres'||db.schemaMode!=='hosted-operational-candidate'||!/^oa_fixture_[a-z0-9_]+$/.test(db.database??''))throw Error('Dedicated disposable combined fixture required');
  if(businessDrafts&&!businessRecords)throw Error('Draft review requires business records');
@@ -36,16 +37,16 @@ export async function seedHostedOperationalFixture({db,allowedOrigin,at=Date.now
  await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
   for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org,includeScheduling:true,includePublicIntake:publicIntake,includeGuestRetail:guestRetail,includeGuestOrders:guestRetail&&invoiceReview}))await query(sql);
   for(const sql of hostedCheckinGrantPlan({roleName:db.checkinRole,scheduleRoleName:db.runtimeRole,organizationId:i.org}))await query(sql);
-  for(const sql of hostedMemberHistoryGrantPlan({roleName:db.historyRole,organizationId:i.org,includeCart:memberCart,includeGuestRetail:guestRetail,includeGuestOrders:guestRetail&&invoiceReview}))await query(sql);
+  for(const sql of hostedMemberHistoryGrantPlan({roleName:db.historyRole,organizationId:i.org,includeCart:memberCart,includeGuestRetail:guestRetail,includeGuestOrders:guestRetail&&invoiceReview,includeMembershipPeriods:membershipPeriods}))await query(sql);
   for(const sql of hostedRetailGrantPlan({roleName:db.retailRole,organizationId:i.org}))await query(sql);
   for(const sql of hostedStaffTimeGrantPlan({roleName:db.timeRole,organizationId:i.org}))await query(sql);
   if(businessRecords)for(const sql of hostedBusinessReadGrantPlan({roleName:db.businessRole,organizationId:i.org}))await query(sql);
-  if(businessDrafts)for(const sql of hostedBusinessDraftGrantPlan({roleName:db.businessWriteRole,organizationId:i.org,includeInvoiceReview:invoiceReview,includeGuestOrders:guestRetail&&invoiceReview}))await query(sql);
+  if(businessDrafts)for(const sql of hostedBusinessDraftGrantPlan({roleName:db.businessWriteRole,organizationId:i.org,includeInvoiceReview:invoiceReview,includeGuestOrders:guestRetail&&invoiceReview,includeMembershipPeriods:membershipPeriods}))await query(sql);
  });
  const databases={callback:{pool:db.runtimePool,roleName:db.runtimeRole},checkin:{pool:db.checkinPool,roleName:db.checkinRole},history:{pool:db.historyPool,roleName:db.historyRole},retail:{pool:db.retailPool,roleName:db.retailRole},time:{pool:db.timePool,roleName:db.timeRole},...(businessRecords?{business:{pool:db.businessPool,roleName:db.businessRole}}:{}),...(businessDrafts?{businessWrite:{pool:db.businessWritePool,roleName:db.businessWriteRole}}:{})};
  const bookDate=businessLocalTime(at+86400000).slice(0,10);
  const schedulePolicy={services:[{code:'consult',label:'Consultation',duration_minutes:60,callback_codes:['laser']}],resources:[{code:'room_a',label:'Provider A / Room A',provider_id:i.clinician,room_id:i.room,service_codes:['consult'],windows:browserWindows?[{date:bookDate,start:'09:00',end:'16:00'}]:[]}]};
- const configuration={mode:'review_candidate',database:db.database,databases,organizationId:i.org,allowedOrigin,workforce:{issuer,audience:'workforce',jwksUrl:issuer+'/jwks',keySet:publicKey},member:{issuer,audience:'member',jwksUrl:issuer+'/jwks',keySet:publicKey},schedulePolicy,now:()=>at,allowSyntheticPublicIntake:publicIntake,allowSyntheticInvoiceReview:invoiceReview,allowSyntheticMemberCart:memberCart,allowSyntheticGuestRetail:guestRetail};
+ const configuration={mode:'review_candidate',database:db.database,databases,organizationId:i.org,allowedOrigin,workforce:{issuer,audience:'workforce',jwksUrl:issuer+'/jwks',keySet:publicKey},member:{issuer,audience:'member',jwksUrl:issuer+'/jwks',keySet:publicKey},schedulePolicy,now:()=>at,allowSyntheticPublicIntake:publicIntake,allowSyntheticInvoiceReview:invoiceReview,allowSyntheticMemberCart:memberCart,allowSyntheticGuestRetail:guestRetail,allowSyntheticMembershipPeriods:membershipPeriods};
 
  return {configuration,databases,issue,memberId,catalog,sku,at,bookDate,issuer,ids:{...i,medicalAssistant:u(302)}};
 }

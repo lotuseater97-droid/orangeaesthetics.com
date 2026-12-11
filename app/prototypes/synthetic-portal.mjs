@@ -707,13 +707,28 @@ function renderSchedule(data){
  p.append(el('p','Up to '+data.limit+' requests for the chosen date. Reservation conflicts are checked on the server. Declining or cancelling releases the sample resources.','fine'));
 }
 
+function renderSyntheticMembershipPeriods(parent,data,{member=false}={}){
+ if(!data.synthetic_membership_periods_enabled)return;
+ const periods=data.synthetic_membership_periods;
+ parent.append(el('h3','Reviewed synthetic membership periods'),el('p','Retained invoice-backed period history. Provider billing, redemption, clinical clearance and forfeiture remain disabled.','fine'));
+ if(!periods.length)parent.append(el('p','No reviewed paid membership periods.','fine'));
+ table(parent,['Plan','Period start','Period end','Original amount','Recorded credits','Current settlement'],periods.map(p=>[human(p.plan_code),textDate(p.period_start),textDate(p.period_end),money(p.total_cents),p.quantity,p.current_settlement_verified?'Verified synthetic settlement':'Refund or settlement review required']));
+ if(!data.synthetic_membership_periods_complete)parent.append(el('p','First 50 retained periods shown.','fine'));
+ const latest=periods[0];
+ if(latest?.cancellation_requested_at)parent.append(el('p','Future renewal cancellation retained, effective '+textDate(latest.cancellation_effective_at)+'. Historical credits remain recorded.','fine'));
+ else if(member&&latest){
+  const review=el('input'),label=el('label','I request cancellation of future synthetic renewals. Historical credits are retained. ');review.type='checkbox';label.append(review);
+  parent.append(label,action('Request future renewal cancellation',()=>{if(!review.checked){setStatus('Review the cancellation request first.');return;}beginWrite('/api/member/membership/cancel-period',{membership_id:latest.membership_id,reviewed:true});}));
+ }
+}
 function renderRecordedMemberDashboard(name,d,requests){
  const safety=panel('Hosted candidate — recorded history only');
  safety.append(el('p','Billing, redemption and automatic expiration remain disabled. Recorded payments and unused quantities are not treatment authorization. No actual payment processing or clinical clearance.','fine'));
  const qty=v=>v===null?'Review required':v;
  if(name==='membership'){
   const p=panel('Membership options');table(p,['Plan','Monthly reference price','Included IV entitlement','Eligible discount'],d.plans.map(x=>[x.name,money(x.price_cents),x.credits,x.discount_percent+'%']));
-  const h=panel('Recorded subscriptions');table(h,['Plan','Status','Period start','Period end','Payment review'],d.subscriptions.map(s=>[human(s.plan),chip(s.state),textDate(s.period_start),textDate(s.period_end),s.period_review?'Missing or invalid period':'Not independently verified']));
+  const h=panel('Recorded subscriptions');table(h,['Plan','Status','Period start','Period end','Payment review'],d.subscriptions.map(s=>[human(s.plan),chip(s.state),textDate(s.period_start),textDate(s.period_end),s.period_review?'Missing or invalid period':'Provider not independently verified']));
+  if(d.synthetic_membership_periods_enabled){const p=panel('Synthetic paid period history');renderSyntheticMembershipPeriods(p,d,{member:true});}
  }else if(name==='benefits'){
   const p=panel('Retained entitlement history'),grid=el('div','','metrics');
   metric(grid,'Recorded unused quantity',qty(d.recorded_unused_quantity));metric(grid,'Unused quantity from recorded paid orders',qty(d.recorded_paid_order_unused_quantity));metric(grid,'Redemption available',d.available_credits);
@@ -732,11 +747,19 @@ function renderRecordedMemberDashboard(name,d,requests){
 }
 function renderRecordedMembershipReview(data){
  const p=panel('Recorded membership administration');
- p.append(el('p','Owner read-only review of canonical member history. No billing, credit issue, redemption, expiration or clinical authorization.','fine'));
+ p.append(el('p','Owner review of canonical member history. When explicitly enabled, reviewed fictional receipts can record synthetic paid periods and retained grants. No actual billing, redemption, expiration or clinical authorization.','fine'));
  table(p,['Member','Account status','Recorded plans','Unused quantity','Payment review','History'],data.records.map(r=>{
   const details=el('details');details.append(el('summary','Review history'));
   table(details,['Plan','State','Period end','Payment'],r.subscriptions.map(s=>[human(s.plan),chip(s.state),textDate(s.period_end),'Unverified']));
   table(details,['Source','Benefit','Quantity','Used','Remaining','Recorded expiry','Payment state'],r.grants.map(g=>[human(g.source),g.catalog_name??human(g.plan??'unclassified'),g.quantity,g.used,g.remaining===null?'Review required':g.remaining,textDate(g.proposed_expiry),human(g.payment_state)]));
+  renderSyntheticMembershipPeriods(details,r);
+  if(r.synthetic_membership_periods_enabled&&r.active&&r.status==='active'&&r.membership_invoice_candidates?.length){
+   const controls=el('details');controls.append(el('summary','Review membership paid period'),el('p','Select an already recorded, exact membership-only invoice. The server independently verifies original settlement, prior periods and member identity. No funds move.','fine'));
+   const invoice=timeSelect('Membership settlement invoice',[['','Choose existing invoice'],...r.membership_invoice_candidates.map(v=>[v.invoice_id,human(v.plan)+' · '+money(v.total_cents)+' · '+v.invoice_id.slice(-8)])]);
+   const note=timeInput('text','Membership period review note'),check=el('input'),label=el('label','I reviewed the fictional membership invoice and original receipt evidence. ');note.maxLength=240;check.type='checkbox';label.append(check);
+   controls.append(invoice,note,label,action('Save reviewed membership period',()=>{if(!invoice.value||!note.value.trim()||!check.checked){setStatus('Review the existing membership settlement evidence first.');return;}beginWrite('/api/business/members/'+r.member_id+'/paid-period',{invoice_id:invoice.value,review_note:note.value,reviewed:true});}));details.append(controls);
+   if(!r.membership_invoice_candidates_complete)details.append(el('p','First 20 invoice candidates shown.','fine'));
+  }
   return [r.username,human(r.status),r.subscriptions.map(s=>human(s.plan)).join(', ')||'None',r.recorded_unused_quantity===null?'Review required':r.recorded_unused_quantity,r.payment_review?'Review required':'No pending flag',details];
  }));
  if(!data.complete)p.append(el('p','Showing up to 50 accounts and 50 records per history. No clinic-wide totals.','fine'));
@@ -1620,7 +1643,7 @@ async function show(name,message=''){
  }catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}content.replaceChildren();setStatus(errorText(e));}
  finally{if(stamp===epoch)lock(false);}
 }
-const canSubmitWrite=path=>role==='owner'||hostedReview&&role==='manager'&&hostedRegisterWrites&&typeof path==='string'&&/^\/api\/business\/tasks(?:\/[0-9a-f-]+\/(?:transition|reassign))?$/.test(path);
+const canSubmitWrite=path=>role==='owner'||hostedReview&&role==='member'&&path==='/api/member/membership/cancel-period'||hostedReview&&role==='manager'&&hostedRegisterWrites&&typeof path==='string'&&/^\/api\/business\/tasks(?:\/[0-9a-f-]+\/(?:transition|reassign))?$/.test(path);
 function beginWrite(path,body){if(!canSubmitWrite(path)||busy||pending)return;pending={path,body,key:crypto.randomUUID()};submitWrite();}
 async function submitWrite(){
  if(busy||!pending||!canSubmitWrite(pending.path))return;

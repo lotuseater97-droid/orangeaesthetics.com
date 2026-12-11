@@ -3,6 +3,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createLocalMembershipLedger} from './local-membership-ledger.mjs';
+import {nextMonth} from '../lib/membership-period-policy.mjs';
 import {postCommerceSettlement,markCommerceFullyRefunded} from './local-commerce-posting.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
 import {parseVerifiedStripeEvent} from '../lib/webhook-signature.mjs';
@@ -13,11 +14,6 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const plans=new Map(JSON.parse(readFileSync(new URL('../catalog.json',import.meta.url),'utf8')).memberships.map(p=>[p.code,p]));
 const day=86400000;
-function nextMonth(ms){
- const a=new Date(ms),d=a.getUTCDate();a.setUTCDate(1);a.setUTCMonth(a.getUTCMonth()+1);
- const end=new Date(a);end.setUTCMonth(end.getUTCMonth()+1);end.setUTCDate(0);
- a.setUTCDate(Math.min(d,end.getUTCDate()));return a.toISOString();
-}
 const view=o=>({id:o.id,invoice_ref:o.invoice_ref,plan:o.plan_code,amount_cents:o.amount_cents,credit_quantity:o.credit_quantity,state:o.state,payment_source:o.payment_source,period_start:o.period_start,period_end:o.period_end,mode:'synthetic_test',clinical_clearance:'not_granted'});
 export function createLocalMembershipPayment({db,secret,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof secret!=='string'||!/^fixture_[a-f0-9]{64}$/.test(secret)||typeof now!=='function')throw TypeError('Explicit disposable membership payment configuration required');

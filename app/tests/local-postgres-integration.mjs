@@ -1601,3 +1601,108 @@ test('canonical immutable guest order evidence requires exact retained settlemen
  assert.equal((await q('SELECT count(*)::int AS n FROM oa_private.guest_retail_paid_links')).rows[0].n,1);
  for(const table of ['orange_app.orders','orange_app.payment_events','orange_app.benefit_grants','orange_app.redemptions','public.oa_inventory_movements'])assert.equal((await q('SELECT count(*)::int AS n FROM '+table)).rows[0].n,0);
 });
+
+test('canonical synthetic membership paid periods require settled evidence and retain renewal, cancellation and refunded grant history',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ let clock=Date.UTC(2026,0,31,12);
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',at:clock,businessRecords:true,businessDrafts:true,invoiceReview:true,membershipPeriods:true}),q=db.query,org=f.ids.org,origin=f.configuration.allowedOrigin;
+ const otherId=u(350),otherContact=u(351),foreignId=u(352),foreignContact=u(353);
+ for(const [id,contact,clinic,subject] of [[otherId,otherContact,org,'period-other'],[foreignId,foreignContact,f.ids.other,'period-foreign']]){
+  await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Synthetic other membership')",[contact,clinic]);
+  await q("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,$2,'Synthetic other membership','active')",[id,subject]);
+  await q('INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)',[clinic,id,contact,f.issuer]);
+ }
+ await q("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'membership_wellness','Synthetic Wellness',9900,true),($1,'membership_elite','Synthetic Elite',39900,true),($1,'demo-unrelated','Synthetic unrelated service',9900,true)",[org]);
+ const config={...f.configuration,now:()=>clock},app=await createHostedOperationalApplication(config);
+ await assert.rejects(()=>createHostedOperationalApplication({...config,allowSyntheticMembershipPeriods:false}));
+ const owner=await f.issue('owner'),manager=await f.issue('manager');
+ let member=await f.issue('member','member',false,'session-a');
+ const session=async(id,subject,sid,clinic=org)=>{
+  await q('INSERT INTO oa_private.checkin_sessions(organization_id,member_id,session_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5)',[clinic,id,hashHostedSession({issuer:f.issuer,audience:'member',subject,sid}),new Date(clock-1000),new Date(clock+300000)]);
+  return f.issue(subject,'member',false,sid);
+ };
+ let other=await session(otherId,'period-other','session-other'),foreign=await session(foreignId,'period-foreign','session-foreign',f.ids.other);
+ async function call(path,token,body,key=randomUUID(),extra={},target=app){
+  const headers={...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin,'content-type':'application/json',...(path.startsWith('/api/business/')?{'idempotency-key':key}:{})}),...extra};
+  const res=await target.handle(new Request(origin+path,{method:body===undefined?'GET':'POST',headers,...(body===undefined?{}:{body:JSON.stringify(body)})}));
+  return {status:res.status,json:await res.json()};
+ }
+ const base='/api/business/invoices',period=id=>'/api/business/members/'+id+'/paid-period',cancel='/api/member/membership/cancel-period',dashboard='/api/member/dashboard';
+ const body=invoice=>({invoice_id:invoice,review_note:'Reviewed exact invented membership period settlement',reviewed:true});
+ const makeInvoice=async(contact,code='membership_wellness')=>{
+  const x=await call(base,owner,{customer_id:contact,currency:'USD',line_items:[{code,quantity:1}],reviewed:true});assert.equal(x.status,200);return x.json.record.id;
+ };
+ const issue=async invoice=>assert.equal((await call(base+'/'+invoice+'/transition',owner,{expected_status:'draft',to:'issued',review_note:'Reviewed fictional membership invoice',reviewed:true})).status,200);
+ const receipt=async(invoice,amount,balance)=>{
+  const x=await call(base+'/'+invoice+'/receipt',owner,{expected_balance_cents:balance,amount_cents:amount,method:'cash',review_note:'Already received invented evidence',reviewed:true});assert.equal(x.status,200);return x.json.record.payment_id;
+ };
+ const settled=async(contact,code='membership_wellness',amount=9900)=>{const invoice=await makeInvoice(contact,code);await issue(invoice);const payment=await receipt(invoice,amount,amount);return {invoice,payment};};
+ const refund=async(payment,amount=9900)=>{
+  const path='/api/business/receipts/'+payment;
+  const recognition=await call(path+'/recognition',owner,{expected_review_id:null,expected_amount_cents:amount,earned_cents:0,review_note:'Reviewed invented deferred membership funds',reviewed:true});assert.equal(recognition.status,200);
+  const correction=await call(path+'/refund-evidence',owner,{expected_review_id:recognition.json.record.review_id,expected_amount_cents:amount,expected_refunded_cents:0,amount_cents:amount,earned_refund_cents:0,receivable_reopened:true,review_note:'Reviewed already returned invented membership funds',reviewed:true});assert.equal(correction.status,200);
+ };
+ const inv=await makeInvoice(f.ids.contact);
+ for(const token of [member,null])assert.equal((await call(period(f.memberId),token,body(inv))).status,401);
+ assert.equal((await call(period(f.memberId),manager,body(inv))).status,403);
+ assert.equal((await call(period(f.memberId),owner,body(inv),randomUUID(),{origin:'https://other.example.invalid'})).status,403);
+ assert.equal((await call(period(f.memberId),owner,{...body(inv),reviewed:false})).status,400);
+ assert.equal((await call(period(f.memberId),owner,body(inv))).status,409);
+ await issue(inv);await receipt(inv,3000,9900);
+ assert.equal((await call(period(f.memberId),owner,body(inv))).status,409);
+ await receipt(inv,6900,6900);
+ assert.equal((await call(period(otherId),owner,body(inv))).status,409);
+ assert.equal((await call(period(foreignId),owner,body(inv))).status,404);
+ const wrong=await settled(f.ids.contact,'demo-unrelated');
+ assert.equal((await call(period(f.memberId),owner,body(wrong.invoice))).status,409);
+ const unproved=(await q("INSERT INTO public.oa_invoices(organization_id,contact_id,status,currency,total_cents,balance_cents) VALUES($1,$2,'paid','USD',9900,0) RETURNING id",[org,f.ids.contact])).rows[0].id;
+ await q("INSERT INTO public.oa_payments(organization_id,invoice_id,amount_cents,method,status) VALUES($1,$2,9900,'cash','succeeded')",[org,unproved]);
+ assert.equal((await call(period(f.memberId),owner,body(unproved))).status,409);
+ const paidBefore=(await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n;
+ const key=randomUUID(),replay=await Promise.all([call(period(f.memberId),owner,body(inv),key),call(period(f.memberId),owner,body(inv),key)]);
+ assert.equal(replay[0].status,200);assert.deepEqual(replay[0],replay[1]);const first=replay[0].json.record;
+ assert.equal(first.plan,'wellness');assert.equal(first.credit_quantity,1);assert.equal(first.total_cents,9900);assert.equal(first.period_start,'2026-01-31T12:00:00.000Z');assert.equal(first.period_end,'2026-02-28T12:00:00.000Z');assert.equal(first.receipts.length,2);assert.equal(first.redemption,'disabled');assert.equal(first.expirationApproved,false);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,paidBefore);
+ assert.equal((await call(period(f.memberId),owner,body(inv))).status,409);
+ assert.equal((await call(period(f.memberId),owner,{...body(inv),review_note:'Different invented review'},key)).status,409);
+ let own=(await call(dashboard,member)).json.dashboard;
+ assert.equal(own.synthetic_membership_periods.length,1);assert.equal(own.synthetic_membership_periods[0].current_settlement_verified,true);assert.equal(own.grants[0].payment_state,'synthetic_membership_paid_period');assert.equal(own.available_credits,0);assert.equal(own.recorded_unused_quantity,1);
+ assert.deepEqual((await call(dashboard,other)).json.dashboard.synthetic_membership_periods,[]);
+ assert.equal((await call(dashboard,foreign)).status,401);
+ const secondMember=await settled(otherContact,'membership_elite',39900);
+ const secondProof=await call(period(otherId),owner,body(secondMember.invoice));assert.equal(secondProof.status,200);assert.equal(secondProof.json.record.credit_quantity,2);
+ await refund(secondMember.payment,39900);
+ let otherHistory=(await call(dashboard,other)).json.dashboard;assert.equal(otherHistory.synthetic_membership_periods[0].current_settlement_verified,false);assert.equal(otherHistory.recorded_unused_quantity,2);assert.equal(otherHistory.grants[0].payment_state,'synthetic_membership_refund_review');assert.equal(otherHistory.available_credits,0);
+ const renewal=await settled(f.ids.contact),otherRenewal=await settled(otherContact,'membership_elite',39900),changedPlan=await settled(f.ids.contact,'membership_elite',39900);
+ assert.equal((await call(period(f.memberId),owner,body(renewal.invoice))).status,409);
+ clock=Date.parse(first.period_end);
+ member=await session(f.memberId,'member','session-renewal');other=await session(otherId,'period-other','session-other-renewal');
+ assert.equal((await call(period(otherId),owner,body(otherRenewal.invoice))).status,409);
+ assert.equal((await call(period(f.memberId),owner,body(changedPlan.invoice))).status,409);
+ const next=await call(period(f.memberId),owner,body(renewal.invoice));assert.equal(next.status,200);const second=next.json.record;
+ assert.equal(second.membership_id,first.membership_id);assert.notEqual(second.grant_id,first.grant_id);assert.equal(second.period_start,first.period_end);assert.equal(second.period_end,'2026-03-28T12:00:00.000Z');
+ own=(await call(dashboard,member)).json.dashboard;assert.equal(own.synthetic_membership_periods.length,2);assert.equal(own.recorded_unused_quantity,2);assert.equal(own.available_credits,0);
+ assert.equal((await call(cancel,other,{membership_id:first.membership_id,reviewed:true})).status,404);
+ assert.equal((await call(cancel,manager,{membership_id:first.membership_id,reviewed:true})).status,401);
+ assert.equal((await call(cancel,member,{membership_id:first.membership_id,reviewed:false})).status,400);
+ const cancellation=await call(cancel,member,{membership_id:first.membership_id,reviewed:true});assert.equal(cancellation.status,200);assert.equal(cancellation.json.cancellation.effective_at,second.period_end);
+ assert.deepEqual(await call(cancel,member,{membership_id:first.membership_id,reviewed:true}),cancellation);
+ const third=await settled(f.ids.contact);
+ clock=Date.parse(second.period_end);member=await session(f.memberId,'member','session-cancelled');
+ assert.equal((await call(period(f.memberId),owner,body(third.invoice))).status,409);
+ await refund(renewal.payment);
+ own=(await call(dashboard,member)).json.dashboard;
+ assert.equal(own.synthetic_membership_periods.length,2);assert.equal(own.synthetic_membership_periods[0].current_settlement_verified,false);assert.equal(own.synthetic_membership_periods[1].current_settlement_verified,true);assert.equal(own.synthetic_membership_periods[0].cancellation_effective_at,second.period_end);
+ assert.equal(own.recorded_unused_quantity,2);assert.equal(own.available_credits,0);assert.ok(own.grants.every(g=>g.expired===false));
+ assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.memberships WHERE member_id=$1',[f.memberId])).rows[0].n,1);
+ assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.benefit_grants WHERE member_id=$1',[f.memberId])).rows[0].n,2);
+ assert.equal((await q('SELECT count(*)::int AS n FROM oa_private.member_period_cancellations')).rows[0].n,1);
+ for(const sql of ['SELECT * FROM orange_app.memberships','SELECT * FROM orange_app.benefit_grants','SELECT oa_private.apply_synthetic_membership_period(gen_random_uuid())','UPDATE oa_private.member_period_cancellations SET effective_at=now()'])await assert.rejects(()=>db.historyPool.query(sql),{code:'42501'});
+ await assert.rejects(()=>db.businessWritePool.query("UPDATE orange_app.benefit_grants SET quantity=99"),{code:'42501'});
+ await assert.rejects(()=>db.businessWritePool.query("SELECT oa_private.apply_synthetic_membership_period(gen_random_uuid())"),{code:'42501'});
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.member_period_cancellations')),{code:'42501'});
+ const restarted=await createHostedOperationalApplication(config);assert.deepEqual((await call(dashboard,member,undefined,randomUUID(),{},restarted)).json.dashboard.synthetic_membership_periods,own.synthetic_membership_periods);
+ await q('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2 AND revoked_at IS NULL',[org,f.memberId,new Date(clock)]);
+ assert.equal((await call(cancel,member,{membership_id:first.membership_id,reviewed:true})).status,401);
+ for(const table of ['orange_app.orders','orange_app.payment_events','orange_app.redemptions'])assert.equal((await q('SELECT count(*)::int AS n FROM '+table)).rows[0].n,0);
+});

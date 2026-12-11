@@ -6,6 +6,7 @@ import {projectRecordedGrant} from './benefit-history.mjs';
 import {projectCart,validateCartCommand,nextCartSelections} from './member-cart-policy.mjs';
 import {guestProofHash} from './guest-retail-policy.mjs';
 import {manualInvoiceReviewLockKey} from './business-register-policy.mjs';
+import {membershipPeriodLockKey} from './hosted-membership-periods.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -23,7 +24,8 @@ const viewQueries=Object.freeze({
  invoices:'SELECT id,status,total_cents,balance_cents,currency,created_at FROM oa_private.history_invoices WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51',
  receipts:'SELECT id,invoice_id,amount_cents,status,created_at FROM oa_private.history_receipts WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51'
 });
-export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticGuestOrders=false}={}){
+export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticGuestOrders=false,allowSyntheticMembershipPeriods=false}={}){
+ if(typeof allowSyntheticMembershipPeriods!=='boolean')throw TypeError('Explicit membership period review flag required');
  if(typeof allowSyntheticGuestOrders!=='boolean'||allowSyntheticGuestOrders&&!allowSyntheticGuestRetail)throw TypeError('Explicit paid guest history review requires guest draft review');
  if(typeof allowSyntheticGuestRetail!=='boolean')throw TypeError('Explicit guest history review flag required');
  if(typeof allowSyntheticMemberCart!=='boolean')throw TypeError('Explicit draft cart review flag required');
@@ -42,14 +44,24 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
   const review=membershipOverview({member_id:id,subscriptions:valid,grants:[],redemptions:[],now:at,expirationApproved:false});
   const byId=new Map(review.subscriptions.map(s=>[s.id,s]));
   const subscriptions=subs.map(s=>({id:s.id,plan:s.plan_code,state:s.state,period_start:s.period_start,period_end:s.period_end,payment_verified:false,period_review:!byId.has(s.id),eligible:false}));
-  const grants=records.grants.map(g=>projectRecordedGrant({...g,valid_from:iso(g.valid_from),expires_at:iso(g.expires_at)},at));
+  const periodRows=allowSyntheticMembershipPeriods?(await q('SELECT evidence_id,membership_id,grant_id,invoice_id,plan_code,period_start,period_end,total_cents,quantity,line,receipts,recorded_at,current_invoice_status,current_balance_cents,current_settlement_verified,cancellation_requested_at,cancellation_effective_at FROM oa_private.membership_paid_periods WHERE organization_id=$1 AND member_id=$2 ORDER BY period_end DESC,evidence_id LIMIT 51',[org,id])).rows:[];
+  const periods=periodRows.slice(0,50).map(p=>({...p,period_start:iso(p.period_start),period_end:iso(p.period_end),total_cents:cents(p.total_cents),current_balance_cents:cents(p.current_balance_cents),cancellation_requested_at:iso(p.cancellation_requested_at),cancellation_effective_at:iso(p.cancellation_effective_at),synthetic:true,billing:'disabled',redemption:'disabled'}));
+  const byGrant=new Map(periods.map(p=>[p.grant_id,p]));
+  const grants=records.grants.map(g=>{
+   const period=byGrant.get(g.id);
+   return projectRecordedGrant({...g,...(period?{payment_state:period.current_settlement_verified?'synthetic_membership_paid_period':'synthetic_membership_refund_review'}:{}),valid_from:iso(g.valid_from),expires_at:iso(g.expires_at)},at);
+  });
   const known=grants.filter(g=>!g.source_review&&g.remaining!==null);
   const total=complete.grants&&known.length===grants.length?known.reduce((sum,g)=>sum+g.remaining,0):null;
   if(total!==null&&!Number.isSafeInteger(total))throw Error('Invalid total grant balance');
   const paid=complete.grants&&known.length===grants.length?known.filter(g=>g.payment_state==='paid_order_recorded').reduce((sum,g)=>sum+g.remaining,0):null;
-  const result={subscriptions,grants,recorded_unused_quantity:total,recorded_paid_order_unused_quantity:paid,available_credits:0,
+  const result={subscriptions,grants,synthetic_membership_periods_enabled:allowSyntheticMembershipPeriods,synthetic_membership_periods:periods,synthetic_membership_periods_complete:periodRows.length<=50,recorded_unused_quantity:total,recorded_paid_order_unused_quantity:paid,available_credits:0,
    payment_review:review.requires_payment_review||subscriptions.some(s=>s.period_review||s.state==='active')||grants.some(g=>g.source_review||g.payment_state!=='paid_order_recorded'),
    history_complete:Object.values(complete).every(Boolean),complete_sections:complete,history_limit:50};
+  if(allowSyntheticMembershipPeriods&&!full){
+   const candidates=(await q('SELECT invoice_id,plan,total_cents,created_at FROM oa_private.membership_invoice_candidates WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,invoice_id LIMIT 21',[org,id])).rows;
+   result.membership_invoice_candidates=candidates.slice(0,20).map(v=>({...v,total_cents:cents(v.total_cents),created_at:iso(v.created_at)}));result.membership_invoice_candidates_complete=candidates.length<=20;
+  }
   if(full)Object.assign(result,{
    redemptions:records.redemptions.map(r=>({...r,redeemed_at:iso(r.redeemed_at)})),
    orders:records.orders.map(o=>({...o,total_cents:cents(o.total_cents),created_at:iso(o.created_at),lines_complete:o.line_count<=100,lines:o.lines.map(l=>({...l,unit_price_cents:cents(l.unit_price_cents)}))})),
@@ -109,6 +121,21 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
    return projectCart(updated[0]);
   });
  }
+ async function cancelMembershipPeriod(actor,{membership_id,reviewed}={}){
+  if(!allowSyntheticMembershipPeriods)fail('NOT_FOUND','Synthetic membership cancellation unavailable');
+  if(!uuid.test(membership_id??'')||reviewed!==true)fail('VALIDATION','Explicit membership cancellation request required');
+  return withMemberWrite(actor,async(q,id)=>{
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[membershipPeriodLockKey(org,id)]);
+   const {stamp}=await activeSession(q,actor);
+   const latest=(await q('SELECT evidence_id,period_end,cancellation_requested_at,cancellation_effective_at FROM oa_private.membership_paid_periods WHERE organization_id=$1 AND member_id=$2 AND membership_id=$3 ORDER BY period_end DESC,evidence_id LIMIT 1',[org,id,membership_id])).rows[0];
+   if(!latest)fail('NOT_FOUND','Own reviewed membership unavailable');
+   if(latest.cancellation_requested_at!==null)return {membership_id,requested_at:iso(latest.cancellation_requested_at),effective_at:iso(latest.cancellation_effective_at),synthetic:true,billing:'disabled'};
+   const effective=new Date(Math.max(+stamp,+latest.period_end));
+   const inserted=(await q('INSERT INTO oa_private.member_period_cancellations(organization_id,member_id,membership_id,evidence_id,requested_at,effective_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING requested_at,effective_at',[org,id,membership_id,latest.evidence_id,stamp,effective])).rows[0];
+   if(!inserted)fail('CONFLICT','Cancellation could not be retained');
+   return {membership_id,requested_at:iso(inserted.requested_at),effective_at:iso(inserted.effective_at),synthetic:true,billing:'disabled'};
+  });
+ }
  async function guestLink(actor,{draft_id,checkout_token,reviewed}={}){
   if(!allowSyntheticGuestRetail)fail('NOT_FOUND','Guest history unavailable');
   if(!uuid.test(draft_id??'')||reviewed!==true)fail('VALIDATION','Reviewed private draft code required');
@@ -154,5 +181,5 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
    return {records:rows.slice(0,50).map(r=>({id:r.id,items:r.items,reference_subtotal_cents:r.subtotal_cents,created_at:iso(r.created_at),linked_at:iso(r.linked_at),status:'draft_only'})),complete:rows.length<=50,paid_history_enabled:allowSyntheticGuestOrders,purchases:purchases.slice(0,50).map(r=>({draft_id:r.draft_id,evidence_id:r.evidence_id,invoice_id:r.invoice_id,currency:'USD',status:'paid_at_review',total_cents:cents(r.total_cents),lines:r.lines,receipts:r.receipts,recorded_at:r.recorded_at,purchase_linked_at:iso(r.purchase_linked_at),current_invoice_status:r.current_invoice_status,current_balance_cents:cents(r.current_balance_cents),current_settlement_verified:r.claimable===true,synthetic:true})),purchase_history_complete:purchases.length<=50,identity_merged:false,email_verified:false,marketing_eligible:false,payment:'disabled'};
   });
  }
- return Object.freeze({dashboard,review,verifySession,cartRead,cartChange,guestLink,guestPaidLink,guestHistory});
+ return Object.freeze({dashboard,review,verifySession,cartRead,cartChange,guestLink,guestPaidLink,guestHistory,cancelMembershipPeriod});
 }
