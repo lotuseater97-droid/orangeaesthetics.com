@@ -6,7 +6,19 @@
 
 **Independent development: continue. Custom-only product release: NOT READY.** Existing synthetic foundations are well tested. Three own model families have actual trained artifacts, but there is no validated full speech-to-understanding-to-approved-response-to-speech conversation, and model quality is not accepted. A successful training or export run is not proof of caller accuracy. The current own-model/resource decisions supersede historical Vosk/Piper/Whisper design and fixed component allocations. Do not replace the current safe prototype with unready learned components.
 
-## Fifth continuation evidence reconciliation — 2026-12-11 UTC
+## Sixth continuation evidence reconciliation — 2026-12-11 UTC
+
+Targeted evidence update only; no repeat broad audit.
+
+| Area | Verified evidence | Remaining gap |
+|---|---|---|
+| Hearing | v3 3200 actual steps,36.95% original PER,258/1008 exact; compact1280 actual steps,340/1680 new v4 exact; actual full v3/v4 train coverage. V3 fusion24.26% PER and101/5470 exact,0 authored/frozen exact. | Hierarchical48743385671 in progress (Learn larger temporal context on complete retained bilingual train partitions); compact fusion48749746472 in progress (Compare exact acoustic model with and without unchanged phone prior); false/wrong proposals and novel recognition unresolved; no promotion. |
+| Data | ES v5 1646 native/5792 conditions,112 authored train+24 authored held-only; complete source hashes verified. | English48748604393 in progress (Generate disjoint expanded native and independently authored held utterances); v5 neural ingestion/coverage pending, synthetic not human/V9. |
+| Context | v6 24 epochs,1440/1692,198/288 fifth; third63/144 regressed; targeted Spanish competing-request correction verified zero/7932 negatives. | Strict gate false; retain preferred v3, sixth held now regression, further unfamiliar dialogue open. |
+| Voice | v7 768 English-only steps,171809 residual parameters; exact Spanish parity on162 inputs and33/33 frozen WAVs; EN timing3/4 improved, proxy77.96%. | Human voice and actual complete intelligibility not accepted; older timing mixed. Preserve exact Windows lab and previous versions. |
+| Recovery/regression | Requested and latest code regressions passed; eleven new original archives and separate ES corpus verified. | Active outputs and durable owner storage/restore pending. |
+
+## Fifth continuation evidence reconciliation — 2026-12-11 UTC (archived)
 
 Targeted reconciliation only, no repeat comprehensive audit.
 

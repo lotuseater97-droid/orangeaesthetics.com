@@ -2,7 +2,28 @@
 
 Purpose: retain exact independently trained model/data lineage and avoid recreating successful work. Current baseline evidence: [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md), detailed internal hashes in [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md). All are synthetic-only training/development artifacts. No release-ready bundle, actual patient data, or approval to redistribute source voices. All listed current artifacts confirmed available and unexpired in GitHub Actions at audit. **Original artifacts expire on 2026-12-24 UTC, newer artifacts on 2026-12-24–25 UTC (14-day CI retention); Git commits retain code and recorded hashes, NOT these large files.** No permanent external archive or paid storage was verified/created. Copy critical archives before expiry to an already authorized local backup or other existing approved no-paid storage. Do not commit large binaries, publish a release or create paid infrastructure just for retention.
 
-## Fifth continuation verified recovery — 2026-12-11 UTC
+## Sixth continuation verified recovery — 2026-12-11 UTC
+
+Original ZIPs downloaded and SHA256/CRC verified; exact inner weights, optimizer, corpus/held/split and ONNX hashes checked. CI expires Dec25 UTC; durable owner backup/restore unconfirmed.
+
+| Run | Artifact ID | Role | SHA256 |
+|---|---:|---|---|
+|48741132333|16502511139|Completed v3 hearing weights/optimizer/split and evaluations|4cff90026ea6cfcfd24f5a39f7cb494aca53a531e526796ebd0a5e2cb73ace18|
+|48747016331|16501763114|Completed compact v4 hearing weights/optimizer/split and evaluations|bd18a94fea3c1e37c30d94ed98276cc5db363aee2eb32a2c39ca6b84d8f93003|
+|48748349968|16501852899|Exact v3 acoustic+frozen phone prior comparison|81a660b8b0c46380990a75648e0517d4fa4f184631249acbb5fa8dfc51d1121c|
+|48748604393|16501737652|Complete ES v5 train and held corpus|1c849c54afc328b71915894eeb5897ee9eca9dc41b0b069d5e3fbdb3a4cf7fb7|
+|48749229937|16502088312|Context v6 train and all held data|6b66d81c92badd8628c6dbcaacde648977b6ccb00af1db015e1bbadc049bd9db|
+|48749229937|16502108555|Context v6 candidate weights/optimizer, strict gate false|5a0673ad09ee2d299085d5148a1723cdc47850db15f0016542bac15302915f59|
+|48749640282|16502308148|Exact v6 candidate and corrected competing-intent evidence|a7daff47e29b64aa044e0877455fa6b24dd2e8fced3695e9d5b2309929b0aff3|
+|48748997254|16503180375|Voice v7 frozen backbone, new EN adapter, optimizer, retained phase|7bf542de180805661354dad1eabab9e829d56a61229b560074be328841c44698|
+|48748997254|16503165343|Voice v7 ONNX export|01e2fea95671783f82b71d3e6793d44e8418a4b6c9a9959ec288c7964b6a8198|
+|48748997254|16503140696|Voice v7 v2 held comparisons|3f59004090b6953d4e888fd4aa5e2c4e51ea87b568cee5b69828825c8be5084c|
+|48748997254|16503076132|Voice v7 older held and53 approved WAVs|8e3b0b6abc6acdecea8e61a23c8cd3abf837092f4780134df16340d9a413dab3|
+|48748997254|16502709660|Frozen generated waveform proxy, Spanish33/33 identical|549a809f3dc7d61c5f1403060a6bafcea407232e0fdda9252bb6a5fce2576b81|
+
+Owner-download Orange-Aesthetics-Receptionist-Recovery-20261211-Sixth.zip139460575 bytes SHA256 0f4420887ef577bfe63c554c2ae52073444f188271aad2902dd4a24b759e997b contains eleven original archives plus recovery manifest. Separate complete ES oa-question-v5-expand-es.zip367495433 bytes retained. Preserve earlier backups and exact verified Windows package. Active hierarchy48743385671, EN v5 corpus48748604393 and compact fusion48749746472 final artifacts not yet verified. No promotion or held learning.
+
+## Fifth continuation verified recovery — 2026-12-11 UTC (archived)
 
 Original ZIPs downloaded, outer SHA/CRC and relevant internal hashes checked; exact model/optimizer/export and corpus plan/partition evidence retained. CI expires Dec25 UTC; owner durable backup/restore unconfirmed.
 
