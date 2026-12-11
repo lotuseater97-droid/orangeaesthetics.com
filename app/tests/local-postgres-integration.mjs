@@ -1491,3 +1491,113 @@ test('canonical guest draft capture, separate preference and durable suppression
  assert.equal((await call(history,winner)).status,401);assert.equal((await call(link,winner,proof)).status,401);
  for(const table of ['orange_app.orders','orange_app.payment_events','orange_app.benefit_grants','orange_app.redemptions','public.oa_payments','public.oa_invoices'])assert.equal((await q('SELECT count(*)::int AS n FROM '+table)).rows[0].n,0);
 });
+
+test('canonical immutable guest order evidence requires exact retained settlement and separate authenticated paid history permission',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',businessRecords:true,businessDrafts:true,invoiceReview:true,guestRetail:true}),q=db.query,org=f.ids.org,origin=f.configuration.allowedOrigin;
+ const second=u(340),secondContact=u(341),foreign=u(342),foreignContact=u(343);
+ for(const [id,contact,clinic,subject,sid] of [[second,secondContact,org,'guest-purchase-two','session-two'],[foreign,foreignContact,f.ids.other,'guest-purchase-foreign','session-foreign']]){
+  await q("INSERT INTO public.oa_contacts(id,organization_id,display_name,email) VALUES($1,$2,'Synthetic other member','demo-purchase@example.invalid')",[contact,clinic]);
+  await q("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,$2,'Synthetic other member','active')",[id,subject]);
+  await q('INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)',[clinic,id,contact,f.issuer]);
+  await q('INSERT INTO oa_private.checkin_sessions(organization_id,member_id,session_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5)',[clinic,id,hashHostedSession({issuer:f.issuer,audience:'member',subject,sid}),new Date(f.at-1000),new Date(f.at+300000)]);
+ }
+ await q("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,$2,'Synthetic retained skincare',29000,true),($1,'demo-mismatched-retail','Unrelated reviewed line',58000,true)",[org,f.sku]);
+ const app=await createHostedOperationalApplication(f.configuration),owner=await f.issue('owner'),manager=await f.issue('manager'),member=await f.issue('member','member',false,'session-a'),other=await f.issue('guest-purchase-two','member',false,'session-two'),foreignToken=await f.issue('guest-purchase-foreign','member',false,'session-foreign');
+ async function call(path,token,body,key=randomUUID(),target=app,extra={}){
+  const headers={...(token?{authorization:'Bearer '+token}:{}),...(body===undefined?{}:{origin,'content-type':'application/json',...(path.startsWith('/api/business/')?{'idempotency-key':key}:{})}),...extra};
+  const res=await target.handle(new Request(origin+path,{method:body===undefined?'GET':'POST',headers,...(body===undefined?{}:{body:JSON.stringify(body)})}));
+  return {status:res.status,json:await res.json()};
+ }
+ const base='/api/business/invoices',capture='/api/guest-retail/checkout',link='/api/member/guest-retail/link',paid='/api/member/guest-retail/paid-link',history='/api/member/guest-retail';
+ const proof=(draft,token)=>({draft_id:draft,checkout_token:token,reviewed:true});
+ const order=draft=>'/api/business/guest-retail/'+draft+'/order-evidence';
+ const payload=invoice=>({invoice_id:invoice,review_note:'Reviewed exact synthetic guest settlement',reviewed:true});
+ const makeDraft=async(token)=>{
+  const result=await call(capture,null,{request_id:randomUUID(),first_name:'Demo',last_name:'Customer Purchase',email:'demo-purchase@example.invalid',items:[[f.sku,2]],email_marketing:false,checkout_token:token});
+  assert.equal(result.status,200);
+  const id=result.json.draft.id;
+  return {id,contact:(await q('SELECT contact_id FROM oa_private.guest_retail_drafts WHERE organization_id=$1 AND id=$2',[org,id])).rows[0].contact_id};
+ };
+ const makeInvoice=async(contact,code=f.sku,quantity=2)=>{
+  const result=await call(base,owner,{customer_id:contact,currency:'USD',line_items:[{code,quantity}],reviewed:true});assert.equal(result.status,200);
+  return result.json.record.id;
+ };
+ const issue=async invoice=>assert.equal((await call(base+'/'+invoice+'/transition',owner,{expected_status:'draft',to:'issued',review_note:'Reviewed fictional invoice',reviewed:true})).status,200);
+ const receipt=async(invoice,amount,balance)=>{
+  const result=await call(base+'/'+invoice+'/receipt',owner,{expected_balance_cents:balance,amount_cents:amount,method:'cash',review_note:'Already received invented evidence',reviewed:true});assert.equal(result.status,200);
+  return result.json.record.payment_id;
+ };
+ const returnFunds=async payment=>{
+  const path='/api/business/receipts/'+payment;
+  const recognition=await call(path+'/recognition',owner,{expected_review_id:null,expected_amount_cents:29000,earned_cents:20000,review_note:'Reviewed invented recognition',reviewed:true});assert.equal(recognition.status,200);
+  const correction=await call(path+'/refund-evidence',owner,{expected_review_id:recognition.json.record.review_id,expected_amount_cents:29000,expected_refunded_cents:0,amount_cents:1000,earned_refund_cents:1000,receivable_reopened:true,review_note:'Reviewed already returned invented funds',reviewed:true});assert.equal(correction.status,200);
+ };
+ const token='d'.repeat(64),d=await makeDraft(token),privateProof=proof(d.id,token);
+ assert.notEqual(d.contact,secondContact);
+ assert.equal((await call(link,member,privateProof)).status,200);
+ assert.equal((await call(paid,member,privateProof)).status,409);
+ const inv=await makeInvoice(d.contact);
+ for(const role of [manager])assert.equal((await call(order(d.id),role,payload(inv))).status,403);
+ for(const role of [member,null])assert.equal((await call(order(d.id),role,payload(inv))).status,401);
+ assert.equal((await call(order(d.id),owner,payload(inv),randomUUID(),app,{origin:'https://other.example.invalid'})).status,403);
+ assert.equal((await call(order(d.id),owner,payload(inv))).status,409);
+ assert.equal((await call(order(d.id),owner,{...payload(inv),reviewed:false})).status,400);
+ await issue(inv);
+ const first=await receipt(inv,29000,58000);
+ assert.equal((await call(order(d.id),owner,payload(inv))).status,409);
+ const last=await receipt(inv,29000,29000);
+ const wrong=await makeInvoice(d.contact,'demo-mismatched-retail',1);await issue(wrong);await receipt(wrong,58000,58000);
+ assert.equal((await call(order(d.id),owner,payload(wrong))).status,409);
+ const unrelated=await makeInvoice(secondContact);await issue(unrelated);await receipt(unrelated,58000,58000);
+ assert.equal((await call(order(d.id),owner,payload(unrelated))).status,409);
+ const unproved=(await q("INSERT INTO public.oa_invoices(organization_id,contact_id,status,currency,total_cents,balance_cents) VALUES($1,$2,'paid','USD',58000,0) RETURNING id",[org,d.contact])).rows[0].id;
+ await q("INSERT INTO public.oa_payments(organization_id,invoice_id,amount_cents,method,status) VALUES($1,$2,58000,'cash','succeeded')",[org,unproved]);
+ assert.equal((await call(order(d.id),owner,payload(unproved))).status,409);
+ const before=(await q("SELECT count(*)::int AS n FROM public.oa_payments")).rows[0].n;
+ const key=randomUUID(),saved=await Promise.all([call(order(d.id),owner,payload(inv),key),call(order(d.id),owner,payload(inv),key)]);
+ assert.equal(saved[0].status,200);assert.deepEqual(saved[0],saved[1]);
+ const record=saved[0].json.record;assert.equal(record.status,'paid_at_review');assert.equal(record.total_cents,58000);assert.equal(record.payment_execution,'disabled');
+ assert.equal(record.lines.length,1);assert.equal(record.lines[0].sku,f.sku);assert.equal(record.lines[0].quantity,2);assert.equal(record.lines[0].unit_price_cents,29000);assert.equal(record.lines[0].total_cents,58000);
+ assert.deepEqual(record.receipts.map(r=>r.payment_id).sort(),[first,last].sort());
+ assert.ok(!Object.hasOwn(record,'review_note')&&!Object.hasOwn(record,'actor_id'));
+ assert.equal((await call(order(d.id),owner,payload(inv))).status,409);
+ assert.equal((await call(order(d.id),owner,{...payload(inv),review_note:'Changed evidence'},key)).status,409);
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_payments")).rows[0].n,before);
+ const listing=(await call('/api/owner/guest-retail',owner)).json;
+ assert.equal(listing.records[0].purchase_evidence_id,record.id);assert.equal(listing.records[0].current_invoice_status,'paid');assert.equal(listing.eligible_recipients,0);
+ assert.deepEqual((await call(history,member)).json.history.purchases,[]);
+ assert.deepEqual((await call(history,other)).json.history.purchases,[]);
+ assert.equal((await call(paid,member,{...privateProof,checkout_token:'e'.repeat(64)})).status,404);
+ assert.equal((await call(paid,other,privateProof)).status,409);
+ assert.equal((await call(paid,foreignToken,privateProof)).status,401);
+ assert.equal((await call(paid,member,{...privateProof,reviewed:false})).status,400);
+ const linked=await Promise.all([call(paid,member,privateProof),call(paid,member,privateProof)]);
+ assert.equal(linked[0].status,200);assert.deepEqual(linked[0],linked[1]);assert.equal(linked[0].json.link.status,'linked_paid_history');
+ let purchases=(await call(history,member)).json.history.purchases;
+ assert.equal(purchases.length,1);assert.equal(purchases[0].evidence_id,record.id);assert.equal(purchases[0].current_settlement_verified,true);
+ assert.deepEqual(purchases[0].lines,record.lines);assert.deepEqual(purchases[0].receipts,record.receipts);
+ assert.equal(JSON.stringify(purchases).includes('demo-purchase@example.invalid'),false);assert.equal(JSON.stringify(purchases).includes(token),false);
+ const original=(await q('SELECT result_json FROM public.oa_idempotency_keys WHERE id=$1',[record.id])).rows[0].result_json;
+ const update=await db.businessWritePool.query("UPDATE public.oa_idempotency_keys SET result_json='{}'::jsonb WHERE id=$1 RETURNING id",[record.id]);assert.equal(update.rowCount,0);
+ await assert.rejects(()=>db.historyPool.query("UPDATE oa_private.guest_retail_paid_links SET member_id=gen_random_uuid()"),{code:'42501'});
+ await assert.rejects(()=>db.historyPool.query("SELECT * FROM public.oa_payments"),{code:'42501'});
+ await assert.rejects(()=>db.runtimePool.query("SELECT * FROM oa_private.guest_paid_history"),{code:'42501'});
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.guest_retail_paid_links')),{code:'42501'});
+ await returnFunds(first);
+ purchases=(await call(history,member)).json.history.purchases;
+ assert.equal(purchases.length,1);assert.equal(purchases[0].current_settlement_verified,false);assert.equal(purchases[0].current_invoice_status,'partially_paid');assert.equal(purchases[0].current_balance_cents,1000);assert.equal(purchases[0].total_cents,58000);
+ assert.deepEqual(purchases[0].lines,record.lines);assert.deepEqual(purchases[0].receipts,record.receipts);
+ assert.deepEqual((await q('SELECT result_json FROM public.oa_idempotency_keys WHERE id=$1',[record.id])).rows[0].result_json,original);
+ const secondToken='f'.repeat(64),d2=await makeDraft(secondToken),proof2=proof(d2.id,secondToken);assert.equal((await call(link,other,proof2)).status,200);
+ const invoice2=await makeInvoice(d2.contact);await issue(invoice2);const payment2=await receipt(invoice2,29000,58000);await receipt(invoice2,29000,29000);
+ assert.equal((await call(order(d2.id),owner,payload(invoice2))).status,200);
+ await returnFunds(payment2);
+ assert.equal((await call(paid,other,proof2)).status,409);assert.deepEqual((await call(history,other)).json.history.purchases,[]);
+ const restarted=await createHostedOperationalApplication(f.configuration);
+ assert.deepEqual((await call(history,member,undefined,randomUUID(),restarted)).json.history.purchases,purchases);
+ await q('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[org,f.memberId,new Date(f.at)]);
+ assert.equal((await call(history,member)).status,401);assert.equal((await call(paid,member,privateProof)).status,401);
+ assert.equal((await q('SELECT count(*)::int AS n FROM oa_private.guest_retail_paid_links')).rows[0].n,1);
+ for(const table of ['orange_app.orders','orange_app.payment_events','orange_app.benefit_grants','orange_app.redemptions','public.oa_inventory_movements'])assert.equal((await q('SELECT count(*)::int AS n FROM '+table)).rows[0].n,0);
+});

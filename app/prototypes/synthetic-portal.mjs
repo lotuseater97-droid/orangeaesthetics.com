@@ -1244,7 +1244,7 @@ function renderCustomers(data){
  const p=panel('Guest retail contacts');
  const search=timeInput('text','Find guest contact or order',data.search??'');search.maxLength=80;p.append(search,action('Search guest contacts',()=>{guestSearch=search.value.trim();guestOffset=0;show('customers');}),action('Clear guest search',()=>{guestSearch='';guestOffset=0;show('customers');}));
  const grid=el('div','','metrics');metric(grid,'Displayed guest contacts',data.records.length);metric(grid,'Marketing-ready recipients',data.eligible_recipients);p.append(grid);
- p.append(el('p',hostedReview?'Canonical fictional guest contacts and optional draft links, not verified identities or paid orders. No campaigns, email delivery or clinical information. Requested preferences are not permission to send.':'Demo contact records and linked simulated purchases, not verified identities. No campaigns, SMS, email delivery, account linking or clinical information. A requested email preference is not permission to send until verification and review.','fine'));
+ p.append(el('p',hostedReview?'Canonical fictional guest contacts and separate reviewed purchase evidence, not verified identities. No campaigns, email delivery or clinical information. Requested preferences are not permission to send.':'Demo contact records and linked simulated purchases, not verified identities. No campaigns, SMS, email delivery, account linking or clinical information. A requested email preference is not permission to send until verification and review.','fine'));
  table(p,['Name','Email','Reference subtotal','Purchase status',hostedReview?'Draft account link':'Order / invoice','Email preference','Recorded','Action'],data.records.map(r=>{
   const b=action('Suppress email',async()=>{
    if(busy)return;const stamp=++epoch;lock(true);
@@ -1254,7 +1254,17 @@ function renderCustomers(data){
    finally{if(stamp===epoch)lock(false);}
    if(stamp===epoch)await show('customers',message);
   });b.disabled=r.email_preference==='suppressed';
-  return [r.first_name+' '+r.last_name,r.email,money(r.reference_subtotal_cents),chip(r.status),hostedReview?(r.account_linked?'Linked draft only':'Unlinked'):(r.order_id?r.order_id.slice(-8)+' / '+(r.invoice_id?.slice(-8)??'—'):'—'),chip(r.email_preference),textDate(r.preference_recorded_at),b];
+  const controls=el('div');controls.append(b);
+  if(hostedReview&&data.purchase_review_enabled){
+   if(r.purchase_evidence_id){controls.append(el('p','Retained paid-at-review evidence '+r.purchase_evidence_id.slice(-8)+'. Current invoice: '+human(r.current_invoice_status)+'; outstanding '+money(r.current_balance_cents)+'.','fine'));}
+   else if(r.invoice_candidates?.length){
+    const details=el('details');details.append(el('summary','Review guest order evidence'),el('p','Only an existing fully reconciled, exact-price retail invoice can qualify. This records history; it does not charge or fulfill.','fine'));
+    const invoice=timeSelect('Guest settlement invoice',[['','Choose existing invoice'],...r.invoice_candidates.map(v=>[v.invoice_id,v.invoice_id.slice(-8)+' · '+money(Number(v.total_cents))])]);
+    const note=timeInput('text','Guest purchase review note'),check=el('input'),label=el('label','I reviewed the exact fictional guest invoice and original receipt evidence. ');note.maxLength=240;check.type='checkbox';label.append(check);
+    details.append(invoice,note,label,action('Save immutable guest order evidence',()=>{if(!invoice.value||!note.value.trim()||!check.checked){setStatus('Review the existing guest settlement evidence first.');return;}beginWrite('/api/business/guest-retail/'+r.id+'/order-evidence',{invoice_id:invoice.value,review_note:note.value,reviewed:true});}));controls.append(details);
+   }
+  }
+  return [r.first_name+' '+r.last_name,r.email,money(r.reference_subtotal_cents),chip(r.status),hostedReview?(r.account_linked?'Linked draft only':'Unlinked'):(r.order_id?r.order_id.slice(-8)+' / '+(r.invoice_id?.slice(-8)??'—'):'—'),chip(r.email_preference),textDate(r.preference_recorded_at),controls];
  }));
  p.append(el('p','Up to '+data.limit+' guest submissions per page. Unverified repeated addresses are not merged into accounts. Suppression persists across subsequent requests.','fine'));
  pageButtons(p,data.offset,data.next_offset,100,n=>{guestOffset=n;show('customers');});
@@ -1273,6 +1283,32 @@ function renderHostedGuestHistory(data){
   if(!review.checked||!/^[a-f0-9-]{36}\.[a-f0-9]{64}$/.test(raw)){setStatus('Enter the private draft code and acknowledge the history link.');return;}
   const [draft_id,checkout_token]=raw.split('.'),stamp=++epoch;lock(true);setStatus('Linking fictional guest draft…');let message='';
   try{const {link}=await api('/api/member/guest-retail/link',{method:'POST',body:{draft_id,checkout_token,reviewed:true}});if(link.status!=='linked_draft_only')throw Error('Unexpected link');code.value='';message='Guest draft linked. Email remains unverified.';}
+  catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}message=errorText(e);}
+  finally{if(stamp===epoch)lock(false);}
+  if(stamp===epoch)await show('guestHistory',message);
+ }));
+}
+function renderGuestPaidHistory(data){
+ if(!data.paid_history_enabled)return;
+ const p=panel('Separately linked guest purchase evidence');
+ p.append(el('p','Fictional historical invoice and receipt snapshots only. A draft link does not grant paid history. Current invoice status is shown separately; no payment or treatment is authorized.','fine'));
+ if(data.purchases.length===0)p.append(el('p','No paid guest history linked.','fine'));
+ for(const purchase of data.purchases){
+  const detail=el('details');detail.append(el('summary','Paid at review · '+money(purchase.total_cents)),el('p','Invoice '+purchase.invoice_id.slice(-8)+' · Current invoice: '+human(purchase.current_invoice_status)+' · Outstanding '+money(purchase.current_balance_cents)),el('p',purchase.current_settlement_verified?'Original settlement remains verified.':'Original snapshot retained; current settlement is not fully verified.','fine'));
+  table(detail,['Item','Qty','Unit price','Total'],purchase.lines.map(l=>[l.description,l.quantity,money(l.unit_price_cents),money(l.total_cents)]));
+  table(detail,['Receipt','Recorded amount','Method'],purchase.receipts.map(r=>[r.payment_id.slice(-8),money(r.amount_cents),human(r.method)]));
+  p.append(detail);
+ }
+ if(!data.purchase_history_complete)p.append(el('p','Showing most recent 50 purchase links.','fine'));
+ const code=el('textarea');code.rows=3;code.maxLength=101;code.autocomplete='off';code.spellcheck=false;
+ field(p,'Private paid guest draft code','hosted-guest-paid-code',code);
+ const label=el('label',' I explicitly request this verified guest purchase history.'),review=el('input');review.type='checkbox';label.prepend(review);p.append(label);
+ p.append(action('Link verified guest purchase',async()=>{
+  if(busy)return;
+  const raw=code.value.trim();
+  if(!review.checked||!/^[a-f0-9-]{36}\.[a-f0-9]{64}$/.test(raw)){setStatus('Enter the private draft code and acknowledge the paid history link.');return;}
+  const [draft_id,checkout_token]=raw.split('.'),stamp=++epoch;lock(true);setStatus('Linking verified fictional purchase…');let message='';
+  try{const {link}=await api('/api/member/guest-retail/paid-link',{method:'POST',body:{draft_id,checkout_token,reviewed:true}});if(link.status!=='linked_paid_history')throw Error('Unexpected purchase link');code.value='';message='Verified guest purchase history linked.';}
   catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}message=errorText(e);}
   finally{if(stamp===epoch)lock(false);}
   if(stamp===epoch)await show('guestHistory',message);
@@ -1514,7 +1550,7 @@ function renderHostedRegister(name,data,options){
 }
 async function showHosted(name){
  if(name==='customers'){const data=await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset}));return {render:()=>renderCustomers(data)};}
- if(name==='guestHistory'){const {history}=await api('/api/member/guest-retail');return {render:()=>renderHostedGuestHistory(history)};}
+ if(name==='guestHistory'){const {history}=await api('/api/member/guest-retail');return {render:()=>{renderHostedGuestHistory(history);renderGuestPaidHistory(history);}};}
  if(name==='cart'){const {cart}=await api('/api/member/cart');return {render:()=>renderCart(cart,{records:[]},null)};}
  if(name==='overview'){const {report}=await api('/api/owner/financial-report?period=month');return {render:()=>periodControls({today:report.today,month:report})};}
  if(Object.hasOwn(hostedBusinessCollections,name)){

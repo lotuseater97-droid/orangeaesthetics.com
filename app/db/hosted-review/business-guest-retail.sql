@@ -46,10 +46,22 @@ CREATE TABLE oa_private.guest_retail_links (
  FOREIGN KEY(organization_id,draft_id) REFERENCES oa_private.guest_retail_drafts(organization_id,id),
  FOREIGN KEY(organization_id,member_id) REFERENCES oa_private.member_business_links(organization_id,member_id)
 );
+-- Separate explicit paid-history permission; no identity merge and no order or money write.
+CREATE TABLE oa_private.guest_retail_paid_links (
+ organization_id uuid NOT NULL,
+ draft_id uuid NOT NULL,
+ member_id uuid NOT NULL,
+ evidence_id uuid NOT NULL REFERENCES public.oa_idempotency_keys(id),
+ linked_at timestamptz NOT NULL,
+ PRIMARY KEY(organization_id,draft_id),
+ UNIQUE(organization_id,evidence_id),
+ FOREIGN KEY(organization_id,draft_id) REFERENCES oa_private.guest_retail_links(organization_id,draft_id),
+ FOREIGN KEY(organization_id,member_id) REFERENCES oa_private.member_business_links(organization_id,member_id)
+);
 DO $guest$
 DECLARE name text;
 BEGIN
- FOREACH name IN ARRAY ARRAY['guest_retail_drafts','guest_retail_preferences','guest_retail_suppressions','guest_retail_links'] LOOP
+ FOREACH name IN ARRAY ARRAY['guest_retail_drafts','guest_retail_preferences','guest_retail_suppressions','guest_retail_links','guest_retail_paid_links'] LOOP
   EXECUTE format('ALTER TABLE oa_private.%I ENABLE ROW LEVEL SECURITY',name);
   EXECUTE format('REVOKE ALL ON oa_private.%I FROM PUBLIC,anon,authenticated',name);
  END LOOP;

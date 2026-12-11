@@ -1,7 +1,9 @@
 // Reviewed grant-plan candidate for one dedicated clinic callback runtime login.
  // Does not connect, create accounts or execute SQL. Apply only after approval, as schema owner.
+import {guestOrderProjectionSql} from '../../lib/hosted-guest-order-evidence.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduling=false,includePublicIntake=false,includeGuestRetail=false}={}){
+export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduling=false,includePublicIntake=false,includeGuestRetail=false,includeGuestOrders=false}={}){
+ if(typeof includeGuestOrders!=='boolean'||includeGuestOrders&&!includeGuestRetail)throw TypeError('Guest order review requires guest retail');
  if(typeof includeGuestRetail!=='boolean'||includeGuestRetail&&(!includeScheduling||!/^oa_fixture_runtime_[a-f0-9]{24}$/.test(roleName??'')))throw TypeError('Explicit disposable guest retail login required');
  if(typeof includePublicIntake!=='boolean'||(includePublicIntake&&!includeScheduling))throw TypeError('Explicit scheduled synthetic intake grant required');
  if(typeof includeScheduling!=='boolean')throw TypeError('Explicit scheduling grant flag required');
@@ -42,6 +44,12 @@ export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduli
   `CREATE POLICY oa_callback_guest_event_insert ON oa_private.service_request_events FOR INSERT TO ${role} WITH CHECK (${scope} AND actor_type='guest' AND actor_id=service_request_id AND from_status IS NULL AND to_status='new');`,
   `GRANT INSERT (organization_id,service_request_id,created_at) ON oa_private.callback_notification_outbox TO ${role};`,
   `CREATE POLICY oa_callback_held_notice_insert ON oa_private.callback_notification_outbox FOR INSERT TO ${role} WITH CHECK (${scope} AND status='held' AND notification_type='appointment_review_needed' AND EXISTS (SELECT 1 FROM oa_private.service_requests r WHERE r.organization_id=callback_notification_outbox.organization_id AND r.id=callback_notification_outbox.service_request_id AND r.is_guest AND r.guest_contact_id IS NOT NULL AND r.status='new'));`
+ ]:[]),
+ ...(includeGuestOrders?[
+  `CREATE VIEW oa_private.guest_order_review WITH (security_barrier=true) AS ${guestOrderProjectionSql(organizationId)};`,
+  `CREATE VIEW oa_private.guest_order_invoice_candidates WITH (security_barrier=true) AS SELECT d.organization_id,d.id AS draft_id,i.id AS invoice_id,i.total_cents,i.created_at FROM oa_private.guest_retail_drafts d JOIN public.oa_invoices i ON i.organization_id=d.organization_id AND i.contact_id=d.contact_id WHERE d.organization_id=${org} AND i.status='paid' AND i.balance_cents=0 AND i.currency='USD' AND i.total_cents=d.subtotal_cents;`,
+  `REVOKE ALL ON oa_private.guest_order_review,oa_private.guest_order_invoice_candidates FROM PUBLIC;`,
+  `GRANT SELECT ON oa_private.guest_order_review,oa_private.guest_order_invoice_candidates TO ${role};`
  ]:[]),
  ...(includeGuestRetail?[
   `GRANT INSERT (email) ON public.oa_contacts TO ${role};`,

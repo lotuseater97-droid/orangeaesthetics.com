@@ -4,7 +4,8 @@ import {BusinessError} from './business-api.mjs';
 import {validateGuestRetail,guestSearchArgs,guestDisclosureVersion,guestProofHash} from './guest-retail-policy.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
-export function createHostedGuestRetail({pool,organizationId:org,now=Date.now}={}){
+export function createHostedGuestRetail({pool,organizationId:org,now=Date.now,allowSyntheticGuestOrders=false}={}){
+ if(typeof allowSyntheticGuestOrders!=='boolean')throw TypeError('Explicit guest order review flag required');
  if(!uuid.test(org??'')||typeof now!=='function')throw TypeError('Scoped guest review configuration required');
  const run=createPostgresTransactionRunner({pool}),attempts=[];
  async function lock(q){await q('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))',['oa-hosted-guest-retail:'+org]);}
@@ -36,12 +37,14 @@ export function createHostedGuestRetail({pool,organizationId:org,now=Date.now}={
    await owner(q,actor);
    const {rows}=await q(`SELECT d.id,d.contact_id,d.first_name,d.last_name,d.email,d.subtotal_cents,d.created_at,p.requested,p.disclosure_version,p.recorded_at,
     (s.email IS NOT NULL) AS suppressed,l.member_id,l.linked_at
+    ${allowSyntheticGuestOrders?",o.evidence_id,o.invoice_id,o.current_invoice_status,o.current_balance_cents,o.recorded_at AS purchase_recorded_at,o.claimable,COALESCE((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.created_at DESC,v.invoice_id) FROM (SELECT c.invoice_id,c.total_cents,c.created_at FROM oa_private.guest_order_invoice_candidates c WHERE c.organization_id=d.organization_id AND c.draft_id=d.id ORDER BY c.created_at DESC,c.invoice_id LIMIT 20) v),'[]'::jsonb) AS invoice_candidates":""}
     FROM oa_private.guest_retail_drafts d JOIN oa_private.guest_retail_preferences p ON p.organization_id=d.organization_id AND p.draft_id=d.id
     LEFT JOIN oa_private.guest_retail_suppressions s ON s.organization_id=d.organization_id AND s.email=d.email
     LEFT JOIN oa_private.guest_retail_links l ON l.organization_id=d.organization_id AND l.draft_id=d.id
+    ${allowSyntheticGuestOrders?'LEFT JOIN oa_private.guest_order_review o ON o.organization_id=d.organization_id AND o.draft_id=d.id':''}
     WHERE d.organization_id=$1 AND ($2='' OR strpos(lower(d.email),$2)>0 OR strpos(lower(d.first_name||' '||d.last_name),$2)>0 OR strpos(d.id::text,$2)>0 OR strpos(d.contact_id::text,$2)>0)
     ORDER BY d.created_at DESC,d.id LIMIT 101 OFFSET $3`,[org,search,offset]);
-   return {records:rows.slice(0,100).map(r=>({id:r.id,contact_id:r.contact_id,first_name:r.first_name,last_name:r.last_name,email:r.email,reference_subtotal_cents:r.subtotal_cents,created_at:r.created_at.toISOString(),source:'guest_retail_checkout',status:'draft_only',order_id:null,invoice_id:null,email_verified:false,email_preference:r.suppressed?'suppressed':r.requested?'requested_pending_verification':'not_requested',requested:r.requested,disclosure_version:r.disclosure_version,preference_recorded_at:r.recorded_at.toISOString(),account_linked:r.member_id!==null,marketing_eligible:false})),eligible_recipients:0,delivery:'disabled',limit:100,complete:rows.length<=100,search,offset,next_offset:rows.length>100?offset+100:null};
+   return {records:rows.slice(0,100).map(r=>({id:r.id,contact_id:r.contact_id,first_name:r.first_name,last_name:r.last_name,email:r.email,reference_subtotal_cents:r.subtotal_cents,created_at:r.created_at.toISOString(),source:'guest_retail_checkout',status:r.evidence_id?'paid_at_review':'draft_only',order_id:null,invoice_id:r.invoice_id??null,purchase_evidence_id:r.evidence_id??null,purchase_recorded_at:r.purchase_recorded_at??null,current_invoice_status:r.current_invoice_status??null,current_balance_cents:r.current_balance_cents===undefined||r.current_balance_cents===null?null:Number(r.current_balance_cents),invoice_candidates:r.invoice_candidates??[],email_verified:false,email_preference:r.suppressed?'suppressed':r.requested?'requested_pending_verification':'not_requested',requested:r.requested,disclosure_version:r.disclosure_version,preference_recorded_at:r.recorded_at.toISOString(),account_linked:r.member_id!==null,marketing_eligible:false})),eligible_recipients:0,delivery:'disabled',purchase_review_enabled:allowSyntheticGuestOrders,limit:100,complete:rows.length<=100,search,offset,next_offset:rows.length>100?offset+100:null};
   });
  }
  async function suppress(actor,{draft_id}={}){

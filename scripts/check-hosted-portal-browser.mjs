@@ -344,6 +344,36 @@ try{
    await go(owner,'overview');assert.match(await owner.locator('#content').innerText(),/Matched gross payroll expenses\s*\$0\.00/);
    assert.match(await owner.locator('#content').innerText(),/Unmatched gross payroll expenses\s*\$20\.00/);
    await layout(owner);
+   // Complete the separately consented guest purchase journey after prior financial assertions.
+   // The fixture setup uses the existing protected invoice and reviewed receipt services.
+   const settledGuestDraft=(await db.query("SELECT id,contact_id FROM oa_private.guest_retail_drafts WHERE organization_id=$1",[f.ids.org])).rows[0];
+   await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,$2,'Synthetic skincare',29000,true)",[f.ids.org,f.sku]);
+   const guestReviewPost=async(path,body)=>owner.evaluate(async({path,body})=>{const res=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:JSON.stringify(body)});return {status:res.status,json:await res.json()};},{path,body});
+   const guestInvoiceCreated=await guestReviewPost('/api/business/invoices',{customer_id:settledGuestDraft.contact_id,currency:'USD',line_items:[{code:f.sku,quantity:2}],reviewed:true});
+   assert.equal(guestInvoiceCreated.status,200);
+   const guestInvoiceId=guestInvoiceCreated.json.record.id;
+   assert.equal((await guestReviewPost('/api/business/invoices/'+guestInvoiceId+'/transition',{expected_status:'draft',to:'issued',review_note:'Invented exact guest invoice',reviewed:true})).status,200);
+   const guestReceipt=await guestReviewPost('/api/business/invoices/'+guestInvoiceId+'/receipt',{expected_balance_cents:58000,amount_cents:58000,method:'cash',review_note:'Invented already received guest receipt',reviewed:true});
+   assert.equal(guestReceipt.status,200);
+   await go(owner,'customers');const paidGuestRow=owner.locator('tbody tr').filter({hasText:'demo-guest-review@example.invalid'});
+   await paidGuestRow.getByText('Review guest order evidence',{exact:true}).click();
+   await paidGuestRow.getByLabel('Guest settlement invoice').selectOption(guestInvoiceId);
+   await paidGuestRow.getByLabel('Guest purchase review note').fill('Reviewed exact invented guest purchase');
+   await paidGuestRow.getByLabel('I reviewed the exact fictional guest invoice and original receipt evidence.').check();
+   await paidGuestRow.getByRole('button',{name:'Save immutable guest order evidence',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   assert.match(await paidGuestRow.innerText(),/Retained paid-at-review evidence/);
+   await go(member,'guestHistory');assert.match(await member.locator('#content').innerText(),/No paid guest history linked/);
+   await member.getByLabel('Private paid guest draft code',{exact:true}).fill(privateCode);
+   await member.getByLabel('I explicitly request this verified guest purchase history.').check();
+   await member.getByRole('button',{name:'Link verified guest purchase',exact:true}).click();await wait(member,'Verified guest purchase history linked.');
+   assert.match(await member.locator('#content').innerText(),/Paid at review · \$580\.00/);
+   await member.reload();await wait(member,'Hosted review records loaded.');await go(member,'guestHistory');
+   await member.getByText('Paid at review · $580.00',{exact:true}).click();
+   assert.match(await member.locator('#content').innerText(),/Synthetic skincare/);
+   assert.match(await member.locator('#content').innerText(),/Original settlement remains verified/);
+   assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind'='guest_order_evidence'")).rows[0].n,1);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.guest_retail_paid_links')).rows[0].n,1);
+   await layout(owner);await layout(member);
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);
@@ -406,17 +436,17 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.appointment_arrivals WHERE appointment_id=$1',[booked[0].id])).rows[0].n,1);
    assert.deepEqual((await db.query('SELECT service_request_id,status FROM oa_private.callback_notification_outbox')).rows,notice);
    await layout(publicPage);
-   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,1); // exactly the deliberate synthetic receipt; public callback creates none
+   assert.deepEqual((await db.query('SELECT invoice_id FROM public.oa_payments ORDER BY invoice_id')).rows.map(x=>x.invoice_id),[manualInvoice,guestInvoiceId].sort()); // exactly the two deliberate synthetic receipts; callback creates none
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

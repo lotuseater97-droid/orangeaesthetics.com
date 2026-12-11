@@ -5,6 +5,7 @@ import {membershipOverview} from './membership-operations.mjs';
 import {projectRecordedGrant} from './benefit-history.mjs';
 import {projectCart,validateCartCommand,nextCartSelections} from './member-cart-policy.mjs';
 import {guestProofHash} from './guest-retail-policy.mjs';
+import {manualInvoiceReviewLockKey} from './business-register-policy.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -22,7 +23,8 @@ const viewQueries=Object.freeze({
  invoices:'SELECT id,status,total_cents,balance_cents,currency,created_at FROM oa_private.history_invoices WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51',
  receipts:'SELECT id,invoice_id,amount_cents,status,created_at FROM oa_private.history_receipts WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51'
 });
-export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false}={}){
+export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticGuestOrders=false}={}){
+ if(typeof allowSyntheticGuestOrders!=='boolean'||allowSyntheticGuestOrders&&!allowSyntheticGuestRetail)throw TypeError('Explicit paid guest history review requires guest draft review');
  if(typeof allowSyntheticGuestRetail!=='boolean')throw TypeError('Explicit guest history review flag required');
  if(typeof allowSyntheticMemberCart!=='boolean')throw TypeError('Explicit draft cart review flag required');
  const org=organizationId;
@@ -120,13 +122,37 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
    return {draft_id,linked_at:iso(link.linked_at),status:'linked_draft_only',identity_merged:false,email_verified:false,marketing_eligible:false,payment:'disabled'};
   });
  }
+ async function guestPaidLink(actor,{draft_id,checkout_token,reviewed}={}){
+  if(!allowSyntheticGuestOrders)fail('NOT_FOUND','Paid guest history unavailable');
+  if(!uuid.test(draft_id??'')||reviewed!==true)fail('VALIDATION','Explicit paid guest purchase review required');
+  const proof=guestProofHash(checkout_token);
+  return withMemberWrite(actor,async(q,id,stamp)=>{
+   const draft=(await q('SELECT proof_hash FROM oa_private.guest_retail_drafts WHERE organization_id=$1 AND id=$2',[org,draft_id])).rows[0];
+   if(!draft||!timingSafeEqual(Buffer.from(proof,'hex'),Buffer.from(draft.proof_hash,'hex')))fail('NOT_FOUND','Guest draft unavailable');
+   const link=(await q('SELECT member_id FROM oa_private.guest_retail_links WHERE organization_id=$1 AND draft_id=$2',[org,draft_id])).rows[0];
+   if(!link||link.member_id!==id)fail('CONFLICT','Explicit own draft history link required first');
+   const current=(await q('SELECT evidence_id,invoice_id FROM oa_private.guest_order_claimable WHERE organization_id=$1 AND draft_id=$2 AND member_id=$3',[org,draft_id,id])).rows;
+   if(current.length!==1)fail('CONFLICT','Verified guest purchase unavailable');
+   await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[manualInvoiceReviewLockKey(org,current[0].invoice_id)]);
+   const prior=(await q('SELECT member_id,evidence_id,linked_at FROM oa_private.guest_retail_paid_links WHERE organization_id=$1 AND draft_id=$2',[org,draft_id])).rows[0];
+   if(prior){
+    if(prior.member_id!==id||prior.evidence_id!==current[0].evidence_id)fail('CONFLICT','Paid history already attributed');
+    return {draft_id,evidence_id:prior.evidence_id,linked_at:iso(prior.linked_at),status:'linked_paid_history',payment:'disabled',email_verified:false,identity_merged:false,marketing_eligible:false};
+   }
+   const proofRows=(await q('SELECT evidence_id,claimable FROM oa_private.guest_order_claimable WHERE organization_id=$1 AND draft_id=$2 AND member_id=$3',[org,draft_id,id])).rows;
+   if(proofRows.length!==1||proofRows[0].evidence_id!==current[0].evidence_id||proofRows[0].claimable!==true)fail('CONFLICT','Current complete retained settlement required');
+   await q('INSERT INTO oa_private.guest_retail_paid_links(organization_id,draft_id,member_id,evidence_id,linked_at) VALUES($1,$2,$3,$4,$5)',[org,draft_id,id,current[0].evidence_id,stamp]);
+   return {draft_id,evidence_id:current[0].evidence_id,linked_at:iso(stamp),status:'linked_paid_history',payment:'disabled',email_verified:false,identity_merged:false,marketing_eligible:false};
+  });
+ }
  async function guestHistory(actor){
   if(!allowSyntheticGuestRetail)fail('NOT_FOUND','Guest history unavailable');
   return tx(async({query:q})=>{
    const {id}=await activeSession(q,actor);
    const {rows}=await q('SELECT d.id,d.items,d.subtotal_cents,d.created_at,l.linked_at FROM oa_private.guest_retail_links l JOIN oa_private.guest_retail_drafts d ON d.organization_id=l.organization_id AND d.id=l.draft_id WHERE l.organization_id=$1 AND l.member_id=$2 ORDER BY l.linked_at DESC,d.id LIMIT 51',[org,id]);
-   return {records:rows.slice(0,50).map(r=>({id:r.id,items:r.items,reference_subtotal_cents:r.subtotal_cents,created_at:iso(r.created_at),linked_at:iso(r.linked_at),status:'draft_only'})),complete:rows.length<=50,identity_merged:false,email_verified:false,marketing_eligible:false,payment:'disabled'};
+   const purchases=allowSyntheticGuestOrders?(await q('SELECT draft_id,evidence_id,invoice_id,total_cents,lines,receipts,recorded_at,current_invoice_status,current_balance_cents,claimable,purchase_linked_at FROM oa_private.guest_paid_history WHERE organization_id=$1 AND member_id=$2 ORDER BY purchase_linked_at DESC,evidence_id LIMIT 51',[org,id])).rows:[];
+   return {records:rows.slice(0,50).map(r=>({id:r.id,items:r.items,reference_subtotal_cents:r.subtotal_cents,created_at:iso(r.created_at),linked_at:iso(r.linked_at),status:'draft_only'})),complete:rows.length<=50,paid_history_enabled:allowSyntheticGuestOrders,purchases:purchases.slice(0,50).map(r=>({draft_id:r.draft_id,evidence_id:r.evidence_id,invoice_id:r.invoice_id,currency:'USD',status:'paid_at_review',total_cents:cents(r.total_cents),lines:r.lines,receipts:r.receipts,recorded_at:r.recorded_at,purchase_linked_at:iso(r.purchase_linked_at),current_invoice_status:r.current_invoice_status,current_balance_cents:cents(r.current_balance_cents),current_settlement_verified:r.claimable===true,synthetic:true})),purchase_history_complete:purchases.length<=50,identity_merged:false,email_verified:false,marketing_eligible:false,payment:'disabled'};
   });
  }
- return Object.freeze({dashboard,review,verifySession,cartRead,cartChange,guestLink,guestHistory});
+ return Object.freeze({dashboard,review,verifySession,cartRead,cartChange,guestLink,guestPaidLink,guestHistory});
 }

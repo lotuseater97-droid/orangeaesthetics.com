@@ -1,7 +1,9 @@
 // Read-only, tenant-scoped projections over canonical records. No duplicate ledger or merchant writes.
 // Apply only to a distinct, approved, non-inheriting server login in an authorized candidate.
+import {guestOrderProjectionSql} from '../../lib/hosted-guest-order-evidence.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCart=false,includeGuestRetail=false}={}){
+export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCart=false,includeGuestRetail=false,includeGuestOrders=false}={}){
+ if(typeof includeGuestOrders!=='boolean'||includeGuestOrders&&!includeGuestRetail)throw TypeError('Paid history requires guest retail');
  if(typeof includeGuestRetail!=='boolean'||includeGuestRetail&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable guest history login required');
  if(typeof includeCart!=='boolean'||includeCart&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable cart review login required');
  if(typeof roleName!=='string'||!/^oa_[a-z0-9_]{3,59}$/.test(roleName)||typeof organizationId!=='string'||!uuid.test(organizationId))throw TypeError('Dedicated member history login and clinic required');
@@ -69,6 +71,15 @@ export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCar
    `GRANT SELECT,INSERT ON oa_private.guest_retail_links TO ${role};`,
    `CREATE POLICY oa_guest_history_select ON oa_private.guest_retail_links FOR SELECT TO ${role} USING (organization_id=${org});`,
    `CREATE POLICY oa_guest_history_insert ON oa_private.guest_retail_links FOR INSERT TO ${role} WITH CHECK (organization_id=${org} AND EXISTS(SELECT 1 FROM oa_private.history_members m WHERE m.organization_id=guest_retail_links.organization_id AND m.member_id=guest_retail_links.member_id AND m.active AND m.status='active'));`
+  ]:[]),
+  ...(includeGuestOrders?[
+   `CREATE VIEW oa_private.guest_order_claimable WITH (security_barrier=true) AS SELECT organization_id,draft_id,evidence_id,invoice_id,member_id,claimable FROM (${guestOrderProjectionSql(organizationId,{history:true})}) e;`,
+   `CREATE VIEW oa_private.guest_paid_history WITH (security_barrier=true) AS ${guestOrderProjectionSql(organizationId,{history:true,claimed:true})};`,
+   `REVOKE ALL ON oa_private.guest_order_claimable,oa_private.guest_paid_history FROM PUBLIC;`,
+   `GRANT SELECT ON oa_private.guest_order_claimable,oa_private.guest_paid_history TO ${role};`,
+   `GRANT SELECT,INSERT ON oa_private.guest_retail_paid_links TO ${role};`,
+   `CREATE POLICY oa_guest_paid_read ON oa_private.guest_retail_paid_links FOR SELECT TO ${role} USING (organization_id=${org});`,
+   `CREATE POLICY oa_guest_paid_insert ON oa_private.guest_retail_paid_links FOR INSERT TO ${role} WITH CHECK (organization_id=${org} AND EXISTS(SELECT 1 FROM oa_private.guest_order_claimable e WHERE e.organization_id=guest_retail_paid_links.organization_id AND e.draft_id=guest_retail_paid_links.draft_id AND e.member_id=guest_retail_paid_links.member_id AND e.evidence_id=guest_retail_paid_links.evidence_id AND e.claimable) AND EXISTS(SELECT 1 FROM oa_private.history_members m WHERE m.organization_id=guest_retail_paid_links.organization_id AND m.member_id=guest_retail_paid_links.member_id AND m.active AND m.status='active'));`
   ]:[]),
   ...(includeCart?[
    `GRANT SELECT ON oa_private.member_draft_carts TO ${role};`,

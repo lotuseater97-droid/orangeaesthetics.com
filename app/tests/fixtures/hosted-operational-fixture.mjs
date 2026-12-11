@@ -34,13 +34,13 @@ export async function seedHostedOperationalFixture({db,allowedOrigin,at=Date.now
  await q("INSERT INTO oa_private.appointment_requests(organization_id,appointment_id,member_id,request_id) VALUES($1,$2,$3,gen_random_uuid())",[i.org,i.a1,memberId]);
  await q("INSERT INTO public.oa_resource_reservations(organization_id,appointment_id,provider_id,room_id,starts_at,ends_at,status) VALUES($1,$2,$3,$4,$5,$6,'confirmed')",[i.org,i.a1,i.clinician,i.room,new Date(at),new Date(at+3600000)]);
  await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
-  for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org,includeScheduling:true,includePublicIntake:publicIntake,includeGuestRetail:guestRetail}))await query(sql);
+  for(const sql of hostedCallbackGrantPlan({roleName:db.runtimeRole,organizationId:i.org,includeScheduling:true,includePublicIntake:publicIntake,includeGuestRetail:guestRetail,includeGuestOrders:guestRetail&&invoiceReview}))await query(sql);
   for(const sql of hostedCheckinGrantPlan({roleName:db.checkinRole,scheduleRoleName:db.runtimeRole,organizationId:i.org}))await query(sql);
-  for(const sql of hostedMemberHistoryGrantPlan({roleName:db.historyRole,organizationId:i.org,includeCart:memberCart,includeGuestRetail:guestRetail}))await query(sql);
+  for(const sql of hostedMemberHistoryGrantPlan({roleName:db.historyRole,organizationId:i.org,includeCart:memberCart,includeGuestRetail:guestRetail,includeGuestOrders:guestRetail&&invoiceReview}))await query(sql);
   for(const sql of hostedRetailGrantPlan({roleName:db.retailRole,organizationId:i.org}))await query(sql);
   for(const sql of hostedStaffTimeGrantPlan({roleName:db.timeRole,organizationId:i.org}))await query(sql);
   if(businessRecords)for(const sql of hostedBusinessReadGrantPlan({roleName:db.businessRole,organizationId:i.org}))await query(sql);
-  if(businessDrafts)for(const sql of hostedBusinessDraftGrantPlan({roleName:db.businessWriteRole,organizationId:i.org,includeInvoiceReview:invoiceReview}))await query(sql);
+  if(businessDrafts)for(const sql of hostedBusinessDraftGrantPlan({roleName:db.businessWriteRole,organizationId:i.org,includeInvoiceReview:invoiceReview,includeGuestOrders:guestRetail&&invoiceReview}))await query(sql);
  });
  const databases={callback:{pool:db.runtimePool,roleName:db.runtimeRole},checkin:{pool:db.checkinPool,roleName:db.checkinRole},history:{pool:db.historyPool,roleName:db.historyRole},retail:{pool:db.retailPool,roleName:db.retailRole},time:{pool:db.timePool,roleName:db.timeRole},...(businessRecords?{business:{pool:db.businessPool,roleName:db.businessRole}}:{}),...(businessDrafts?{businessWrite:{pool:db.businessWritePool,roleName:db.businessWriteRole}}:{})};
  const bookDate=businessLocalTime(at+86400000).slice(0,10);
