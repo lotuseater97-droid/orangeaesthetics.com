@@ -44,3 +44,9 @@ test("Spanish location and session reservation clauses require a new clarificati
  for(const prior of ["Cuánto cuesta una sesión","Quisiera conocer el precio de una sesión","Me interesa reservar una sesión"])assert.equal(competingOrWithdrawn("es",prior),false);
  assert.equal(proposeContext(w,forced,{...req,lang:"es",prior:"Dígame dónde están y ayúdeme a reservar una sesión",text:"dificultad para respirar"}).action,"emergency_handoff")
 });
+
+test("English location and visit clauses require a new clarification",()=>{
+ for(const prior of ["I need the location and would also like to request an appointment","Tell me your location and help me book a visit","I need to know where you are and arrange an appointment","Please give me the address and schedule a consultation"]){assert.equal(competingOrWithdrawn("en",prior),true);const p=proposeContext(w,forced,{...req,lang:"en",prior,text:"Botox"});assert.notEqual(p.action,"proposal");assert.equal(p.canExecute,false);assert.equal(p.requiresPhysicalKeypad,true)}
+ for(const prior of ["What is your location","I want to request an appointment","How much is a consultation"])assert.equal(competingOrWithdrawn("en",prior),false);
+ assert.equal(proposeContext(w,forced,{...req,prior:"I need the location and would also like to request an appointment",text:"chest pain"}).action,"emergency_handoff")
+});

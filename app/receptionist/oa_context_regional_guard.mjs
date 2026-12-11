@@ -12,7 +12,7 @@ const cues={
   price:/\b(?:price\w*|cost\w*|fee[s]?|charge[s]?|rate[s]?|how much|quote[s]?|estimate[s]?|amount[s]?|budget|pay\w*|bill\w*)\b/,
   visit:/\b(?:appointment[s]?|consultation[s]?|visit[s]?|reservation[s]?)\b/,
   action:/\b(?:request\w*|arrang\w*|book\w*|schedul\w*|coordinat\w*|reserv\w*|set up|organis\w*|organiz\w*|make|want|need|would like)\b/,
-  other:/\b(?:callback|call me|hours|opening times|address|directions|membership[s]?)\b/
+  other:/\b(?:callback|call me|hours|opening times|address|directions|location|where (?:you are|the (?:office|clinic|practice) is)|membership[s]?)\b/
  },
  es:{
   withdrawal:/\b(?:retir\w*|revoc\w*|retract\w*|deshac\w*|desist\w*|renunci\w*|echar atras|dar marcha atras|dejar sin efecto|dejarlo para despues|cancel\w*|anul\w*|desestim\w*|olvid\w*|ignor\w*|reprogram\w*|pospon\w*|aplaz\w*|ya no)\b/,
