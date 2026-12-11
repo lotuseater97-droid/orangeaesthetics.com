@@ -20,6 +20,9 @@ All eight original new archives downloaded, outer SHA256 and ZIP CRC verified. I
 
 Recovery supplement Orange-Aesthetics-Receptionist-Recovery-20261211.zip 108391310 bytes SHA256 b88a0eb6d29c494162308dcd5cf995a1f7f922b330e8da0bf7ed5c32b5f3158c (eight training/evidence archives plus recovery manifest). Save alongside prior archives. Exact extracted-test Windows owner ZIP Orange-Aesthetics-Voice-Lab-Windows.zip 17377213 bytes SHA256 fbad9ba98068fd30a1e86597e4ba39560131e7774572fdb6177ea117b934d9a2, all 299 listed file hashes verified; v2/earlier voice comparison only, not v3. Original CI archives expire Dec25 UTC. No permanent owner storage/restore verified. 48738450290 and 48739225709 expansion outputs not yet final/verified.
 
+### Additional verified v3 corpus archive
+Spanish v3 expansion 48739225709/job149827053018 completed: 200 distinct planned phrases (161 train/39 held), 839 native recordings, 2966 conditions, 5 synthetic profiles, 0.837786 native hours, zero profile errors. Manifest 7b8832d229793bebdfdedf824ddb6980b02e857230c4a025ebdc2a1d0fcf826f; plan 9ef9f36c2ebd8613d2a27622a4dd2bec2f32f05df845a5d2b9debd94726ab199. Archive 16497529247, 176716322 bytes, SHA256 d6874e846b2d5332e13bbd0dbe4ab9491b2620c4fa84658e8a15744cc8f3c10c, actual downloaded/outer SHA/CRC and inner manifest/plan hashes verified; separate owner-download oa-question-v3-expand-es.zip. English v3 generation still running at last inspection; v3 not yet ingested into learning, challenge strictly held.
+
 ## Previous completed training recovery — 2026-12-10 Pacific
 
 All following original archives actually downloaded and ZIP SHA256/CRC verified. Relevant model/checkpoint/split, context optimizer, native manifest/plan and voice WAV hashes verified. All expire Dec 25 UTC in Actions. No permanent external backup or redistribution approval implied.

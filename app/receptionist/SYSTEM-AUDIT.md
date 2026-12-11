@@ -19,6 +19,8 @@ No repeat general audit. Updated exact evidence supersedes older interim statuse
 | Private lab | 48738687975 exact Windows extracted setup, 2 hybrid hearing +2 voice models, both languages, four actual generated WAV comparisons; 299 file hashes verified. | Owner microphone/browser not independently tested; v3 voice not packaged; no operational release. |
 | Retention | Eight new original ZIPs SHA/CRC verified, model/optimizer and voice hashes verified; downloadable recovery supplement. | Active experiments and permanent independent owner save/restore outstanding. |
 
+Spanish v3 complete and verified: 839 native / 2966 conditions, 200 new phrases, archive16497529247 preserved. EN generation and training integration outstanding.
+
 ## Previous evidence reconciliation — 2026-12-10 Pacific
 
 No repeat comprehensive audit. Subsequent exact workflow evidence supersedes historical active statuses below. Custom-only release and actual live conversation acceptance remain NOT READY.
