@@ -357,6 +357,13 @@ try{
    assert.equal(await publicPage.locator('#service').inputValue(),'Laser');
    assert.equal(await publicPage.locator('input[type="date"],input[type="time"]').count(),0);
    const beforeAppointments=(await db.query('SELECT count(*)::int AS n FROM public.oa_appointments')).rows[0].n;
+   // The retail review journey intentionally created its own canonical guest contact.
+   // Verify exact separate identities, then require the callback replay to add just one.
+   const retailContact=(await db.query("SELECT contact_id,email FROM oa_private.guest_retail_drafts WHERE organization_id=$1",[f.ids.org])).rows;
+   assert.equal(retailContact.length,1);assert.equal(retailContact[0].email,'demo-guest-review@example.invalid');
+   assert.notEqual(retailContact[0].contact_id,f.ids.contact);
+   const expectedExistingContacts=[f.ids.contact,retailContact[0].contact_id].sort();
+   assert.deepEqual((await db.query('SELECT id FROM public.oa_contacts ORDER BY id')).rows.map(x=>x.id),expectedExistingContacts);
    async function submitGuest(){
     await publicPage.locator('#full-name').fill('Demo Customer Hosted');
     await publicPage.locator('#email').fill('demo-hosted@example.invalid');
@@ -373,7 +380,9 @@ try{
    assert.equal(guest.length,1);assert.equal(guest[0].email,'demo-hosted@example.invalid');
    const notice=(await db.query('SELECT service_request_id,status FROM oa_private.callback_notification_outbox')).rows;
    assert.deepEqual(notice,[{service_request_id:guest[0].id,status:'held'}]);
-   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_contacts')).rows[0].n,2);
+   assert.ok(!expectedExistingContacts.includes(guest[0].guest_contact_id));
+   const expectedAllContacts=[...expectedExistingContacts,guest[0].guest_contact_id].sort();
+   assert.deepEqual((await db.query('SELECT id FROM public.oa_contacts ORDER BY id')).rows.map(x=>x.id),expectedAllContacts);
    await go(manager,'callbacks');
    const guestRow=manager.locator('tbody tr').filter({hasText:'Demo Customer Hosted'});assert.equal(await guestRow.count(),1);
    await guestRow.getByRole('button',{name:'Mark contacted',exact:true}).click();await wait(manager,'Demo callback queue updated.');
@@ -384,7 +393,7 @@ try{
    await manager.getByRole('button',{name:'Confirm staff appointment',exact:true}).click();await wait(manager,'Demo appointment confirmed by staff.');
    const booked=(await db.query('SELECT a.id,a.contact_id,a.requested_at FROM oa_private.appointment_requests f JOIN public.oa_appointments a ON a.organization_id=f.organization_id AND a.id=f.appointment_id WHERE f.guest_service_request_id=$1',[guest[0].id])).rows;
    assert.equal(booked.length,1);assert.equal(booked[0].contact_id,guest[0].guest_contact_id);
-   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_contacts')).rows[0].n,2);
+   assert.deepEqual((await db.query('SELECT id FROM public.oa_contacts ORDER BY id')).rows.map(x=>x.id),expectedAllContacts);
    // Advance only the disposable server's clinical-local clock to the booked day.
    clock=booked[0].requested_at.getTime();
    await go(manager,'reception');
