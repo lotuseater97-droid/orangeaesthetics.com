@@ -27,7 +27,7 @@ const cues={
  // Conservative for this single-clarification context only; the ordinary
  // standalone V4 path remains unchanged. Never override a safety handoff.
 const observed={
- en:/^(?:(?:i|we)\s+)?(?:(?:only|just|simply|merely)\s+)?(?:(?:i|we)\s+)?(?:saw|read|heard|noticed|observed|remembered|recalled|overheard)\b|\b(?:told|informed|described|recounted|explained|mentioned|reported)\s+(?:me|us)\b/,
+ en:/^(?:(?:i|we)\s+)?(?:(?:only|just|simply|merely)\s+)?(?:(?:i|we)\s+)?(?:saw|read|heard|noticed|observed|remembered|recalled|overheard)\b|\b(?:told|informed|described|recounted|explained|mentioned|reported)\s+(?:to\s+)?(?:me|us)\b/,
  es:/^(?:(?:yo|nosotros|nosotras)\s+)?(?:(?:solo|solamente|simplemente|nada mas)\s+)?(?:(?:yo|nosotros|nosotras)\s+)?(?:vi|lei|oi|escuche|note|observe|recorde|percibi|me entere)\b|\b(?:me|nos)\s+(?:relato|relataron|conto|contaron|comento|comentaron|dijo|dijeron|informo|informaron|explico|explicaron|menciono|mencionaron|describio|describieron|narro|narraron)\b/
 };
 export function reportedContext(lang,text){
