@@ -1,0 +1,68 @@
+name: Receptionist independent public subword language and masked acoustic learning
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_public_text_mask_data.py'
+      - 'app/receptionist/oa_public_language_*.py'
+      - 'app/receptionist/oa_public_masked_train.py'
+      - '.github/workflows/receptionist-public-language-masked.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-public-language-masked
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  learn:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU training and public source decoding libraries
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y libsndfile1
+          python -m pip install 'numpy==2.2.6' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Verify train-only vocabulary, exact CTC repeat recursion and masked gradients
+        run: python app/receptionist/oa_public_language_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-pilot
+      - name: Extract exact prior selected transcripts and bounded unlabeled acoustic subset
+        run: python app/receptionist/oa_public_text_mask_data.py --public-human-asr-only --pilot /tmp/oa-pilot --source app/receptionist/oa-human-sources.json --cache /tmp/oa-source --out /tmp/oa-text-mask
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-public-text-mask-data
+          path: /tmp/oa-text-mask/
+          retention-days: 14
+          compression-level: 0
+      - name: Learn separate English and Spanish next-subword models
+        run: python app/receptionist/oa_public_language_train.py --public-human-asr-only --data /tmp/oa-text-mask --out /tmp/oa-language
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-language-models
+          path: /tmp/oa-language/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Learn masked acoustic representations without transcript labels
+        run: python app/receptionist/oa_public_masked_train.py --public-human-asr-only --data /tmp/oa-text-mask --out /tmp/oa-masked
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-masked-acoustic
+          path: /tmp/oa-masked/
+          retention-days: 14
+          if-no-files-found: warn
