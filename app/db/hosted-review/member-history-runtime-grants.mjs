@@ -42,27 +42,7 @@ export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCar
   ['history_receipts',`SELECT l.organization_id,l.member_id,p.id,p.invoice_id,p.amount_cents::text AS amount_cents,p.status,p.created_at FROM oa_private.member_business_links l JOIN public.oa_invoices i ON i.organization_id=l.organization_id AND i.contact_id=l.contact_id JOIN public.oa_payments p ON p.organization_id=i.organization_id AND p.invoice_id=i.id WHERE ${scoped} AND i.status<>'draft' AND p.status IN ('succeeded','refunded')`]
  ];
  return [
-  ...(includeCart?[`DO $cart$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}
- IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='${roleName}' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit)
- OR EXISTS(SELECT 1 FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.member WHERE r.rolname='${roleName}')
- OR NOT EXISTS(SELECT 1 FROM public.oa_organizations WHERE id=${org})
- OR has_table_privilege('${roleName}','orange_app.members','SELECT')
- OR has_table_privilege('${roleName}','orange_app.orders','SELECT')
- OR has_table_privilege('${roleName}','oa_private.checkin_sessions','SELECT')
- OR has_table_privilege('${roleName}','oa_private.checkin_credentials','SELECT')
- OR has_table_privilege('${roleName}','oa_private.service_requests','UPDATE')
- THEN RAISE EXCEPTION 'Unsafe member history login'; END IF;
- END $review$;`,
-  `GRANT USAGE ON SCHEMA oa_private TO ${role};`,
-  `GRANT SELECT ON oa_private.callback_staff_directory TO ${role};`,
-  ...definitions.flatMap(([name,sql])=>[
-   `CREATE VIEW oa_private.${name} WITH (security_barrier=true) AS ${sql};`,
-   `REVOKE ALL ON oa_private.${name} FROM PUBLIC;`,
-   `GRANT SELECT ON oa_private.${name} TO ${role};`
-  ])
- ];
-}
- THEN RAISE EXCEPTION 'Disposable member draft cart required'; END IF; END $cart$;`]:[]),
+  ...(includeCart?[`DO $cart$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' THEN RAISE EXCEPTION 'Disposable member draft cart required'; END IF; END $cart$;`]:[]),
   `DO $review$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='${roleName}' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit)
  OR EXISTS(SELECT 1 FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.member WHERE r.rolname='${roleName}')
