@@ -19,17 +19,21 @@ import {createHostedMedicationSupplierMatch} from '../../lib/hosted-medication-s
 import {createHostedMedicationInventoryOverview} from '../../lib/hosted-medication-inventory-overview.mjs';
 import {createHostedFinancialReport} from '../../lib/hosted-financial-report.mjs';
 import {createPostgresTransactionRunner} from '../../lib/postgres-transaction-runner.mjs';
+import {createHostedOperationalApplication} from '../../server/hosted-operational-application.mjs';
 import {seedHostedOperationalFixture} from './hosted-operational-fixture.mjs';
+async function installMedicationPlans(db,org){
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
+  for(const [plan,flag] of [[medicationCatalogGrantPlan,'allowSyntheticMedicationCatalog'],[medicationReceivingGrantPlan,'allowSyntheticMedicationReceiving'],[medicationLifecycleGrantPlan,'allowSyntheticMedicationLifecycle'],[medicationLotRecallGrantPlan,'allowSyntheticMedicationLotRecall'],[medicationCorrectionGrantPlan,'allowSyntheticMedicationCorrection'],[medicationPhysicalCountGrantPlan,'allowSyntheticMedicationPhysicalCount'],[medicationValuationGrantPlan,'allowSyntheticMedicationValuation'],[medicationSupplierMatchGrantPlan,'allowSyntheticMedicationSupplierMatch'],[medicationInventoryOverviewGrantPlan,'allowSyntheticMedicationInventoryOverview']])
+   for(const sql of plan({roleName:db.medicationCatalogRole,organizationId:org,[flag]:true}))await query(sql);
+ });
+}
 test('clinic-wide medication overview aggregates conservative evidence and changes canonical reorder thresholds only after independent approval',async t=>{
  const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',medicationCatalog:true});t.after(()=>db.close());
  const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid'}),q=db.query,org=f.ids.org,now=Date.now(),config={db,organizationId:org,now:()=>now};
  assert.throws(()=>createHostedMedicationInventoryOverview(config),TypeError);
  assert.throws(()=>medicationInventoryOverviewGrantPlan({roleName:db.medicationCatalogRole,organizationId:org}),TypeError);
  assert.throws(()=>createHostedFinancialReport({pool:db.businessWritePool,organizationId:org,medicationInventory:{read:async()=>({})}}),TypeError);
- await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
-  for(const [plan,flag] of [[medicationCatalogGrantPlan,'allowSyntheticMedicationCatalog'],[medicationReceivingGrantPlan,'allowSyntheticMedicationReceiving'],[medicationLifecycleGrantPlan,'allowSyntheticMedicationLifecycle'],[medicationLotRecallGrantPlan,'allowSyntheticMedicationLotRecall'],[medicationCorrectionGrantPlan,'allowSyntheticMedicationCorrection'],[medicationPhysicalCountGrantPlan,'allowSyntheticMedicationPhysicalCount'],[medicationValuationGrantPlan,'allowSyntheticMedicationValuation'],[medicationSupplierMatchGrantPlan,'allowSyntheticMedicationSupplierMatch'],[medicationInventoryOverviewGrantPlan,'allowSyntheticMedicationInventoryOverview']])
-   for(const sql of plan({roleName:db.medicationCatalogRole,organizationId:org,[flag]:true}))await query(sql);
- });
+ await installMedicationPlans(db,org);
  const owner={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true},manager={...owner,user_id:f.ids.ma,role:'manager'},clinician={...owner,user_id:f.ids.clinician,role:'clinician'},employee={...owner,user_id:f.ids.medicalAssistant,role:'ma'};
  const vendor=randomUUID(),a=randomUUID(),b=randomUUID(),empty=randomUUID(),ordinary=randomUUID(),expense=randomUUID();
  await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Invented overview supplier')",[vendor,org]);
@@ -78,4 +82,34 @@ test('clinic-wide medication overview aggregates conservative evidence and chang
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT * FROM oa_private.medication_threshold_revisions')),{code:'42501'});
  await assert.rejects(()=>db.medicationCatalogPool.query('UPDATE public.oa_inventory_items SET reorder_threshold=0'),{code:'42501'});
  await q("UPDATE public.oa_team_members SET active=false WHERE organization_id=$1 AND user_id=$2",[org,manager.user_id]);await assert.rejects(()=>service.read(manager),{code:'FORBIDDEN'});
+});
+
+test('disposable medication startup verifies complete dedicated ACLs and denies cross-role or default-off privilege drift',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',medicationCatalog:true,registeredIv:true,workforceRoster:true,workforceCalendar:true});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,memberOrders:true,registeredIv:true,workforceRoster:true,workforceCoverage:true});
+ const config=f.configuration,enabled={...config,allowSyntheticMedicationStartup:true,medicationFixture:db},q=db.query;
+ const start=c=>createHostedOperationalApplication(c);
+ assert.equal((await start(config)).medicationStartupVerified,false);
+ for(const bad of [{...config,allowSyntheticMedicationStartup:true},{...config,medicationFixture:db},{...enabled,medicationFixture:{...db}},{...enabled,allowSyntheticMedicationStartup:'true'},{...enabled,database:'other'}])await assert.rejects(()=>start(bad),TypeError);
+ await assert.rejects(()=>start(enabled),/Unsafe medication startup privileges/);
+ await installMedicationPlans(db,f.ids.org);
+ assert.equal((await start(enabled)).medicationStartupVerified,true);
+ assert.equal((await start(config)).medicationStartupVerified,false);
+ await assert.rejects(()=>start({...enabled,organizationId:f.ids.other}));
+ const med='"'+db.medicationCatalogRole+'"',callback='"'+db.runtimeRole+'"',history='"'+db.historyRole+'"';
+ async function drift(grant,revoke,configuration=enabled){
+  await q(grant);
+  try{await assert.rejects(()=>start(configuration),/Unsafe medication startup privileges/);}
+  finally{await q(revoke);}
+ }
+ await drift('GRANT UPDATE ON oa_private.medication_catalog_revisions TO '+med,'REVOKE UPDATE ON oa_private.medication_catalog_revisions FROM '+med);
+ await drift('GRANT SELECT ON public.oa_expenses TO '+med,'REVOKE SELECT ON public.oa_expenses FROM '+med);
+ await drift('GRANT EXECUTE ON FUNCTION oa_private.medication_item_ledger_matches(uuid,uuid) TO '+med,'REVOKE EXECUTE ON FUNCTION oa_private.medication_item_ledger_matches(uuid,uuid) FROM '+med);
+ await drift('REVOKE SELECT ON oa_private.medication_threshold_current FROM '+med,'GRANT SELECT ON oa_private.medication_threshold_current TO '+med);
+ await drift('REVOKE EXECUTE ON FUNCTION oa_private.read_medication_inventory_overview(uuid,timestamptz) FROM '+med,'GRANT EXECUTE ON FUNCTION oa_private.read_medication_inventory_overview(uuid,timestamptz) TO '+med);
+ await drift('GRANT SELECT (status) ON oa_private.medication_catalog_revisions TO '+callback,'REVOKE SELECT (status) ON oa_private.medication_catalog_revisions FROM '+callback,config);
+ await drift('GRANT EXECUTE ON FUNCTION oa_private.read_medication_supplier_coverage(uuid) TO '+history,'REVOKE EXECUTE ON FUNCTION oa_private.read_medication_supplier_coverage(uuid) FROM '+history);
+ await drift('GRANT SELECT ON oa_private.medication_catalog_current TO authenticated','REVOKE SELECT ON oa_private.medication_catalog_current FROM authenticated');
+ await drift('ALTER TABLE oa_private.medication_threshold_revisions DISABLE ROW LEVEL SECURITY','ALTER TABLE oa_private.medication_threshold_revisions ENABLE ROW LEVEL SECURITY');
+ assert.equal((await start(enabled)).medicationStartupVerified,true);
 });

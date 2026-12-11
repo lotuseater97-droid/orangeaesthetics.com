@@ -7,6 +7,7 @@ import {createHostedRegisteredIvReview} from '../lib/hosted-registered-iv-review
 import {isDisposableRegisteredIvPostgres,isDisposableWorkforceRosterPostgres,isDisposableWorkforceCalendarPostgres} from '../db/local-postgres-fixture.mjs';
 import {createHostedWorkforceRoster} from '../lib/hosted-workforce-roster.mjs';
 import {createHostedWorkforceCalendar} from '../lib/hosted-workforce-calendar.mjs';
+import {requireMedicationStartupConfiguration,verifyMedicationPrivileges,verifyDedicatedMedicationStartup} from './medication-startup-privileges.mjs';
 import {createHostedSchedulePolicy} from '../lib/hosted-schedule-policy.mjs';
 import {businessDraftInsertColumns,businessDraftUpdateColumns} from '../db/hosted-review/business-runtime-grants.mjs';
 const domains=Object.freeze({
@@ -58,7 +59,8 @@ async function verifyCoverageObjects(pool,installed=false,callback=false,calenda
  if(triggers.length!==(installed?1:0)||triggers.some(t=>t.tgenabled!=='O'||Number(t.tgtype)!==23||t.proname!=='guard_workforce_appointment_coverage'||t.nspname!=='oa_private'))throw Error('Unsafe workforce coverage trigger');
 }
 const response=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
-export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false,allowSyntheticInvoiceReview=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,allowSyntheticIvReview=false,registeredIvFixture,allowSyntheticWorkforceRoster=false,workforceRosterFixture,allowSyntheticWorkforceCoverage=false,workforceCoverageFixture}={}){
+export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false,allowSyntheticInvoiceReview=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,allowSyntheticIvReview=false,registeredIvFixture,allowSyntheticWorkforceRoster=false,workforceRosterFixture,allowSyntheticWorkforceCoverage=false,workforceCoverageFixture,allowSyntheticMedicationStartup=false,medicationFixture}={}){
+ requireMedicationStartupConfiguration({enabled:allowSyntheticMedicationStartup,fixture:medicationFixture,database,databases});
  if(typeof allowSyntheticWorkforceCoverage!=='boolean'||allowSyntheticWorkforceCoverage!==Boolean(workforceCoverageFixture)||allowSyntheticWorkforceCoverage&&(!allowSyntheticWorkforceRoster||workforceCoverageFixture!==workforceRosterFixture||!isDisposableWorkforceCalendarPostgres(workforceCoverageFixture)||workforceCoverageFixture.database!==database||workforceCoverageFixture.runtimePool!==databases?.callback?.pool||workforceCoverageFixture.runtimeRole!==databases?.callback?.roleName))throw TypeError('Explicit combined disposable workforce coverage required');
  if(typeof allowSyntheticWorkforceRoster!=='boolean'||allowSyntheticWorkforceRoster!==Boolean(workforceRosterFixture)||allowSyntheticWorkforceRoster&&(!isDisposableWorkforceRosterPostgres(workforceRosterFixture)||workforceRosterFixture.database!==database))throw TypeError('Explicit disposable workforce roster required');
  if(typeof allowSyntheticIvReview!=='boolean'||allowSyntheticIvReview!==Boolean(registeredIvFixture)||allowSyntheticIvReview&&(!allowSyntheticMemberOrders||!isDisposableRegisteredIvPostgres(registeredIvFixture)||registeredIvFixture.database!==database))throw TypeError('Explicit disposable registered IV review required');
@@ -173,9 +175,13 @@ export async function createHostedOperationalApplication({mode,database,database
   if(excessive?.excessive!==false||extraFunctions?.excessive!==false)throw Error('Workforce calendar runtime has excessive source privileges');
   workforceCalendar=createHostedWorkforceCalendar({db,organizationId,allowSyntheticWorkforceCalendar:true,now});
  }
+ const otherPools=[...Object.values(pools),registeredIvFixture?.ivReviewPool,workforceRosterFixture?.rosterPool,workforceCoverageFixture?.calendarPool].filter(Boolean);
+ const otherRoles=[...actualRoles,registeredIvFixture?.ivReviewRole,workforceRosterFixture?.rosterRole,workforceCoverageFixture?.calendarRole].filter(Boolean);
+ for(const pool of otherPools)await verifyMedicationPrivileges(pool);
+ if(allowSyntheticMedicationStartup)await verifyDedicatedMedicationStartup({fixture:medicationFixture,database,organizationId,otherPools,otherRoles});
  const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,registeredIvReview,workforceRoster,allowSyntheticWorkforceCoverage,workforceCalendar});
  const business=hasBusiness?createHostedBusinessCore({pool:pools.business,reviewWritePool:pools.businessWrite,retailPool:pools.retail,timePool:pools.time,...workforce,organizationId,allowedOrigin,now,allowSyntheticInvoiceReview,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders}):null;
- return Object.freeze({guestRetailReviewEnabled:allowSyntheticGuestRetail,async handle(request){
+ return Object.freeze({guestRetailReviewEnabled:allowSyntheticGuestRetail,medicationStartupVerified:allowSyntheticMedicationStartup,async handle(request){
   if(!(request instanceof Request))return response(400,'VALIDATION');
   if(request.signal.aborted)return response(400,'VALIDATION');
   if(new URL(request.url).origin!==allowedOrigin)return response(403,'FORBIDDEN');
