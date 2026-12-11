@@ -69,7 +69,8 @@ const routes=Object.freeze({
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false,businessRecordsEnabled=false,businessDraftsEnabled=false,businessInvoiceReviewEnabled=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false,businessRecordsEnabled=false,businessDraftsEnabled=false,businessInvoiceReviewEnabled=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false}={}){
+ if(typeof allowSyntheticMemberOrders!=='boolean'||allowSyntheticMemberOrders&&(!historyPool||!businessInvoiceReviewEnabled||!allowSyntheticMemberCart))throw TypeError('Explicit registered order history review required');
  if(typeof allowSyntheticMembershipPeriods!=='boolean'||allowSyntheticMembershipPeriods&&(!historyPool||!businessInvoiceReviewEnabled))throw TypeError('Explicit synthetic membership period review required');
  if(typeof allowSyntheticGuestRetail!=='boolean'||allowSyntheticGuestRetail&&historyPool===undefined)throw TypeError('Explicit guest retail review requires history pool');
  if(typeof allowSyntheticMemberCart!=='boolean'||allowSyntheticMemberCart&&historyPool===undefined)throw TypeError('Explicit member cart review requires history pool');
@@ -88,7 +89,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
  const checkin=qrDatabase?createHostedCheckin({pool:qrDatabase,organizationId:organizationId,now:now}):null;
  if(historyPool!==undefined&&(historyPool===pool||historyPool===checkinPool))throw TypeError('Separate member history pool required');
  const allowSyntheticGuestOrders=allowSyntheticGuestRetail&&businessInvoiceReviewEnabled;
- const history=historyPool===undefined?null:createHostedMemberHistory({pool:historyPool,organizationId,now,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods});
+ const history=historyPool===undefined?null:createHostedMemberHistory({pool:historyPool,organizationId,now,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders});
  const guest=allowSyntheticGuestRetail?createHostedGuestRetail({pool,organizationId,now,allowSyntheticGuestOrders}):null;
  if(retailPool!==undefined&&[pool,checkinPool,historyPool].includes(retailPool))throw TypeError('Separate retail pool required');
  const retail=retailPool===undefined?null:createHostedRetailOperations({pool:retailPool,organizationId,now});

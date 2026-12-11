@@ -1735,6 +1735,12 @@ test('canonical registered mixed settlement retains exact line and receipt attri
  assert.equal((await call(path,owner,{...payload,allocations:[...payload.allocations,[p1,line[sku],1]]})).status,409);
  const key=randomUUID(),[first,replay]=await Promise.all([call(path,owner,payload,key),call(path,owner,payload,key)]);
  assert.equal(first.status,200);assert.deepEqual(first,replay);
+ const dashboard='/api/member/dashboard',review='/api/owner/membership-review';
+ const ownHistory=async()=>{const res=await call(dashboard,member);assert.equal(res.status,200);return res.json.dashboard.registered_order_history;};
+ const ownerHistory=async()=>{const res=await call(review,owner);assert.equal(res.status,200);return res.json.review.records.find(x=>x.member_id===f.memberId).registered_order_history;};
+ const originalHistory=await ownHistory();assert.equal(originalHistory.length,1);assert.deepEqual(await ownerHistory(),originalHistory);
+ const original=originalHistory[0];assert.equal(original.current_settlement_verified,true);assert.equal(original.current_reconciled,true);assert.equal(original.current_refunded_cents,0);assert.equal(original.current_net_cents,22900);assert.equal(original.current_balance_cents,0);
+ for(const field of ['review_note','actor_id','audit_id','member_id','contact_id','organization_id'])assert.equal(Object.hasOwn(original,field),false);
  const proof=first.json.record;assert.equal(proof.total_cents,22900);assert.equal(proof.lines.length,3);assert.equal(proof.allocations.length,4);assert.equal(proof.clinical_clearance,'not_granted');assert.equal(proof.membership_grants,'not_applied');assert.equal(proof.fulfillment,'disabled');assert.equal(proof.payment_execution,'disabled');
  assert.equal((await call(path,owner,payload)).status,409);
  assert.equal((await call(path,owner,{...payload,review_note:'Different invented review'},key)).status,409);
@@ -1744,6 +1750,11 @@ test('canonical registered mixed settlement retains exact line and receipt attri
  const recognition=await call(receipt+'/recognition',owner,{expected_review_id:null,expected_amount_cents:10000,earned_cents:0,review_note:'Reviewed invented deferred funds',reviewed:true});assert.equal(recognition.status,200);
  const correction=await call(receipt+'/refund-evidence',owner,{expected_review_id:recognition.json.record.review_id,expected_amount_cents:10000,expected_refunded_cents:0,amount_cents:1000,earned_refund_cents:0,receivable_reopened:true,review_note:'Reviewed already returned invented funds',reviewed:true});assert.equal(correction.status,200);
  assert.deepEqual(await call(path,owner,payload,key),first);
+ const returned=(await ownHistory())[0];assert.equal(returned.current_refunded_cents,1000);assert.equal(returned.current_net_cents,21900);assert.equal(returned.current_balance_cents,1000);assert.equal(returned.current_invoice_status,'partially_paid');assert.equal(returned.current_settlement_verified,false);assert.equal(returned.current_reconciled,true);assert.equal(returned.refund_line_attribution,'not_reviewed');
+ assert.deepEqual(returned.lines,proof.lines);assert.deepEqual(returned.receipts,proof.receipts);assert.deepEqual(returned.allocations,proof.allocations);assert.deepEqual(await ownerHistory(),[returned]);
+ assert.equal((await call(review,manager)).status,403);assert.equal((await call(review,member)).status,401);assert.equal((await call(dashboard,owner)).status,401);
+ const restarted=await createHostedOperationalApplication(f.configuration);
+ const persisted=await restarted.handle(new Request(origin+dashboard,{headers:{authorization:'Bearer '+member}}));assert.equal(persisted.status,200);assert.deepEqual((await persisted.json()).dashboard.registered_order_history,[returned]);
  assert.equal((await call(path,owner,payload)).status,409);
  assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind'='member_order_evidence'")).rows[0].n,1);
  assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_audit_events WHERE action='reviewed_member_order'")).rows[0].n,1);
@@ -1759,4 +1770,23 @@ test('canonical registered mixed settlement retains exact line and receipt attri
  await assert.rejects(()=>db.businessWritePool.query('UPDATE oa_private.member_draft_carts SET revision=99'),{code:'42501'});
  assert.equal((await q('SELECT revision FROM oa_private.member_draft_carts WHERE organization_id=$1 AND member_id=$2',[org,f.memberId])).rows[0].revision,1);
  for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.member_order_source')),{code:'42501'});
+ const historyAcl=(await db.historyPool.query("SELECT has_table_privilege(current_user,'oa_private.member_order_history','SELECT') AS readable,has_any_column_privilege(current_user,'oa_private.member_order_history','INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,'oa_private.member_order_history','DELETE,TRUNCATE,TRIGGER') AS writable")).rows[0];
+ assert.deepEqual(historyAcl,{readable:true,writable:false});
+ for(const pool of [db.runtimePool,db.businessWritePool,db.businessPool,db.retailPool,db.timePool,db.checkinPool])await assert.rejects(()=>pool.query('SELECT * FROM oa_private.member_order_history'),{code:'42501'});
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.member_order_history')),{code:'42501'});
+ for(const sql of ['SELECT * FROM public.oa_idempotency_keys','SELECT * FROM public.oa_payments'])await assert.rejects(()=>db.historyPool.query(sql),{code:'42501'});
+ for(const [id,contact,clinic,subject] of [[u(360),u(361),org,'order-history-other'],[u(362),u(363),f.ids.other,'order-history-foreign']]){
+  await q("INSERT INTO public.oa_contacts(id,organization_id,display_name) VALUES($1,$2,'Other synthetic history')",[contact,clinic]);
+  await q("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,$2,'Other synthetic history','active')",[id,subject]);
+  await q('INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)',[clinic,id,contact,f.issuer]);
+  await q('INSERT INTO oa_private.checkin_sessions(organization_id,member_id,session_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5)',[clinic,id,hashHostedSession({issuer:f.issuer,audience:'member',subject,sid:subject}),new Date(f.at-1000),new Date(f.at+300000)]);
+  const token=await f.issue(subject,'member',false,subject),response=await call(dashboard,token);
+  if(clinic===org){assert.equal(response.status,200);assert.deepEqual(response.json.dashboard.registered_order_history,[]);}else assert.equal(response.status,401);
+ }
+ const ownerReview=await call(review,owner);assert.equal(ownerReview.json.review.records.some(x=>x.member_id===u(362)),false);assert.deepEqual(ownerReview.json.review.records.find(x=>x.member_id===u(360)).registered_order_history,[]);
+ await receive(invoice,1000,1000);
+ const restored=(await ownHistory())[0];assert.equal(restored.current_balance_cents,0);assert.equal(restored.current_net_cents,22900);assert.equal(restored.current_refunded_cents,1000);assert.equal(restored.current_settlement_verified,false);assert.deepEqual(restored.receipts,proof.receipts);assert.deepEqual(restored.allocations,proof.allocations);
+ const edited=await call(update,member,{operation:'replace',expected_revision:1,items:[[sku,1]]});assert.equal(edited.status,200);assert.equal(edited.json.cart.revision,2);assert.deepEqual(await ownHistory(),[restored]);
+ await q('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[org,f.memberId,new Date(f.at)]);assert.equal((await call(dashboard,member)).status,401);
+
 });

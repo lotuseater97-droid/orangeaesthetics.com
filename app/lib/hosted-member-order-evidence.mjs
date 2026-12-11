@@ -3,7 +3,7 @@
 import {BusinessError} from './business-api.mjs';
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {createPostgresIdempotencyAdapter} from './postgres-idempotency.mjs';
-import {inspectHostedManualInvoice} from './hosted-manual-refund-evidence.mjs';
+import {inspectHostedManualInvoice,manualRefundTotalSql,manualInvoiceNetSql} from './hosted-manual-refund-evidence.mjs';
 import {manualReceiptProofSql} from './hosted-manual-recognition.mjs';
 import {isReviewNote,manualInvoiceReviewLockKey} from './business-register-policy.mjs';
 import {projectCart} from './member-cart-policy.mjs';
@@ -85,4 +85,40 @@ export function createHostedMemberOrderEvidence({pool,organizationId:org}={}){
    return safe(result);
   });
  };
+}
+
+// Read-only, fixed-tenant projection of the original immutable evidence and live
+// canonical invoice evidence. A subsequent receipt is not the original settlement.
+export function memberOrderHistorySql(organizationId){
+ if(!uuid.test(organizationId??''))throw TypeError('Explicit registered order history clinic required');
+ const org="'"+organizationId+"'::uuid";
+ return `SELECT l.organization_id,l.member_id,k.id AS evidence_id,i.id AS invoice_id,
+ (k.result_json->>'cart_revision')::int AS cart_revision,(k.result_json->>'total_cents')::bigint AS total_cents,
+ k.result_json->'lines' AS lines,k.result_json->'receipts' AS receipts,k.result_json->'allocations' AS allocations,
+ k.result_json->>'recorded_at' AS recorded_at,i.status AS current_invoice_status,i.balance_cents AS current_balance_cents,
+ x.refunded_cents AS current_refunded_cents,x.net_cents AS current_net_cents,
+ (i.currency='USD' AND i.total_cents=(k.result_json->>'total_cents')::bigint AND x.net_cents BETWEEN 0 AND i.total_cents AND x.refunded_cents>=0
+ AND i.balance_cents=i.total_cents-x.net_cents
+ AND i.status=CASE WHEN x.net_cents=0 THEN 'issued' WHEN i.balance_cents=0 THEN 'paid' ELSE 'partially_paid' END
+ AND EXISTS(SELECT 1 FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id)
+ AND NOT EXISTS(SELECT 1 FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND NOT ${manualReceiptProofSql()})) AS current_reconciled,
+ ((SELECT count(*) FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id)=jsonb_array_length(k.result_json->'receipts')
+ AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(k.result_json->'receipts') v WHERE NOT EXISTS(
+ SELECT 1 FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.id::text=v->>'payment_id'
+ AND p.amount_cents::text=v->>'amount_cents' AND p.method=v->>'method' AND p.created_at=(v->>'recorded_at')::timestamptz AND ${manualReceiptProofSql()}))) AS original_receipts_match
+ FROM oa_private.member_business_links l
+ JOIN public.oa_idempotency_keys k ON k.organization_id=l.organization_id AND k.status='committed' AND k.result_ref=k.id::text AND k.result_json->>'id'=k.id::text AND k.result_json->>'evidence_kind'='member_order_evidence' AND k.result_json->>'member_id'=l.member_id::text
+ JOIN public.oa_invoices i ON i.organization_id=l.organization_id AND i.contact_id=l.contact_id AND i.id::text=k.result_json->>'invoice_id'
+ JOIN public.oa_audit_events a ON a.organization_id=k.organization_id AND a.id::text=k.result_json->>'audit_id' AND a.entity_type='invoice' AND a.entity_id=i.id AND a.action='reviewed_member_order' AND a.actor_id::text=k.result_json->>'actor_id'
+ CROSS JOIN LATERAL (SELECT ${manualRefundTotalSql('i')} AS refunded_cents,${manualInvoiceNetSql('i')} AS net_cents) x
+ WHERE l.organization_id=${org} AND k.result_json->>'status'='paid_at_review' AND k.result_json->>'currency'='USD' AND k.result_json->>'synthetic'='true'`;
+}
+export function projectMemberOrderHistory(row){
+ if(!uuid.test(row?.evidence_id??'')||!uuid.test(row?.invoice_id??'')||!Number.isSafeInteger(row.cart_revision)||row.cart_revision<1||!Number.isFinite(Date.parse(row.recorded_at))||!Array.isArray(row.lines)||!row.lines.length||!Array.isArray(row.receipts)||!Array.isArray(row.allocations))fail('INTERNAL','Invalid retained registered order history');
+ const total=cents(row.total_cents);
+ if(sum(row.lines.map(x=>x.total_cents))!==total||sum(row.receipts.map(x=>x.amount_cents))!==total)fail('INTERNAL','Retained order totals do not reconcile');
+ const allocations=exactMemberOrderAllocation(row.lines,row.receipts,row.allocations.map(x=>[x.payment_id,x.line_id,x.amount_cents]));
+ const reconciled=row.current_reconciled===true,refunded=reconciled?cents(row.current_refunded_cents):null,net=reconciled?cents(row.current_net_cents):null,balance=cents(row.current_balance_cents);
+ if(reconciled&&(net+balance!==total))fail('INTERNAL','Current order evidence does not reconcile');
+ return {evidence_id:row.evidence_id,invoice_id:row.invoice_id,cart_revision:row.cart_revision,status:'paid_at_review',currency:'USD',total_cents:total,lines:row.lines,receipts:row.receipts,allocations,recorded_at:row.recorded_at,current_invoice_status:row.current_invoice_status,current_balance_cents:balance,current_refunded_cents:refunded,current_net_cents:net,current_reconciled:reconciled,current_settlement_verified:reconciled&&row.original_receipts_match===true&&refunded===0&&net===total&&balance===0&&row.current_invoice_status==='paid',refund_line_attribution:'not_reviewed',synthetic:true,payment_execution:'disabled',clinical_clearance:'not_granted',fulfillment:'disabled',membership_grants:'not_applied'};
 }

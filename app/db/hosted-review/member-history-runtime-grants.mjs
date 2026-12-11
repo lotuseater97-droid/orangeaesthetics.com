@@ -2,8 +2,10 @@
 // Apply only to a distinct, approved, non-inheriting server login in an authorized candidate.
 import {guestOrderProjectionSql} from '../../lib/hosted-guest-order-evidence.mjs';
 import {membershipPeriodProjectionSql,membershipInvoiceCandidatesSql} from '../../lib/hosted-membership-periods.mjs';
+import {memberOrderHistorySql} from '../../lib/hosted-member-order-evidence.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCart=false,includeGuestRetail=false,includeGuestOrders=false,includeMembershipPeriods=false}={}){
+export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCart=false,includeGuestRetail=false,includeGuestOrders=false,includeMembershipPeriods=false,includeMemberOrders=false}={}){
+ if(typeof includeMemberOrders!=='boolean'||includeMemberOrders&&(!includeCart||!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??'')))throw TypeError('Explicit disposable registered order history required');
  if(typeof includeMembershipPeriods!=='boolean'||includeMembershipPeriods&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable membership history required');
  if(typeof includeGuestOrders!=='boolean'||includeGuestOrders&&!includeGuestRetail)throw TypeError('Paid history requires guest retail');
  if(typeof includeGuestRetail!=='boolean'||includeGuestRetail&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable guest history login required');
@@ -83,6 +85,11 @@ export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCar
    `GRANT SELECT,INSERT ON oa_private.guest_retail_paid_links TO ${role};`,
    `CREATE POLICY oa_guest_paid_read ON oa_private.guest_retail_paid_links FOR SELECT TO ${role} USING (organization_id=${org});`,
    `CREATE POLICY oa_guest_paid_insert ON oa_private.guest_retail_paid_links FOR INSERT TO ${role} WITH CHECK (organization_id=${org} AND EXISTS(SELECT 1 FROM oa_private.guest_order_claimable e WHERE e.organization_id=guest_retail_paid_links.organization_id AND e.draft_id=guest_retail_paid_links.draft_id AND e.member_id=guest_retail_paid_links.member_id AND e.evidence_id=guest_retail_paid_links.evidence_id AND e.claimable) AND EXISTS(SELECT 1 FROM oa_private.history_members m WHERE m.organization_id=guest_retail_paid_links.organization_id AND m.member_id=guest_retail_paid_links.member_id AND m.active AND m.status='active'));`
+  ]:[]),
+  ...(includeMemberOrders?[
+   `CREATE VIEW oa_private.member_order_history WITH (security_barrier=true) AS ${memberOrderHistorySql(organizationId)};`,
+   `REVOKE ALL ON oa_private.member_order_history FROM PUBLIC,anon,authenticated;`,
+   `GRANT SELECT ON oa_private.member_order_history TO ${role};`
   ]:[]),
   ...(includeMembershipPeriods?[
    `CREATE VIEW oa_private.membership_paid_periods WITH (security_barrier=true) AS ${membershipPeriodProjectionSql(organizationId)};`,

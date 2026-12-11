@@ -721,6 +721,24 @@ function renderSyntheticMembershipPeriods(parent,data,{member=false}={}){
   parent.append(label,action('Request future renewal cancellation',()=>{if(!review.checked){setStatus('Review the cancellation request first.');return;}beginWrite('/api/member/membership/cancel-period',{membership_id:latest.membership_id,reviewed:true});}));
  }
 }
+function renderRegisteredOrderHistory(parent,data){
+ if(!data.registered_order_history_enabled)return;
+ parent.append(el('h3','Reviewed registered orders'),el('p','Retained synthetic orders: original paid-at-review amounts and receipt allocations never change. Current invoice balance and returned-funds evidence are separate. No treatment, payment, benefit or fulfillment is authorized.','fine'));
+ if(!data.registered_order_history.length)parent.append(el('p','No reviewed registered order history.','fine'));
+ for(const order of data.registered_order_history){
+  const detail=el('details');detail.append(el('summary','Registered order · '+order.evidence_id.slice(-8)+' · Paid at review · '+money(order.total_cents)));
+  detail.append(el('p','Invoice '+order.invoice_id.slice(-8)+' · Cart revision '+order.cart_revision+' · '+textDate(order.recorded_at),'fine'));
+  detail.append(el('p',order.current_settlement_verified?'Original registered settlement remains verified':'Original registered settlement requires review','fine'));
+  detail.append(el('p','Current invoice: '+human(order.current_invoice_status)+' · Balance '+money(order.current_balance_cents),'fine'));
+  detail.append(el('p',order.current_reconciled?'Current net receipt evidence '+money(order.current_net_cents)+' · Retained returned funds '+money(order.current_refunded_cents):'Current receipt and refund evidence requires reconciliation.','fine'));
+  if(order.current_refunded_cents>0)detail.append(el('p','Refund line attribution not reviewed; original paid amounts are not current line balances.','fine'));
+  table(detail,['Line','Item','Kind','Quantity','Original unit','Original total'],order.lines.map(l=>[l.line_id.slice(-8),l.description,human(l.kind),l.quantity,money(l.unit_price_cents),money(l.total_cents)]));
+  table(detail,['Original receipt','Method','Amount','Recorded'],order.receipts.map(r=>[r.payment_id.slice(-8),human(r.method),money(r.amount_cents),textDate(r.recorded_at)]));
+  table(detail,['Original receipt','Line','Original allocation'],order.allocations.map(a=>[a.payment_id.slice(-8),a.line_id.slice(-8),money(a.amount_cents)]));
+  parent.append(detail);
+ }
+ if(!data.registered_order_history_complete)parent.append(el('p','First 50 reviewed registered orders shown.','fine'));
+}
 function renderRecordedMemberDashboard(name,d,requests){
  const safety=panel('Hosted candidate — recorded history only');
  safety.append(el('p','Billing, redemption and automatic expiration remain disabled. Recorded payments and unused quantities are not treatment authorization. No actual payment processing or clinical clearance.','fine'));
@@ -741,6 +759,7 @@ function renderRecordedMemberDashboard(name,d,requests){
  }else if(name==='receipts'){
   const p=panel('Recorded invoices');table(p,['Invoice','Date','Status','Total','Balance'],d.invoices.map(x=>[x.id.slice(-8),textDate(x.created_at),chip(x.status),money(x.total_cents),money(x.balance_cents)]));
   const h=panel('Recorded receipts');table(h,['Receipt','Invoice','Date','Status','Amount'],d.receipts.map(x=>[x.id.slice(-8),x.invoice_id.slice(-8),textDate(x.created_at),chip(x.status),money(x.amount_cents)]));
+  if(d.registered_order_history_enabled)renderRegisteredOrderHistory(panel('Registered order history'),d);
   const o=panel('Recorded order history');for(const order of d.orders){const detail=el('details');detail.append(el('summary',order.id.slice(-8)+' · '+human(order.status)+' · '+money(order.total_cents)),el('p',order.payment_event_recorded?'Recorded checkout event; not independent payment verification.':'No recorded checkout completion.','fine'));table(detail,['Item','Kind','Quantity','Recorded unit price'],order.lines.map(l=>[l.name,human(l.kind),l.quantity,money(l.unit_price_cents)]));if(!order.lines_complete)detail.append(el('p','First 100 lines shown.','fine'));o.append(detail);}
  }
  if(!d.history_complete)content.append(el('p','Some histories exceed the display limit; quantities needing a complete review are not reported as totals.','fine'));
@@ -753,6 +772,7 @@ function renderRecordedMembershipReview(data){
   table(details,['Plan','State','Period end','Payment'],r.subscriptions.map(s=>[human(s.plan),chip(s.state),textDate(s.period_end),'Unverified']));
   table(details,['Source','Benefit','Quantity','Used','Remaining','Recorded expiry','Payment state'],r.grants.map(g=>[human(g.source),g.catalog_name??human(g.plan??'unclassified'),g.quantity,g.used,g.remaining===null?'Review required':g.remaining,textDate(g.proposed_expiry),human(g.payment_state)]));
   renderSyntheticMembershipPeriods(details,r);
+  renderRegisteredOrderHistory(details,r);
   if(r.synthetic_membership_periods_enabled&&r.active&&r.status==='active'&&r.membership_invoice_candidates?.length){
    const controls=el('details');controls.append(el('summary','Review membership paid period'),el('p','Select an already recorded, exact membership-only invoice. The server independently verifies original settlement, prior periods and member identity. No funds move.','fine'));
    const invoice=timeSelect('Membership settlement invoice',[['','Choose existing invoice'],...r.membership_invoice_candidates.map(v=>[v.invoice_id,human(v.plan)+' · '+money(v.total_cents)+' · '+v.invoice_id.slice(-8)])]);

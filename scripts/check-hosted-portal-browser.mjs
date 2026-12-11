@@ -49,7 +49,7 @@ try{
   try{
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    origin='https://127.0.0.1:'+server.address().port;
-   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,guestRetail:true,membershipPeriods:true});
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,guestRetail:true,membershipPeriods:true,memberOrders:true});
    await db.query("INSERT INTO public.oa_vendors(organization_id,name) VALUES($1,'Demo supplier')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_tasks(organization_id,title) VALUES($1,'Demo review task')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-draft','Demo draft service',5000,true)",[f.ids.org]);
@@ -397,6 +397,33 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.benefit_grants')).rows[0].n,1);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.member_period_cancellations')).rows[0].n,1);
    await layout(owner);await layout(member);
+   // Review a mixed registered order using existing protected cart and invoice APIs,
+   // then read the same immutable evidence through both actual portal workspaces.
+   await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'iv_basic_hydration','Synthetic hydration review',5000,true)",[f.ids.org]);
+   const mixedItems=[[f.sku,1],['membership_wellness',1],['iv_basic_hydration',1]];
+   const mixedCart=await member.evaluate(async items=>{const prior=await (await fetch('/api/member/cart')).json();const res=await fetch('/api/member/cart/update',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'replace',expected_revision:prior.cart.revision,items})});return {status:res.status,json:await res.json()};},mixedItems);assert.equal(mixedCart.status,200);
+   const mixedInvoice=await guestReviewPost('/api/business/invoices',{customer_id:f.ids.contact,currency:'USD',line_items:mixedItems.map(([code,quantity])=>({code,quantity})),reviewed:true});assert.equal(mixedInvoice.status,200);const mixedInvoiceId=mixedInvoice.json.record.id;
+   assert.equal((await guestReviewPost('/api/business/invoices/'+mixedInvoiceId+'/transition',{expected_status:'draft',to:'issued',review_note:'Invented mixed invoice review',reviewed:true})).status,200);
+   const mixedPay1=await guestReviewPost('/api/business/invoices/'+mixedInvoiceId+'/receipt',{expected_balance_cents:43900,amount_cents:30000,method:'cash',review_note:'Invented first mixed receipt',reviewed:true});assert.equal(mixedPay1.status,200);
+   const mixedPay2=await guestReviewPost('/api/business/invoices/'+mixedInvoiceId+'/receipt',{expected_balance_cents:13900,amount_cents:13900,method:'cash',review_note:'Invented second mixed receipt',reviewed:true});assert.equal(mixedPay2.status,200);
+   const mixedLines=Object.fromEntries((await db.query('SELECT id,service_code FROM public.oa_invoice_lines WHERE organization_id=$1 AND invoice_id=$2',[f.ids.org,mixedInvoiceId])).rows.map(x=>[x.service_code,x.id]));
+   const mixedId1=mixedPay1.json.record.payment_id,mixedId2=mixedPay2.json.record.payment_id;
+   const mixedBody={invoice_id:mixedInvoiceId,expected_cart_revision:mixedCart.json.cart.revision,allocations:[[mixedId1,mixedLines[f.sku],29000],[mixedId1,mixedLines.iv_basic_hydration,1000],[mixedId2,mixedLines.iv_basic_hydration,4000],[mixedId2,mixedLines.membership_wellness,9900]],review_note:'Reviewed exact invented mixed line allocation',reviewed:true};
+   const mixedProof=await guestReviewPost('/api/business/members/'+f.memberId+'/order-evidence',mixedBody);assert.equal(mixedProof.status,200);
+   const mixedSummary='Registered order · '+mixedProof.json.record.id.slice(-8)+' · Paid at review · $439.00';
+   const openMixedOwner=async()=>{await go(owner,'membershipReview');const row=owner.locator('tbody tr').filter({hasText:'Synthetic member'}).first();await row.getByText('Review history',{exact:true}).click();await row.getByText(mixedSummary,{exact:true}).click();return row;};
+   const openMixedMember=async()=>{await go(member,'receipts');await member.getByText(mixedSummary,{exact:true}).click();return member.locator('#content');};
+   let mixedOwnerPanel=await openMixedOwner(),mixedMemberPanel=await openMixedMember();
+   for(const panel of [mixedOwnerPanel,mixedMemberPanel]){assert.match(await panel.innerText(),/Original registered settlement remains verified/);assert.match(await panel.innerText(),/Current net receipt evidence \\$439\\.00 · Retained returned funds \\$0\\.00/);assert.match(await panel.innerText(),/Synthetic hydration review/);assert.match(await panel.innerText(),/Original allocation/);}
+   const mixedRecognized=await guestReviewPost('/api/business/receipts/'+mixedId1+'/recognition',{expected_review_id:null,expected_amount_cents:30000,earned_cents:0,review_note:'Invented reviewed mixed funds',reviewed:true});assert.equal(mixedRecognized.status,200);
+   assert.equal((await guestReviewPost('/api/business/receipts/'+mixedId1+'/refund-evidence',{expected_review_id:mixedRecognized.json.record.review_id,expected_amount_cents:30000,expected_refunded_cents:0,amount_cents:1000,earned_refund_cents:0,receivable_reopened:true,review_note:'Invented returned mixed funds',reviewed:true})).status,200);
+   await owner.reload();await wait(owner,'Hosted review records loaded.');await member.reload();await wait(member,'Hosted review records loaded.');
+   mixedOwnerPanel=await openMixedOwner();mixedMemberPanel=await openMixedMember();
+   for(const panel of [mixedOwnerPanel,mixedMemberPanel]){assert.match(await panel.innerText(),/Original registered settlement requires review/);assert.match(await panel.innerText(),/Balance \\$10\\.00/);assert.match(await panel.innerText(),/Current net receipt evidence \\$429\\.00 · Retained returned funds \\$10\\.00/);assert.match(await panel.innerText(),/Refund line attribution not reviewed/);assert.match(await panel.innerText(),/Original allocation/);}
+   assert.equal(await status(manager,'/api/owner/membership-review'),403);assert.equal(await status(owner,'/api/member/dashboard'),401);
+   assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind'='member_order_evidence'")).rows[0].n,1);
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.benefit_grants')).rows[0].n,1);
+   await snapshot(owner,'registered-order-history-owner');await snapshot(member,'registered-order-history-member');
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);
@@ -459,17 +486,17 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.appointment_arrivals WHERE appointment_id=$1',[booked[0].id])).rows[0].n,1);
    assert.deepEqual((await db.query('SELECT service_request_id,status FROM oa_private.callback_notification_outbox')).rows,notice);
    await layout(publicPage);
-   assert.deepEqual((await db.query('SELECT invoice_id FROM public.oa_payments ORDER BY invoice_id')).rows.map(x=>x.invoice_id),[manualInvoice,guestInvoiceId,membershipInvoiceId].sort()); // exactly the three deliberate synthetic receipts; callback creates none
+   assert.deepEqual((await db.query('SELECT invoice_id FROM public.oa_payments ORDER BY invoice_id')).rows.map(x=>x.invoice_id),[manualInvoice,guestInvoiceId,membershipInvoiceId,mixedInvoiceId,mixedInvoiceId].sort()); // exactly the five deliberate synthetic receipts; callback creates none
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,canonicalSyntheticMembershipPeriodAndCancellation:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,canonicalSyntheticMembershipPeriodAndCancellation:true,canonicalRegisteredMixedOrderHistoryAndRefundReadback:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history, canonical synthetic paid membership period and retained cancellation.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history, canonical synthetic paid membership period and retained cancellation, registered mixed order history with original line allocations and current retained refund evidence.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

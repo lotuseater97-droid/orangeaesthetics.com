@@ -7,6 +7,7 @@ import {projectCart,validateCartCommand,nextCartSelections} from './member-cart-
 import {guestProofHash} from './guest-retail-policy.mjs';
 import {manualInvoiceReviewLockKey} from './business-register-policy.mjs';
 import {membershipPeriodLockKey} from './hosted-membership-periods.mjs';
+import {projectMemberOrderHistory} from './hosted-member-order-evidence.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -24,7 +25,8 @@ const viewQueries=Object.freeze({
  invoices:'SELECT id,status,total_cents,balance_cents,currency,created_at FROM oa_private.history_invoices WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51',
  receipts:'SELECT id,invoice_id,amount_cents,status,created_at FROM oa_private.history_receipts WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51'
 });
-export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticGuestOrders=false,allowSyntheticMembershipPeriods=false}={}){
+export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticGuestOrders=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false}={}){
+ if(typeof allowSyntheticMemberOrders!=='boolean'||allowSyntheticMemberOrders&&!allowSyntheticMemberCart)throw TypeError('Registered order history requires explicit cart review');
  if(typeof allowSyntheticMembershipPeriods!=='boolean')throw TypeError('Explicit membership period review flag required');
  if(typeof allowSyntheticGuestOrders!=='boolean'||allowSyntheticGuestOrders&&!allowSyntheticGuestRetail)throw TypeError('Explicit paid guest history review requires guest draft review');
  if(typeof allowSyntheticGuestRetail!=='boolean')throw TypeError('Explicit guest history review flag required');
@@ -55,7 +57,9 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
   const total=complete.grants&&known.length===grants.length?known.reduce((sum,g)=>sum+g.remaining,0):null;
   if(total!==null&&!Number.isSafeInteger(total))throw Error('Invalid total grant balance');
   const paid=complete.grants&&known.length===grants.length?known.filter(g=>g.payment_state==='paid_order_recorded').reduce((sum,g)=>sum+g.remaining,0):null;
-  const result={subscriptions,grants,synthetic_membership_periods_enabled:allowSyntheticMembershipPeriods,synthetic_membership_periods:periods,synthetic_membership_periods_complete:periodRows.length<=50,recorded_unused_quantity:total,recorded_paid_order_unused_quantity:paid,available_credits:0,
+  const orderRows=allowSyntheticMemberOrders?(await q('SELECT evidence_id,invoice_id,cart_revision,total_cents,lines,receipts,allocations,recorded_at,current_invoice_status,current_balance_cents,current_refunded_cents,current_net_cents,current_reconciled,original_receipts_match FROM oa_private.member_order_history WHERE organization_id=$1 AND member_id=$2 ORDER BY recorded_at DESC,evidence_id LIMIT 51',[org,id])).rows:[];
+  if(allowSyntheticMemberOrders)complete.registered_orders=orderRows.length<=50;
+  const result={registered_order_history_enabled:allowSyntheticMemberOrders,registered_order_history:orderRows.slice(0,50).map(projectMemberOrderHistory),registered_order_history_complete:orderRows.length<=50,subscriptions,grants,synthetic_membership_periods_enabled:allowSyntheticMembershipPeriods,synthetic_membership_periods:periods,synthetic_membership_periods_complete:periodRows.length<=50,recorded_unused_quantity:total,recorded_paid_order_unused_quantity:paid,available_credits:0,
    payment_review:review.requires_payment_review||subscriptions.some(s=>s.period_review||s.state==='active')||grants.some(g=>g.source_review||g.payment_state!=='paid_order_recorded'),
    history_complete:Object.values(complete).every(Boolean),complete_sections:complete,history_limit:50};
   if(allowSyntheticMembershipPeriods&&!full){
