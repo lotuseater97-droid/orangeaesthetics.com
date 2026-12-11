@@ -6,7 +6,20 @@
 
 **Independent development: continue. Custom-only product release: NOT READY.** Existing synthetic foundations are well tested. Three own model families have actual trained artifacts, but there is no validated full speech-to-understanding-to-approved-response-to-speech conversation, and model quality is not accepted. A successful training or export run is not proof of caller accuracy. The current own-model/resource decisions supersede historical Vosk/Piper/Whisper design and fixed component allocations. Do not replace the current safe prototype with unready learned components.
 
-## Fourth continuation evidence reconciliation — 2026-12-11 UTC
+## Fifth continuation evidence reconciliation — 2026-12-11 UTC
+
+Targeted reconciliation only, no repeat comprehensive audit.
+
+| Area | Verified evidence | Remaining gap |
+|---|---|---|
+| Hearing | Phone prior48745986723 all12 held groups improve;8/1680 new v4 exact vs0; earlier frozen CTC PER43.23–48.52%,0 exact. Same path acoustic weights. | v3 48741132333 in progress (Train on complete verified v3 and all prior replay); larger48743385671 in progress (Require exact completed v3 listener and corpus sources); compact v4 48747016331 in progress (Train compact acoustic model on all v3 and v4 train conditions). No final accuracy or speech authority. |
+| Data | Both v4 native corpora complete,2780 native/9440 conditions,7760 train/1680 held,48 authored held-only; exact archives and combined split verified. | Neural v4 actual complete coverage pending; synthetic not independent human/V9. |
+| Context | 48746320084 24 epochs,1431/1692,72/144 third,180/288 fourth,162/288 fifth;9 new English report false corrected48746796302, zero/7284 negatives. | Strict advancement false; retain prior preferred v3, corrected held group is regression not independent guard acceptance, broader dialogue/authority open. |
+| Voice | 48746160578 768 actual steps,824 weak train alignments,53 non-silent. Spanish proxy/timing improved, English mixed/regressed. | Complete intelligibility/naturalness and reliable timing not accepted; retain all versions. |
+| Private lab | Exact previously verified Windows ZIP unchanged. | Owner microphone/browser, human and full operational gates open. |
+| Regression/recovery | Requested and latest code regressions green; nine new original archives+EN v4 verified/downloaded. | Active acoustic outputs and permanent owner storage/restore pending. |
+
+## Fourth continuation evidence reconciliation — 2026-12-11 UTC (archived)
 
 Targeted reconciliation only; no repeated full audit.
 
