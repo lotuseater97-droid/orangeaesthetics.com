@@ -1,0 +1,93 @@
+name: Receptionist own shared bilingual duration validation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_voice_bilingual_export.py'
+      - 'app/receptionist/oa_voice_bilingual_eval.py'
+      - '.github/workflows/receptionist-own-voice-bilingual.yml'
+    # Runtime-only fixes use the separate three-model probe with saved weights.
+    # Explicit workflow_dispatch remains available for authorized retraining.
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  voice:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only training and numeric inference libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_voice_continue_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-voice-spectral-targets
+          run-id: 48511275912
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old-targets
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-quality-training
+          run-id: 48679190007
+          github-token: ${{ github.token }}
+          path: /tmp/oa-quality-training
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-continued-export
+          run-id: 48521627754
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-export
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-quality-export
+          run-id: 48679190007
+          github-token: ${{ github.token }}
+          path: /tmp/oa-quality-export
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-duration-training
+          run-id: 48680303246
+          github-token: ${{ github.token }}
+          path: /tmp/oa-additive-training
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-duration-export
+          run-id: 48680303246
+          github-token: ${{ github.token }}
+          path: /tmp/oa-additive-export
+      - name: Export one exact shared acoustic graph with both duration heads
+        run: python app/receptionist/oa_voice_bilingual_export.py --synthetic --quality /tmp/oa-quality-training --additive /tmp/oa-additive-training --additive_export /tmp/oa-additive-export --out /tmp/oa-bilingual-export
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-voice-bilingual-export
+          path: /tmp/oa-bilingual-export/
+          retention-days: 14
+      - name: Compare old and previously unevaluated held recordings and all approved replies
+        run: python app/receptionist/oa_voice_bilingual_eval.py --synthetic --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --prior /tmp/oa-prior-export --quality /tmp/oa-quality-export --additive /tmp/oa-additive-export --candidate /tmp/oa-bilingual-export --out /tmp/oa-voice-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-bilingual-evaluation
+          path: /tmp/oa-voice-eval/
+          retention-days: 14
+          if-no-files-found: warn
