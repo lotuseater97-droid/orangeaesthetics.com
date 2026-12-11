@@ -11,9 +11,9 @@ on:
         description: Exact completed acoustic training source
         type: choice
         options: [v3, compact, hierarchical]
-        default: v3
+        default: compact
 concurrency:
-  group: receptionist-acoustic-fusion-${{ inputs.candidate || 'v3' }}
+  group: receptionist-acoustic-fusion-${{ inputs.candidate || 'compact' }}
   cancel-in-progress: false
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE: ${{ inputs.candidate || 'v3' }}
+          CANDIDATE: ${{ inputs.candidate || 'compact' }}
         run: |
           python - <<'PY'
           import json,os,time,urllib.request
@@ -140,11 +140,11 @@ jobs:
           path: /tmp/oa-frozen-prior
       - name: Compare exact acoustic model with and without unchanged phone prior
         timeout-minutes: 35
-        run: python app/receptionist/oa_acoustic_fusion_compare.py --synthetic --phrase /tmp/oa-phrase --plan /tmp/oa-plan --en_expansion /tmp/oa-en-expanded --es_expansion /tmp/oa-es-expanded --en_v2 /tmp/oa-en-v2 --es_v2 /tmp/oa-es-v2 --en_v3 /tmp/oa-en-v3 --es_v3 /tmp/oa-es-v3 --en_v4 /tmp/oa-en-v4 --es_v4 /tmp/oa-es-v4 --challenge_en /tmp/oa-challenge-en --challenge_es /tmp/oa-challenge-es --prior /tmp/oa-prior --phone_prior /tmp/oa-frozen-prior --candidate_name ${{ inputs.candidate || 'v3' }} --out /tmp/oa-acoustic-fusion
+        run: python app/receptionist/oa_acoustic_fusion_compare.py --synthetic --phrase /tmp/oa-phrase --plan /tmp/oa-plan --en_expansion /tmp/oa-en-expanded --es_expansion /tmp/oa-es-expanded --en_v2 /tmp/oa-en-v2 --es_v2 /tmp/oa-es-v2 --en_v3 /tmp/oa-en-v3 --es_v3 /tmp/oa-es-v3 --en_v4 /tmp/oa-en-v4 --es_v4 /tmp/oa-es-v4 --challenge_en /tmp/oa-challenge-en --challenge_es /tmp/oa-challenge-es --prior /tmp/oa-prior --phone_prior /tmp/oa-frozen-prior --candidate_name ${{ inputs.candidate || 'compact' }} --out /tmp/oa-acoustic-fusion
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: oa-acoustic-fusion-${{ inputs.candidate || 'v3' }}
+          name: oa-acoustic-fusion-${{ inputs.candidate || 'compact' }}
           path: /tmp/oa-acoustic-fusion/
           retention-days: 14
           if-no-files-found: warn

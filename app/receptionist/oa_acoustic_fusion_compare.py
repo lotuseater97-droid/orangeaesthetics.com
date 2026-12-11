@@ -56,6 +56,7 @@ def main():
     initial={"v3":"e2ff61a9fe34d863882a1c574614c7a4bfa4f7512bb5f02cb6475d04611a6066","hierarchical":"a316a870375fb92f8f969d58ae4988fd99e4d7237ee72ab4d6f80cc249f02043","compact":"e2ff61a9fe34d863882a1c574614c7a4bfa4f7512bb5f02cb6475d04611a6066"}
     if m["tokens"]!=full.tokens or m.get("trainingPhase")!=phase or m.get("scaleSteps")!=steps or m.get("initialWeightsSha256")!=initial[a.candidate_name] or digest(a.prior/"checkpoint.pt")!=m["checkpointSha256"] or digest(a.prior/"split.json")!=m["splitSha256"]:raise ValueError("Changed completed acoustic candidate")
     if a.candidate_name=="v3" and (m["weightsSha256"]!="a316a870375fb92f8f969d58ae4988fd99e4d7237ee72ab4d6f80cc249f02043" or m["checkpointSha256"]!="3ca032c5d0656c1b4386274fc2ece5d95cce4086f82f1e7523822b47923be1f6"):raise ValueError("Changed exact v3 artifact")
+    if a.candidate_name=="compact" and (m["weightsSha256"]!="1faed28198cd55f1aaf76e65527e3eac03ab5a8958e591f242481079774a18e4" or m["checkpointSha256"]!="ce780dbde758cee7867c4574f1ae406816742c4f118cba8a8725632dc323947a"):raise ValueError("Changed exact compact artifact")
     if any(full.expansionSha.get(k)!=v for k,v in m["expansionManifestSha256"].items()) or m["freshChallengePlanSha256"]!=CHALLENGE_PIN:raise ValueError("Changed acoustic split lineage")
     baseline=json.loads((a.phone_prior/"comparison.json").read_text(encoding="utf8"))
     if baseline["acousticWeightsSha256"]!=initial["v3"] or baseline["alpha"]!=ALPHA or baseline["heldTraining"] is not False:raise ValueError("Changed baseline comparison")
