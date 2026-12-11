@@ -1,5 +1,12 @@
 # Orange Aesthetics — Communications & Automated Receptionist: MASTER PLAN
 
+## Fourteenth-cycle final verification addendum — frozen clinic questions
+
+48779943735 completed successfully after the initial reconciliation. Exact joint1856 and expanded2368 compared on identical 132 frozen synthetic unfamiliar clinic recordings (924 decoder rows, 5740 grapheme reference symbols, 1056 words, 6364 phonetic symbols per complete decoder). Grapheme CER 57.0906% -> 54.2160%, WER 100.7576% -> 102.6515%; subword CER 90.1742% -> 87.9268%, WER 100% -> 99.1477%; phone CTC PER 54.5726% -> 53.6455%. All exact zero. Expanded sentenceAR 102/132 unfinished, WER 1555.8712% from repeated insertions, CER 1079.1115%. Clean EN/ES grapheme CER 58.0238->55.0105% /52.0444->49.6188%; telephone EN/ES 63.2796->60.1962% /55.0936->52.1137%. This confirms character-level transfer but severe word/sentence termination failure; no promotion, no human conversation acceptance, no held tuning or reserved V9 use. This is not the V6 fused synthetic PER result. Preserve earlier architecture and all models; priority actual grounding, termination, and complete-word recognition.
+
+Artifact 16521190412, oa-public-clinic-comparison.zip, 37744 bytes, SHA256 3989b7f6b7b6bc0b8cdfb5c05a283c50c9021edab27bf8360b8f949e86f5c25a; comparison.json SHA256 558455be2d03d721b30c6eaf66c24ace2a9a7707be51dfd57010b83846043a07. Exact ZIP CRC and service digest verified, save as separate supplement alongside Cycle14 archive (do not overwrite). Other four experimental learning/acquisition workflows still active at last verification. Estimates unchanged.
+
+
 ## Fourteenth continuation — verified expanded human learning and focused corrective experiments, 2026-12-11 UTC
 
 Owner source checkpoint `dee4c2df938b30a650f9d91f8313aa8f81b1ca78`; implementation checkpoint `bd3e2b3c0ab6da177e016f1d05e49c8a20ce023d` exclusively on feature/receptionist. Starting static 48777910154 and Linux/Windows synthetic 48777910143 passed. Latest implementation static 48779943681, Linux/Windows synthetic 48779943583 and exact feature-store/interrupted optimizer proof 48779943524 passed. Preserve original verified Windows laboratory and all previous models, artifacts, gates, no production, no real calls or patient data, no paid service, no external pretrained weights, no reserved guided-task V9 use. Development effort remains 60% hearing, 25% speaking, 15% thinking.

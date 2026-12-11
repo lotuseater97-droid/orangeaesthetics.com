@@ -6,7 +6,7 @@ Immediately verify:
 - Second expanded human corpus actual history and grounding: 48779273634.
 - V7 actual free-running AR termination: 48778987856.
 - Third bounded original speech acquisition: 48779729114.
-- Frozen clinic-question human model comparison: 48779943735.
+- Frozen clinic-question comparison 48779943735 passed: preserve archived exact evidence; grapheme CER 57.0906% ->54.2160%, WER100.7576% ->102.6515%, subword WER100% ->99.1477%, sentenceAR 102/132 unfinished, zero exact. Do not repeat this evaluation unnecessarily; compare future candidates on identical cohort.
 - Spanish V13 waveform and own phonetic feedback: 48779661280.
 - Latest static, synthetic Linux/Windows and feature-store/optimizer regressions.
 

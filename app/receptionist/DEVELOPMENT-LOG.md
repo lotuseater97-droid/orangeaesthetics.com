@@ -937,3 +937,10 @@ All four original GitHub ZIPs verified using service SHA256, ZIP CRC and individ
 
 Recovery ZIP Orange-Aesthetics-Receptionist-Recovery-20261211-Cycle14.zip, 27562434 bytes, SHA256 5f4c196c0f15aed8610db289b27894b96264d292148ed8bd31b2404cad23af8b, CRC verified. Includes all four exact ZIPs and RECOVERY-RECEIPT.json with member hashes. Owner durable storage unverified; active artifacts not available yet. No raw original human audio in bundle.
 
+
+## Fourteenth-cycle final verification addendum — frozen clinic questions
+
+48779943735 completed successfully after the initial reconciliation. Exact joint1856 and expanded2368 compared on identical 132 frozen synthetic unfamiliar clinic recordings (924 decoder rows, 5740 grapheme reference symbols, 1056 words, 6364 phonetic symbols per complete decoder). Grapheme CER 57.0906% -> 54.2160%, WER 100.7576% -> 102.6515%; subword CER 90.1742% -> 87.9268%, WER 100% -> 99.1477%; phone CTC PER 54.5726% -> 53.6455%. All exact zero. Expanded sentenceAR 102/132 unfinished, WER 1555.8712% from repeated insertions, CER 1079.1115%. Clean EN/ES grapheme CER 58.0238->55.0105% /52.0444->49.6188%; telephone EN/ES 63.2796->60.1962% /55.0936->52.1137%. This confirms character-level transfer but severe word/sentence termination failure; no promotion, no human conversation acceptance, no held tuning or reserved V9 use. This is not the V6 fused synthetic PER result. Preserve earlier architecture and all models; priority actual grounding, termination, and complete-word recognition.
+
+Artifact 16521190412, oa-public-clinic-comparison.zip, 37744 bytes, SHA256 3989b7f6b7b6bc0b8cdfb5c05a283c50c9021edab27bf8360b8f949e86f5c25a; comparison.json SHA256 558455be2d03d721b30c6eaf66c24ace2a9a7707be51dfd57010b83846043a07. Exact ZIP CRC and service digest verified, save as separate supplement alongside Cycle14 archive (do not overwrite). Other four experimental learning/acquisition workflows still active at last verification. Estimates unchanged.
+
