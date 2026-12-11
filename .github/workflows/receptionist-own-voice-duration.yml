@@ -1,0 +1,88 @@
+name: Receptionist own additive voice duration correction
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_voice_duration_train.py'
+      - 'app/receptionist/oa_voice_duration_eval.py'
+      - '.github/workflows/receptionist-own-voice-duration.yml'
+    # Runtime-only fixes use the separate three-model probe with saved weights.
+    # Explicit workflow_dispatch remains available for authorized retraining.
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  voice:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only training and numeric inference libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_voice_continue_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-voice-spectral-targets
+          run-id: 48511275912
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old-targets
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-quality-training
+          run-id: 48679190007
+          github-token: ${{ github.token }}
+          path: /tmp/oa-quality-training
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-continued-export
+          run-id: 48521627754
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-export
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-quality-export
+          run-id: 48679190007
+          github-token: ${{ github.token }}
+          path: /tmp/oa-quality-export
+      - name: Fit additive per-token duration on frozen exact acoustic encoder
+        run: python app/receptionist/oa_voice_duration_train.py --synthetic --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --initial /tmp/oa-quality-training --export /tmp/oa-quality-export --out /tmp/oa-duration-training --exportout /tmp/oa-duration-export
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-duration-training
+          path: /tmp/oa-duration-training/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-voice-duration-export
+          path: /tmp/oa-duration-export/
+          retention-days: 14
+      - name: Compare same numeric reconstruction across both prior voices and candidate
+        run: python app/receptionist/oa_voice_duration_eval.py --synthetic --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --prior /tmp/oa-prior-export --quality /tmp/oa-quality-export --candidate /tmp/oa-duration-export --out /tmp/oa-voice-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-duration-evaluation
+          path: /tmp/oa-voice-eval/
+          retention-days: 14
+          if-no-files-found: warn
