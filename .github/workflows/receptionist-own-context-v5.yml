@@ -1,0 +1,84 @@
+name: Receptionist protected contextual feature robustness and new followups
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_context_v5_*'
+      - 'app/receptionist/oa_context_replay_constraint.py'
+      - '.github/workflows/receptionist-own-context-v5.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test app/receptionist/tests/own-dialogue-v4.test.mjs app/receptionist/tests/own-context-regional.test.mjs app/receptionist/tests/own-context-guard.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-regional-model
+          run-id: 48682877512
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v4-data
+          run-id: 48744061567
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v3-model
+          run-id: 48741755903
+          github-token: ${{ github.token }}
+          path: /tmp/oa-constrained-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v4-model
+          run-id: 48744061567
+          github-token: ${{ github.token }}
+          path: /tmp/oa-unadvanced-v4
+      - name: Generate new disjoint contextual request families
+        run: node app/receptionist/oa_context_v5_data.mjs --synthetic /tmp/oa-prior-data /tmp/oa-constrained-model /tmp/oa-next-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-context-v5-data
+          path: /tmp/oa-next-data/
+          retention-days: 14
+      - name: Install CPU numeric training libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_context_constrained_tests.py
+      - name: Learn with projected novel gradients and both protected language replay groups
+        run: python app/receptionist/oa_context_v5_train.py --synthetic --initial /tmp/oa-constrained-model/model.json --data /tmp/oa-next-data --out /tmp/oa-next-model
+      - name: Verify unchanged old guard and comparative new holdout
+        run: |
+          node app/receptionist/oa_context_guard_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v2_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-constrained-model /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v3_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-prior-model /tmp/oa-constrained-model /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v4_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-constrained-model /tmp/oa-unadvanced-v4 /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v5_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-constrained-model /tmp/oa-unadvanced-v4 /tmp/oa-next-data /tmp/oa-next-model
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-context-v5-model
+          path: /tmp/oa-next-model/
+          retention-days: 14
+          if-no-files-found: warn
