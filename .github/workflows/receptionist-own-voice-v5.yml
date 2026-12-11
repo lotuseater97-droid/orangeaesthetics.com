@@ -1,0 +1,157 @@
+name: Receptionist native weak-alignment pronunciation continuation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_voice_v5_*.py'
+      - '.github/workflows/receptionist-own-voice-v5.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  voice:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only training and numeric inference libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'onnx==1.17.0' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_voice_continue_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-voice-spectral-targets
+          run-id: 48511275912
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old-targets
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-v4-training
+          run-id: 48741474069
+          github-token: ${{ github.token }}
+          path: /tmp/oa-detail-training
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-v4-export
+          run-id: 48741474069
+          github-token: ${{ github.token }}
+          path: /tmp/oa-detail-export
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-bilingual-export
+          run-id: 48682699405
+          github-token: ${{ github.token }}
+          path: /tmp/oa-shared
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-en
+          run-id: 48691023802
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-es-recovered
+          run-id: 48695288872
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-v2-training
+          run-id: 48698962011
+          github-token: ${{ github.token }}
+          path: /tmp/oa-earlier
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-ctc-path-training
+          run-id: 48738450290
+          github-token: ${{ github.token }}
+          path: /tmp/oa-align-listener
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-challenge-es
+      - name: Continue exact v4 voice on native weak phone alignments
+        run: python app/receptionist/oa_voice_v5_train.py --synthetic --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --detail /tmp/oa-detail-training --detail_export /tmp/oa-detail-export --earlier /tmp/oa-earlier --listener /tmp/oa-align-listener --challenge_en /tmp/oa-challenge-en --challenge_es /tmp/oa-challenge-es --en_v2 /tmp/oa-en-v2 --es_v2 /tmp/oa-es-v2 --out /tmp/oa-sentence-training --exportout /tmp/oa-sentence-export
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-v5-training
+          path: /tmp/oa-sentence-training/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-voice-v5-export
+          path: /tmp/oa-sentence-export/
+          retention-days: 14
+      - name: Compare old and previously unevaluated held recordings and all approved replies
+        run: python app/receptionist/oa_voice_sentence_eval.py --synthetic --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --shared /tmp/oa-shared --detail /tmp/oa-detail-export --candidate /tmp/oa-sentence-export --out /tmp/oa-voice-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-v5-regression
+          path: /tmp/oa-voice-eval/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Compare independently held v2 native sentences across both retained models
+        run: python app/receptionist/oa_voice_v2_eval.py --synthetic --old /tmp/oa-old-targets --phrase /tmp/oa-phrases --plan /tmp/oa-plan --en_v2 /tmp/oa-en-v2 --es_v2 /tmp/oa-es-v2 --prior /tmp/oa-detail-export --candidate /tmp/oa-sentence-export --out /tmp/oa-v2-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-v5-held
+          path: /tmp/oa-v2-eval/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-bilingual-continuation-training
+          run-id: 48698803740
+          github-token: ${{ github.token }}
+          path: /tmp/oa-listener
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-challenge-es
+      - name: Score actual own generated speech on untouched novel questions with frozen own listener
+        run: python app/receptionist/oa_voice_v4_proxy.py --synthetic --listener /tmp/oa-listener --prior /tmp/oa-detail-export --candidate /tmp/oa-sentence-export --en /tmp/oa-challenge-en --es /tmp/oa-challenge-es --out /tmp/oa-voice-proxy
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-voice-v5-proxy
+          path: /tmp/oa-voice-proxy/
+          retention-days: 14
+          if-no-files-found: warn
