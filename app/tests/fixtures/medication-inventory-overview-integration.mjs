@@ -209,7 +209,11 @@ test('protected medication HTTP transport uses canonical services, reviewed oper
  assert.equal((await get('valuation?item_id='+sdv)).clinical_use_enabled,false);
  const before=await call('/api/owner/financial-report',owner,undefined,off),after=await call('/api/owner/financial-report',owner);
  assert.equal(before.status,200);assert.equal(after.status,200);const {medication_inventory,...base}=after.json.report;
- assert.deepEqual(base,before.json.report);assert.equal(medication_inventory.additional_expense_cents,0);assert.equal(medication_inventory.valuation.known_acquisition_cents,1801);
+ // Independent read transactions intentionally have different PostgreSQL CURRENT_TIMESTAMP cutoffs.
+ // Verify both timestamps, their order, and exact equality of every other report field.
+ const {as_of:beforeAt,...beforeEvidence}=before.json.report,{as_of:afterAt,...afterEvidence}=base;
+ assert.ok(Number.isFinite(Date.parse(beforeAt)));assert.ok(Number.isFinite(Date.parse(afterAt)));assert.ok(Date.parse(afterAt)>=Date.parse(beforeAt));
+ assert.deepEqual(afterEvidence,beforeEvidence);assert.equal(medication_inventory.additional_expense_cents,0);assert.equal(medication_inventory.valuation.known_acquisition_cents,1801);
  assert.equal((await call('/api/owner/financial-report',manager)).status,403);
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,1);
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
