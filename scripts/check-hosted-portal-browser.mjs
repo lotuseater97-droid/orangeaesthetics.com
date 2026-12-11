@@ -69,6 +69,7 @@ try{
    const snapshot=async(page,name)=>{await layout(page);await page.screenshot({path:join(output,'hosted-'+name+'-'+width+'.png'),fullPage:true});};
    const status=(page,path,options={})=>page.evaluate(async({path,options})=>(await fetch(path,{credentials:'same-origin',...options})).status,{path,options});
    const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','workforceRoster','membershipReview','retailStock','customers','overview','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','workforceRoster','tasks'],clinician:['staffCheckin','staffTime','paidIv'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin','cart','guestHistory']};
+   for(const role of ['owner','manager','clinician','ma'])expected[role].push('medicationScan');
    for(const [role,jwt] of Object.entries(credentials)){
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(context);
     const value=randomBytes(32).toString('base64url');sessions.set(value,jwt);cookies[role]=value;
@@ -86,6 +87,9 @@ try{
     await snapshot(page,role);
    }
    const {owner,manager,clinician,ma,member}=pages;
+   assert.equal((await anonymous.request.get(origin+'/medication-code.mjs')).status(),401);
+   for(const page of [owner,manager,clinician,ma]){await go(page,'medicationScan');await page.getByLabel('Medication barcode or clinic vial code').fill('(01)00012345600012(17)271231(10)DEMO');await page.getByRole('button',{name:'Review medication code'}).click();const text=await page.locator('#medication-scan-result').innerText();assert.match(text,/Lot: DEMO/);assert.match(text,/Expiration: 2027-12-31/);assert.match(text,/Verified catalog match: not established/);await layout(page);}
+   assert.equal(await member.locator('#workspace-nav button[data-view="medicationScan"]').count(),0);
    const guestPage=await anonymous.newPage();
    guestPage.on('pageerror',e=>errors.push('guest: '+e.message));
    assert.equal((await guestPage.goto(origin+'/guest-retail')).status(),200);

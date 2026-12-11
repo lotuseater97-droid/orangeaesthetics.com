@@ -11,3 +11,6 @@ Status: pure inventory calculations only; not connected to live stock or purchas
 
 ## Production prerequisites
 Dedicated database and authenticated staff access; transaction-safe stock updates; lot-to-receipt linkage; verified vendor records; reconciliation of physical counts; notification queue and audited inventory adjustments. No medical treatment may be authorized by this inventory module.
+
+## Medication scan review candidate — 2026-12-11 Pacific
+Issue #9 owner approval: use phone camera in protected portal. First bounded source slice provides local native barcode detection when supported, existing local QR decoder fallback, manual entry, exact GS1/GTIN parsing and a read-only workforce review panel. Product matches are deliberately not established from public catalog or barcode alone. No stock mutations, actual supplier mapping, vial issuance, costs, clinical authority or deployment. Native DataMatrix support varies by browser; real iPhone/Android and Anazao label samples required. Next implement authoritative supplier mapping and canonical per-container receipts/lot and opening/discard history with restricted runtime and transactional idempotency. Exact candidate CI required; no canonical task promotion.

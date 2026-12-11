@@ -5,7 +5,9 @@ const definitions=Object.freeze({
  '/portal.css':['../prototypes/synthetic-portal.css','text/css; charset=utf-8'],
  '/portal.mjs':['../prototypes/synthetic-portal.mjs','text/javascript; charset=utf-8'],
  '/cart-handoff.mjs':['../prototypes/cart-handoff.mjs','text/javascript; charset=utf-8'],
- '/checkin-camera.mjs':['../prototypes/checkin-camera.mjs','text/javascript; charset=utf-8']
+ '/checkin-camera.mjs':['../prototypes/checkin-camera.mjs','text/javascript; charset=utf-8'],
+  '/medication-code.mjs':['../lib/medication-code.mjs','text/javascript; charset=utf-8'],
+  '/medication-camera.mjs':['../prototypes/medication-camera.mjs','text/javascript; charset=utf-8']
 });
 const headers=Object.freeze({'cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','cross-origin-resource-policy':'same-origin','permissions-policy':'camera=(), microphone=(), geolocation=()','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
 export async function createPortalAssetHandler({memberPreview=false}={}){

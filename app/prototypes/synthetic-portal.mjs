@@ -1,6 +1,8 @@
 // Loopback-only preview; server authorizes every API request. No credential persistence.
 import {pendingRetail,clearImportedRetail} from '/cart-handoff.mjs';
 import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
+import {parseMedicationCode} from '/medication-code.mjs';
+import {createMedicationScanner} from '/medication-camera.mjs';
 const hostedReview=document.documentElement.dataset.mode==='hosted-review';
 let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false,hostedInvoiceReview=false;
 const $=id=>document.getElementById(id);
@@ -25,8 +27,8 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{if(hostedReview)return hostedViews;const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(persistentRegisters&&['owner','manager'].includes(role)?['team','vendors']:[]),...(guestRetailEnabled?['customers','customerRecords','membershipReview']:[]),...(procurementEnabled?['pickups']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
-const viewLabel=name=>hostedReview&&name==='staffTime'?'Staff time & payroll preparation':hostedReview&&name==='pickups'?'Skincare pickups':name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
+const activeViews=()=>{if(hostedReview)return [...hostedViews,...(['owner','manager','clinician','ma'].includes(role)?['medicationScan']:[])];const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(persistentRegisters&&['owner','manager'].includes(role)?['team','vendors']:[]),...(guestRetailEnabled?['customers','customerRecords','membershipReview']:[]),...(procurementEnabled?['pickups']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
+const viewLabel=name=>name==='medicationScan'?'Medication scan (review)':hostedReview&&name==='staffTime'?'Staff time & payroll preparation':hostedReview&&name==='pickups'?'Skincare pickups':name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
 const human=value=>String(value??'—').replaceAll('_',' ');
@@ -1664,7 +1666,30 @@ function renderHostedRegister(name,data,options){
  else if(name==='tasks')table(p,['Task','Assignee','Due','Status','Review'],r.map(x=>[x.title,x.assigned_to?(options?.assignees??[]).find(a=>a.id===x.assigned_to)?.role??staffLabel(x.assigned_to):'Unassigned',textDate(x.due_at),chip(x.status),hostedTaskReview(x,options)]));
  renderHostedDraftForm(name,options);renderHostedOperationalForm(name,options);
 }
+function renderMedicationScan(){
+ const p=panel('Medication scan — review only');
+ p.append(el('p','Use an invented medication code for this preview. Scanning only reads the code locally. No catalog identity, inventory change, expiration clearance or clinical authorization is established.','fine'));
+ const input=el('input');input.id='medication-code-input';input.type='text';input.maxLength=256;input.autocomplete='off';input.spellcheck=false;
+ const label=el('label','Medication barcode or clinic vial code');label.htmlFor=input.id;
+ const output=el('div');output.id='medication-scan-result';output.setAttribute('aria-live','polite');
+ const msg=el('p','Camera not started.','fine');msg.setAttribute('aria-live','polite');
+ const video=el('video');video.hidden=true;video.muted=true;video.playsInline=true;video.setAttribute('width','280');
+ const review=()=>{
+  output.replaceChildren();const result=parseMedicationCode(input.value);
+  if(result.kind==='invalid'){output.append(el('p','Unsupported or invalid medication code. Verify the label manually.'));return;}
+  output.append(el('p','Code type: '+human(result.kind)),el('p','Verified catalog match: not established.'));
+  if(result.gtin)output.append(el('p','Product GTIN: '+result.gtin));
+  if(result.kind==='gs1')output.append(el('p','Lot: '+(result.lot??'Not encoded')),el('p','Expiration: '+(result.expiresOn??'Not encoded')),el('p','Serial: '+(result.serial??'Not encoded')));
+  if(result.kind==='clinic_vial')output.append(el('p','Vial reference: '+result.vialId));
+  if(result.kind==='supplier_code')output.append(el('p','Supplier reference: '+result.code));
+  output.append(el('p','Verify exact label and inventory record before any future stock action.','fine'));
+ };
+ const start=action('Start medication camera',()=>{if(!checkinScanner)checkinScanner=createMedicationScanner({video,onStatus:v=>{msg.textContent=v;},onState:v=>{start.disabled=v;stop.disabled=!v;},onCode:value=>{input.value=value;review();}});checkinScanner.start();});
+ const stop=action('Stop medication camera',()=>stopCheckinCamera('Camera stopped.'));stop.disabled=true;
+ p.append(label,input,action('Review medication code',review),start,stop,video,msg,output);
+}
 async function showHosted(name){
+ if(name==='medicationScan')return {render:renderMedicationScan};
  if(name==='workforceRoster'){const data=await api('/api/staff/roster');return {render:()=>renderHostedWorkforceRoster(data)};}
  if(name==='paidIv'){const data=await api('/api/clinician/registered-iv');return {render:()=>renderHostedRegisteredIv(data)};}
  if(name==='customers'){const data=await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset}));return {render:()=>renderCustomers(data)};}
