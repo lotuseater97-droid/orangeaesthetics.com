@@ -2,7 +2,25 @@
 
 Purpose: retain exact independently trained model/data lineage and avoid recreating successful work. Current baseline evidence: [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md), detailed internal hashes in [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md). All are synthetic-only training/development artifacts. No release-ready bundle, actual patient data, or approval to redistribute source voices. All listed current artifacts confirmed available and unexpired in GitHub Actions at audit. **Original artifacts expire on 2026-12-24 UTC, newer artifacts on 2026-12-24–25 UTC (14-day CI retention); Git commits retain code and recorded hashes, NOT these large files.** No permanent external archive or paid storage was verified/created. Copy critical archives before expiry to an already authorized local backup or other existing approved no-paid storage. Do not commit large binaries, publish a release or create paid infrastructure just for retention.
 
-## Third continuation verified recovery — 2026-12-11 UTC
+## Fourth continuation verified recovery — 2026-12-11 UTC
+
+Original archives downloaded, outer SHA256/ZIP CRC verified. Context raw model and optimizer, corrected report evidence, voice weights/optimizers and ONNX inner hashes checked. Spanish v4 complete manifest and plan verified. CI expires Dec25 UTC; durable owner backup/restore not verified.
+
+| Run | Artifact ID | Role | SHA256 |
+|---|---:|---|---|
+|48743650366|16499917486|Complete Spanish v4 native and held corpus|7bf9858333b984dfe0626bdcb2a8e79cdfee445c9f568045cc455b8d5525d493|
+|48744061567|16499348654|Context v4 exact train and held data|adb6dd2b018e9e855c940a10d4d2bd60fe7075247836056f73a69f403675f183|
+|48744061567|16499024588|Context v4 candidate weights/optimizer; strict gate false|db190814714b68e5f6a960fae3960f4046a14d994e7b8f59d27f15795f9cb2c1|
+|48744420258|16499688554|Same exact context candidate and corrected zero-false report evidence|1c892f521f588839ea64ecea310de0cb651e4d9cba508e98c80621c4c03d3e4f|
+|48743861663|16500775486|Voice v5 weights, acoustic optimizer, exact preserved phase optimizer|75ee29f56d8ffc4523bec5700f912179da4dda1bab0b09c09e2d0718094195a4|
+|48743861663|16500750602|Voice v5 numeric ONNX export|a37aee344eb4e703211dd0cc17135fb649eda4491af1ce1937417a521ba08f50|
+|48743861663|16499802791|Voice old-held and 53 approved WAV regression|d8978d0dbd032350b96fd99d8b423f494f1938970916b1501921843abc74ac2b|
+|48743861663|16499493671|Voice v2-held comparisons|7fd3d6cfdc6c5963dc4c2cca8ce812d99a04b7a8b830be9a769904f221fa1d8a|
+|48743861663|16499134356|Frozen novel waveform proxy and audio evidence|6fd574029a4be9c9593d870a80830491b2909f3d962b7ec7dfd85551d3614f97|
+
+Owner-download Orange-Aesthetics-Receptionist-Recovery-20261211-Fourth.zip 97027143 bytes SHA256 1a19edbd6d1f56669cdda461025e7e49764275c1c8fb1e595674cdb01205b838 contains eight original model/evidence archives plus RECOVERY-MANIFEST.json. Separate verified Spanish oa-question-v4-expand-es.zip 282217856 bytes. Preserve earlier backups and exact verified Windows lab. Active v3 hearing48741132333, larger context listener48743385671, and English v4 generation48743650366 final artifacts not yet reconciled. No release promotion, no held learning.
+
+## Third continuation verified recovery — 2026-12-11 UTC (archived)
 
 Original archives downloaded and outer SHA256/ZIP CRC verified. Relevant exact inner model, optimizer, training/held plan and corpus manifest hashes checked. No claim permanent owner save/restore. All CI artifacts expire Dec25 UTC.
 

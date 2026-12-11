@@ -6,7 +6,20 @@
 
 **Independent development: continue. Custom-only product release: NOT READY.** Existing synthetic foundations are well tested. Three own model families have actual trained artifacts, but there is no validated full speech-to-understanding-to-approved-response-to-speech conversation, and model quality is not accepted. A successful training or export run is not proof of caller accuracy. The current own-model/resource decisions supersede historical Vosk/Piper/Whisper design and fixed component allocations. Do not replace the current safe prototype with unready learned components.
 
-## Third continuation evidence reconciliation — 2026-12-11 UTC
+## Fourth continuation evidence reconciliation — 2026-12-11 UTC
+
+Targeted reconciliation only; no repeated full audit.
+
+| Area | Verified evidence | Remaining gap |
+|---|---|---|
+| Hearing | v3 train/held corpus plan disjoint,4592 train/646 held conditions; prior path baseline unchanged. Larger context encoder implemented, exact dependency checked workflow launched. | 48741132333 in progress, training step active; 48743385671 in progress, exact predecessor success dependency not yet released at inspection; no new final accuracy, full V9 or representative acceptance. |
+| Data | Spanish v4 complete,1382 native/4784 conditions,264 phrases,24 fresh authored held, exact archive and plan verified. | English generation still active; no v4 training yet; synthetic sources, not human callers. |
+| Context | 48744061567 completed24 epochs,1404/1692 and180/288 new followups. Found9 shared false; targeted regression48744420258 corrected to zero across6636 negatives, unchanged strict gate false. | Retain v3 preferred model plus guard; unrestricted dialogue and operational release not accepted. |
+| Voice | 48743861663 completed768 steps and824 weak train-only native alignments,53 approved non-silent; older phrase duration/mel and AR proxy improved. | Newer duration regressed, CTC mixed, zero exact novel sequences; human listening not verified. |
+| Private lab | Exact prior Windows verified package unchanged. | Owner microphone/browser and full operational acceptance open. |
+| Regression/recovery | Requested/latest code regressions passed; eight new archives plus Spanish v4 independently verified/downloaded. | Active outputs and durable owner storage/restore pending. |
+
+## Third continuation evidence reconciliation — 2026-12-11 UTC (archived)
 
 No repeat comprehensive audit. Subsequent exact evidence supersedes old interim statuses.
 
