@@ -1,0 +1,98 @@
+name: Receptionist v3 native diversity and fresh held acoustic challenge
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_question_expansion_v3.py'
+      - 'app/receptionist/oa_fresh_hearing_eval.py'
+      - '.github/workflows/receptionist-own-question-expansion-v3.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [en, es]
+        mode: [expand, challenge]
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install authorized training-only generators
+        run: |
+          python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-old
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-data
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-${{ matrix.lang }}
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - uses: actions/download-artifact@v4
+        if: matrix.lang == 'en'
+        with:
+          name: oa-full-question-expansion-v2-en
+          run-id: 48691023802
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v2
+      - uses: actions/download-artifact@v4
+        if: matrix.lang == 'es'
+        with:
+          name: oa-full-question-expansion-v2-es-recovered
+          run-id: 48695288872
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v2
+      - uses: actions/download-artifact@v4
+        if: matrix.mode == 'challenge'
+        with:
+          name: oa-bilingual-continuation-training
+          run-id: 48698803740
+          github-token: ${{ github.token }}
+          path: /tmp/oa-current
+      - uses: actions/download-artifact@v4
+        if: matrix.mode == 'challenge'
+        with:
+          name: oa-full-hybrid-training
+          run-id: 48697231930
+          github-token: ${{ github.token }}
+          path: /tmp/oa-previous
+      - name: Generate additional disjoint native utterances and new authorized profiles
+        if: matrix.mode == 'expand'
+        run: python app/receptionist/oa_question_expansion_v3.py --synthetic --lang ${{ matrix.lang }} --old /tmp/oa-old --base /tmp/oa-base/manifest.json --v4 /tmp/oa-v4 --prior /tmp/oa-prior --v2 /tmp/oa-v2 --assets /tmp/oa-assets --out /tmp/oa-result
+      - name: Test independently authored fresh phrases on separate held generator
+        if: matrix.mode == 'challenge'
+        run: python app/receptionist/oa_fresh_hearing_eval.py --synthetic --lang ${{ matrix.lang }} --old /tmp/oa-old --base /tmp/oa-base/manifest.json --v4 /tmp/oa-v4 --prior /tmp/oa-prior --v2 /tmp/oa-v2 --current /tmp/oa-current --previous /tmp/oa-previous --assets /tmp/oa-assets --out /tmp/oa-result
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-question-v3-${{ matrix.mode }}-${{ matrix.lang }}
+          path: /tmp/oa-result/
+          retention-days: 14
+          if-no-files-found: warn
