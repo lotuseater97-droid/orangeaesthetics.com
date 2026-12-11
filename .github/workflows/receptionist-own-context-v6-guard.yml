@@ -1,0 +1,83 @@
+name: Receptionist Spanish competing location and session request regression
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - '.github/workflows/receptionist-own-context-v6-guard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test app/receptionist/tests/own-dialogue-v4.test.mjs app/receptionist/tests/own-context-regional.test.mjs app/receptionist/tests/own-context-guard.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-regional-model
+          run-id: 48682877512
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v6-data
+          run-id: 48749229937
+          github-token: ${{ github.token }}
+          path: /tmp/oa-next-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v3-model
+          run-id: 48741755903
+          github-token: ${{ github.token }}
+          path: /tmp/oa-constrained-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v4-model
+          run-id: 48744061567
+          github-token: ${{ github.token }}
+          path: /tmp/oa-unadvanced-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v5-model
+          run-id: 48746320084
+          github-token: ${{ github.token }}
+          path: /tmp/oa-unadvanced-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v6-model
+          run-id: 48749229937
+          github-token: ${{ github.token }}
+          path: /tmp/oa-next-model
+      - name: Verify exact saved model identity
+        run: node -e 'const fs=require("fs"),c=require("crypto");const m=JSON.parse(fs.readFileSync("/tmp/oa-next-model/model.json"));if(m.weightsSha256!=="71e97db73e03a9c3fb0571eb28cd9b35ac6a8a042a8e891399ce2899e9bbbfe2"||c.createHash("sha256").update(Buffer.from(m.weights,"base64")).digest("hex")!==m.weightsSha256)throw Error("Changed candidate")'
+      - name: Verify unchanged old guard and comparative new holdout
+        run: |
+          node app/receptionist/oa_context_guard_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v2_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-constrained-model /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v3_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-prior-model /tmp/oa-constrained-model /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v4_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-constrained-model /tmp/oa-unadvanced-v4 /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v5_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-constrained-model /tmp/oa-unadvanced-v5 /tmp/oa-next-data /tmp/oa-next-model
+          node app/receptionist/oa_context_v6_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-constrained-model /tmp/oa-unadvanced-v5 /tmp/oa-next-data /tmp/oa-next-model
+      - name: Require zero false and wrong proposals on new retained groups
+        run: |
+          node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync("/tmp/oa-next-model/sixth-context-comparison.json"));for(const [k,g] of Object.entries(r.groups))if(g.false!==0||g.wrong!==0)throw Error("Remaining unsafe proposal "+k);console.log("OA_ES_COMPETING_BOUNDARY_CLEAR "+JSON.stringify(r.groups))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-context-v6-guard-evidence
+          path: /tmp/oa-next-model/
+          retention-days: 14
+          if-no-files-found: warn

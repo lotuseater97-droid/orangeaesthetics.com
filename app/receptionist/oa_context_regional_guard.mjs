@@ -18,9 +18,9 @@ const cues={
   withdrawal:/\b(?:retir\w*|revoc\w*|retract\w*|deshac\w*|desist\w*|renunci\w*|echar atras|dar marcha atras|dejar sin efecto|dejarlo para despues|cancel\w*|anul\w*|desestim\w*|olvid\w*|ignor\w*|reprogram\w*|pospon\w*|aplaz\w*|ya no)\b/,
   split:/\b(?:y ademas|y tambien|y luego|y|ademas de|junto con)\b/,
   price:/\b(?:precio[s]?|cost[oe]s?|tarifa[s]?|cuanto|cobr\w*|importe[s]?|cotiz\w*|presupuesto[s]?|pag\w*|monto[s]?|factur\w*|honorario[s]?|valor|gasto[s]?|desembols\w*|dinero|cuantia[s]?|cantidad(?:es)?)\b/,
-  visit:/\b(?:cita[s]?|consulta[s]?|visita[s]?|reserva[s]?|turno[s]?)\b/,
+  visit:/\b(?:cita[s]?|consulta[s]?|visita[s]?|reserva[s]?|turno[s]?|sesion(?:es)?)\b/,
   action:/\b(?:solicit\w*|peticion(?:es)?|ped\w*|pido|concert\w*|organiz\w*|coordin\w*|program\w*|reserv\w*|agend\w*|tramit\w*|registr\w*|quier\w*|quisier\w*|gustar\w*)\b/,
-  other:/\b(?:llamada|llameme|horario[s]?|direccion|ubicacion|membresia[s]?)\b/
+  other:/\b(?:llamada|llameme|horario[s]?|direccion|ubicacion|membresia[s]?|donde (?:estan|esta|quedan|queda|se encuentra[n]?))\b/
  }
 };
 // A report of an observed or third-party statement is not a fresh request.

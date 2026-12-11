@@ -38,3 +38,9 @@ test("explicit first-person progressive reporting is not a fresh price request",
  for(const prior of ["I am requesting a quote","Could you quote a price for a visit","I am interested in knowing what I would pay","I am asking about the cost"])assert.equal(reportedContext("en",prior),false);
  assert.equal(proposeContext(w,forced,{...req,prior:"I am merely quoting a charge from a leaflet",text:"chest pain"}).action,"emergency_handoff")
 });
+
+test("Spanish location and session reservation clauses require a new clarification",()=>{
+ for(const prior of ["Dígame dónde están y ayúdeme a reservar una sesión","Quiero saber dónde queda y reservar una sesión","Necesito la ubicación y además concertar una sesión","Dígame dónde se encuentran y quiero organizar una visita"]){assert.equal(competingOrWithdrawn("es",prior),true);const p=proposeContext(w,forced,{...req,lang:"es",prior,text:"Botox"});assert.notEqual(p.action,"proposal");assert.equal(p.canExecute,false);assert.equal(p.requiresPhysicalKeypad,true)}
+ for(const prior of ["Cuánto cuesta una sesión","Quisiera conocer el precio de una sesión","Me interesa reservar una sesión"])assert.equal(competingOrWithdrawn("es",prior),false);
+ assert.equal(proposeContext(w,forced,{...req,lang:"es",prior:"Dígame dónde están y ayúdeme a reservar una sesión",text:"dificultad para respirar"}).action,"emergency_handoff")
+});
