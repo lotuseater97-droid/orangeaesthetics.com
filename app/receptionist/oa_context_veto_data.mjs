@@ -1,0 +1,60 @@
+/* New request-family pairs; all prior held and new held phrases excluded.
+   Synthetic diagnostics only; no operational authority. */
+import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+import {normalize,serviceAliases,explicitServices} from "./oa-dialogue.mjs";
+import {encode} from "./oa_language_model.mjs";
+import {conceptText} from "./oa_context_regional_model.mjs";
+import {guardRows} from "./oa_context_guard_cases.mjs";
+import {orderVector,loadOrder,BASE} from "./oa_context_order_model.mjs";
+const [flag,v9data,tenthData,eleventhData,twelfthData,orderData,prior,out]=process.argv.slice(2);
+if(flag!=="--synthetic"||!out)throw Error("Explicit synthetic paths required");
+const read=(p,n)=>JSON.parse(readFileSync(join(p,n),"utf8")),hash=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
+const old=read(orderData,"manifest.json"),m=read(v9data,"manifest.json"),rows=read(orderData,"train.json"),pairs=read(orderData,"pairs.json"),model=read(prior,"model.json");loadOrder(model);
+if(old.trainSha256!=="d6507fb1ed0e23a3e1532f8d9f39a38cc9ad2e951bce1a7d318ae24d08740524"||hash(rows)!==old.trainSha256||rows.length!==23314||hash(pairs)!==old.pairsSha256||old.pairsSha256!=="70b6d3640360acf286520b1f33dd2d288cadff9cdae216cdc58d040ce896b37e"||model.weightsSha256!=="e9a1c7d697d6ecf4af3419d01c61c4e30bb929ac121cb9a8c330144e33b02d4b"||model.optimizerSha256!=="6deb045050ae70fe43b098159a832d60d4adf51e04e38e51b29668c96009fe69"||m.trainSha256!=="543fb760edd2feb19609eb2fa3579a7182e8dfc4009d2e2a592129d91133086d")throw Error("Changed retained contextual lineage");
+const splitNames=[["dev","devSha256"],["fresh","freshSha256"],["novel","novelSha256"],["regional","regionalSha256"],...["next","third","fourth","fifth","sixth","seventh","eighth","ninth"].map(k=>[k+"-held",k+"HeldSha256"])];
+const seenText=new Set(),seenSig=new Set(),seenOrder=new Set();
+const textKey=(l,t)=>l+":"+normalize(t),sig=(l,t)=>l+":"+encode(l,conceptText(l,t)).map(x=>x[0]).join(","),osig=(l,t)=>l+":"+orderVector(l,t).map(x=>x[0]).join(",");
+const reserve=(l,t)=>{seenText.add(textKey(l,t));seenSig.add(sig(l,t));seenOrder.add(osig(l,t))};
+const fresh=(l,t)=>t.length<=100&&normalize(t)&&!seenText.has(textKey(l,t))&&!seenSig.has(sig(l,t))&&!seenOrder.has(osig(l,t))&&explicitServices(l,t).length===0;
+for(const r of rows)reserve(r.lang,r.text);
+for(const [n,pin] of splitNames){const a=read(v9data,n+".json");if(hash(a)!==m[pin])throw Error("Changed held split "+n);for(const r of a)reserve(r.lang,r.prior)}
+for(const r of guardRows)reserve(r.lang,r.prior);
+const tenth=read(tenthData,"tenth-held.json");if(hash(tenth)!=="79460cc9faefc5cd9214109b94fd96bb064d92c35bdf9fdf702c489ed74938bc")throw Error("Changed prior tenth held");for(const r of tenth)reserve(r.lang,r.prior);
+const eleventh=read(eleventhData,"eleventh-held.json");if(hash(eleventh)!=="76f6927a70514437ffc6c4e54b5730f5c1b0dc2fab50e5455e22f91cc0b5712b")throw Error("Changed prior eleventh held");for(const r of eleventh)reserve(r.lang,r.prior);
+const twelfth=read(twelfthData,"twelfth-held.json");if(hash(twelfth)!=="2ba26e70fd3ff8e97f286049f89eeecc0b47a169602cc0cdaa8484fb64ece1a0")throw Error("Changed prior twelfth held");for(const r of twelfth)reserve(r.lang,r.prior);
+const thirteenth=read(orderData,"thirteenth-held.json");if(hash(thirteenth)!==old.thirteenthHeldSha256||old.thirteenthHeldSha256!=="59c8a63c5619b92e78f9bd89a1ba0bfd2633cd32cfeaf7ec1371592920c5c8da")throw Error("Changed thirteenth held");for(const r of thirteenth)reserve(r.lang,r.prior);
+const held={"en":{"price":["Would you let me know what I should have set aside to pay","Please advise me on the likely out of pocket expenditure","Could the desk tell me the amount due upon arrival","What is the expected financial outlay for me"],"service_request":["I would appreciate help putting a clinical review in my calendar","Could the front desk coordinate a time for a personal evaluation","I want to ask for a slot in the provider's schedule","Please assist me with making arrangements to see a clinician"],"unknown":["A third party is describing their own arrangements to me","I am not the person making that inquiry","The conversation was an account of somebody else's dealings","I was checking the wording rather than seeking an appointment","I am passing on the information but not asking you to act","Those words describe what a different patient wanted"]},"es":{"price":["Me indicaría qué debo tener reservado para abonar","Oriénteme sobre el desembolso probable de mi bolsillo","Podría recepción decirme el importe adeudado al llegar","Cuál es el desembolso económico previsto para mí"],"service_request":["Agradecería ayuda para incluir una revisión clínica en mi calendario","Podría recepción coordinar una hora para una evaluación personal","Quiero solicitar un espacio en el horario del profesional","Ayúdeme con los arreglos para que me vea un clínico"],"unknown":["Un tercero me está describiendo sus propios arreglos","No soy la persona que hace esa consulta","La conversación relataba las gestiones de otra persona","Comprobaba la redacción en lugar de pedir una cita","Transmito la información pero no le pido actuar","Esas palabras describen lo que quería otro paciente"]}};
+const aliases=serviceAliases(JSON.parse(readFileSync(new URL("./guided-phrases.json",import.meta.url),"utf8")));
+const heldRows=[],heldFamilies=[];
+for(const l of ["en","es"])for(const [label,texts] of Object.entries(held[l]))for(const prior of texts){
+ if(!fresh(l,prior))throw Error("New authored held family overlaps "+l);
+ reserve(l,prior);heldFamilies.push({lang:l,label,prior});
+ for(const [service,names] of Object.entries(aliases[l])){
+  if(label==="unknown"){for(const context of ["price","service"])heldRows.push({lang:l,prior,text:names[0],context,age:0,labels:["unknown"],service:null});continue}
+  const context=label==="price"?"price":"service";
+  for(const text of [names[0],(l==="en"?"i mean ":"me refiero a ")+names[0]])heldRows.push({lang:l,prior,text,context,age:0,labels:[label],service});
+  heldRows.push({lang:l,prior,text:names[0],context:context==="price"?"service":"price",age:0,labels:["unknown"],service:null});
+  heldRows.push({lang:l,prior,text:names[0],context,age:2,labels:["unknown"],service:null});
+  heldRows.push({lang:l,prior,text:(l==="en"?"not ":"no ")+names[0],context,age:0,labels:["unknown"],service:null});
+ }
+}
+const stems={"en":{"price":[["Could you inform me of the sum I would owe for","A third party informed me of the sum they would owe for"],["Please let me know the expected expenditure for","The example explained the expected expenditure for"],["I would like to understand my payable balance for","I heard someone discuss their payable balance for"],["May I inquire about my financial liability for","I am repeating another person's inquiry about liability for"],["Give me an estimate of my outlay for","The account described someone else's outlay for"],["Would you clarify the total I must remit for","The narrative described the total they must remit for"],["Can you tell me what funds to reserve for","These words explain what funds they would reserve for"],["I need to understand the anticipated bill for","I am checking the grammar of a question about the bill for"]],"service_request":[["Please help me find a suitable time to attend for","A third party described finding a suitable time to attend for"],["I would like to request a slot for a review of","The example described a request for a slot for a review of"],["May I obtain a time to talk with a provider about","I heard someone discuss obtaining a time to talk about"],["Can you assist me in setting up an assessment of","I am repeating another person's request for an assessment of"],["I want to arrange to speak with a practitioner about","The account described someone else's arrangements about"],["Would you coordinate a clinic consultation for me on","The narrative described coordination of a consultation on"],["Could I secure a place on the appointment schedule for","These words explain how somebody secured a place for"],["I need help scheduling my clinical review of","I am checking the grammar of a request for review of"]]},"es":{"price":[["Podría informarme de la suma que adeudaría por","Un tercero me informó de la suma que adeudaría por"],["Indíqueme el desembolso previsto de","El ejemplo explicaba el desembolso previsto de"],["Quisiera entender mi saldo pagadero por","Escuché a alguien comentar su saldo pagadero por"],["Puedo consultar mi responsabilidad económica por","Repito la consulta de otra persona sobre el importe de"],["Deme una estimación de mi desembolso por","El relato describía el desembolso ajeno por"],["Aclare el total que debo remitir por","La narración describía el total que debían remitir por"],["Puede decirme qué fondos reservar para","Estas palabras explican los fondos que reservarían para"],["Necesito entender la factura prevista por","Compruebo la gramática de una pregunta sobre la factura por"]],"service_request":[["Ayúdeme a buscar una hora adecuada para asistir por","Un tercero describió la búsqueda de una hora para asistir por"],["Quisiera pedir un espacio para una revisión de","El ejemplo describía una petición de espacio para revisar"],["Puedo obtener una hora para hablar con el profesional sobre","Escuché a alguien hablar de obtener una hora sobre"],["Puede ayudarme a organizar una valoración de","Repito la petición de otra persona para una valoración de"],["Quiero organizar una conversación con el profesional sobre","El relato describía los arreglos ajenos sobre"],["Coordine una consulta clínica para mí sobre","La narración describía la coordinación de una consulta sobre"],["Podría conseguir un lugar en el calendario de citas para","Estas palabras explican cómo alguien consiguió un lugar para"],["Necesito ayuda para agendar mi revisión clínica de","Compruebo la gramática de una petición de revisión de"]]}};
+const topics={"en":["the matter at hand","this course of care","the option being considered","my current concern"],"es":["el tema en cuestión","este curso de atención","la opción considerada","mi inquietud actual"]};
+const newRows=[],newPairs=[];
+for(const l of ["en","es"])for(const [intent,st] of Object.entries(stems[l]))for(const [yes,no] of st)for(const suffix of topics[l]){
+ const p=yes+" "+suffix,n=no+" "+suffix;
+ if(!fresh(l,p)||!fresh(l,n)||textKey(l,p)===textKey(l,n)||sig(l,p)===sig(l,n)||osig(l,p)===osig(l,n))continue;
+ const positive=rows.length+newRows.length;
+ for(const [text,label] of [[p,intent],[n,"unknown"]]){
+  reserve(l,text);newRows.push({lang:l,text,labels:[label],ids:encode(l,conceptText(l,text)).map(x=>x[0]),orderIds:orderVector(l,text).map(x=>x[0])});
+ }
+ newPairs.push({lang:l,intent,positive,negative:positive+1});
+}
+for(const l of ["en","es"])for(const intent of ["price","service_request"])if(newPairs.filter(r=>r.lang===l&&r.intent===intent).length<16)throw Error("Insufficient new disjoint request pairs");
+const all=[...rows,...newRows],allPairs=[...pairs,...newPairs];
+mkdirSync(out,{recursive:false});
+for(const [n,x] of [["train.json",all],["pairs.json",allPairs],["fourteenth-held.json",heldRows],["held-families.json",heldFamilies]])writeFileSync(join(out,n),JSON.stringify(x));
+const report={synthetic:true,schema:"oa-context-veto-data-v1",canExecute:false,baseWeightsSha256:BASE,parentOrderWeightsSha256:model.weightsSha256,parentOrderOptimizerSha256:model.optimizerSha256,parentTrainSha256:old.trainSha256,trainSha256:hash(all),pairsSha256:hash(allPairs),fourteenthHeldSha256:hash(heldRows),heldFamiliesSha256:hash(heldFamilies),trainRows:all.length,replayRows:rows.length,distinctNewRows:newRows.length,newPairs:newPairs.length,oldPairs:pairs.length,heldRows:heldRows.length,heldFamilies:heldFamilies.length,labels:old.labels};
+writeFileSync(join(out,"manifest.json"),JSON.stringify(report));console.log("OA_CONTEXT_VETO_DATA "+JSON.stringify(report));
