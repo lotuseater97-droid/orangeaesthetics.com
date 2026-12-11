@@ -1,0 +1,86 @@
+name: Receptionist own exact-sequence replay listener
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_exact_replay*.py'
+      - '.github/workflows/receptionist-own-exact-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  learn:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install CPU-only numeric libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_exact_replay_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-more-shards
+          run-id: 48511275792
+          github-token: ${{ github.token }}
+          path: /tmp/oa-extension
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-segment-training
+          run-id: 48524953762
+          github-token: ${{ github.token }}
+          path: /tmp/oa-split
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-eos-recovery-training
+          run-id: 48680005887
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-length-ar-training
+          run-id: 48668488093
+          github-token: ${{ github.token }}
+          path: /tmp/oa-teacher
+      - name: Resume exact EOS recovery and distill only verified training-row phones
+        timeout-minutes: 18
+        run: python app/receptionist/oa_exact_replay_train.py --synthetic --base /tmp/oa-base --extension /tmp/oa-extension --prior /tmp/oa-prior --teacher /tmp/oa-teacher --split /tmp/oa-split --out /tmp/oa-exact-replay
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-exact-replay-training
+          path: /tmp/oa-exact-replay/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-custom-v8-paired-controller-pcm
+          run-id: 48501230386
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v8-pcm
+      - name: Compare count-guided free-running decoding on exact unchanged development recordings
+        run: |
+          node app/receptionist/oa-sequence-cases.mjs > /tmp/oa-cases.json
+          python app/receptionist/oa_exact_replay_eval.py --synthetic --training /tmp/oa-exact-replay --base /tmp/oa-base/manifest.json --pcm /tmp/oa-v8-pcm --cases /tmp/oa-cases.json --out /tmp/oa-exact-replay-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-exact-replay-fixed-evaluation
+          path: /tmp/oa-exact-replay-eval/
+          retention-days: 14
+          if-no-files-found: warn
