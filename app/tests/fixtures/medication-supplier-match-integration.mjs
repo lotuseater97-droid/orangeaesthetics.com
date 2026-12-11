@@ -1,0 +1,73 @@
+// Mandatory actual disposable PostgreSQL: independent multi-line expense matching.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {startDisposablePostgres} from '../../db/local-postgres-fixture.mjs';
+import {medicationCatalogGrantPlan} from '../../db/hosted-review/medication-catalog-runtime-grants.mjs';
+import {medicationReceivingGrantPlan} from '../../db/hosted-review/medication-receiving-runtime-grants.mjs';
+import {medicationLifecycleGrantPlan} from '../../db/hosted-review/medication-lifecycle-runtime-grants.mjs';
+import {medicationSupplierMatchGrantPlan} from '../../db/hosted-review/medication-supplier-match-runtime-grants.mjs';
+import {createHostedMedicationCatalog} from '../../lib/hosted-medication-catalog.mjs';
+import {createHostedMedicationReceiving} from '../../lib/hosted-medication-receiving.mjs';
+import {createHostedMedicationSupplierMatch} from '../../lib/hosted-medication-supplier-match.mjs';
+import {createPostgresTransactionRunner} from '../../lib/postgres-transaction-runner.mjs';
+import {seedHostedOperationalFixture} from './hosted-operational-fixture.mjs';
+test('canonical supplier matching independently reconciles multiple medication receipts and releases without double posting',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',medicationCatalog:true});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid'}),q=db.query,org=f.ids.org,now=Date.now(),config={db,organizationId:org,now:()=>now};
+ assert.throws(()=>createHostedMedicationSupplierMatch(config),TypeError);
+ assert.throws(()=>medicationSupplierMatchGrantPlan({roleName:db.medicationCatalogRole,organizationId:org}),TypeError);
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
+  for(const [plan,flag] of [[medicationCatalogGrantPlan,'allowSyntheticMedicationCatalog'],[medicationReceivingGrantPlan,'allowSyntheticMedicationReceiving'],[medicationLifecycleGrantPlan,'allowSyntheticMedicationLifecycle'],[medicationSupplierMatchGrantPlan,'allowSyntheticMedicationSupplierMatch']])
+   for(const sql of plan({roleName:db.medicationCatalogRole,organizationId:org,[flag]:true}))await query(sql);
+ });
+ const owner={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true},manager={...owner,user_id:f.ids.ma,role:'manager'},clinician={...owner,user_id:f.ids.clinician,role:'clinician'},employee={...owner,user_id:f.ids.medicalAssistant,role:'ma'};
+ const item=randomUUID(),vendor=randomUUID(),otherVendor=randomUUID();
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Invented supplier'),($3,$2,'Invented other supplier')",[vendor,org,otherVendor]);
+ await q("INSERT INTO public.oa_inventory_items(id,organization_id,sku,description) VALUES($1,$2,'FIXTURE-MED-MATCH','Invented supplier item')",[item,org]);
+ const catalog=createHostedMedicationCatalog({...config,allowSyntheticMedicationCatalog:true}),receiving=createHostedMedicationReceiving({...config,allowSyntheticMedicationReceiving:true});
+ let service=createHostedMedicationSupplierMatch({...config,allowSyntheticMedicationSupplierMatch:true});
+ await catalog.change(owner,{item_id:item,request_id:randomUUID(),expected_revision:0,action:'propose',evidence:{vendor_id:vendor,label_ref:'fixture-label-match',supplier_code:'FIXTURE-MED-MATCH',gtin:null,container_type:'mdv',unit:'microliter',quantity_units:10000},reviewed:true});
+ await catalog.change(manager,{item_id:item,request_id:randomUUID(),expected_revision:1,action:'approve',evidence:{},reviewed:true});
+ const expense=async(amount,options={})=>{const id=randomUUID();await q("INSERT INTO public.oa_expenses(id,organization_id,vendor_id,category,amount_cents,incurred_on,status) VALUES($1,$2,$3,$4,$5,CURRENT_DATE,$6)",[id,org,options.vendor_id??vendor,options.category??'iv_inventory',amount,options.status??'approved']);return id;};
+ const e1=await expense(1001),e2=await expense(1001),legacy=await expense(100),wrongVendor=await expense(1001,{vendor_id:otherVendor}),wrongCategory=await expense(1001,{category:'skincare_inventory'}),draft=await expense(1001,{status:'draft'});
+ const receipt=(total,expense_id=null)=>receiving.receive(owner,{item_id:item,request_id:randomUUID(),catalog_revision:2,receipt_ref:'fixture-receipt-'+randomUUID(),lot:'FIXTURE-LOT-M',expires_on:new Date(now+90*86400000).toISOString().slice(0,10),bud_at:new Date(now+30*86400000).toISOString(),storage_ref:'fixture-storage-a',serials:[null],total_cost_cents:total,expense_id,reviewed:true});
+ const a=(await receipt(400)).receipt_id,b=(await receipt(601)).receipt_id,c=(await receipt(null)).receipt_id,d=(await receipt(100,legacy)).receipt_id;
+ const body=(expense_id,receipt_ids,expected_revision=0,action='propose')=>({expense_id,receipt_ids,expected_revision,action,request_id:randomUUID(),reason_ref:'fixture-supplier-match-reviewed',reviewed:true});
+ const decision=(p,action,rev)=>({...p,action,expected_revision:rev,request_id:randomUUID()});
+ const p=body(e1,[a,b]);
+ for(const actor of [clinician,employee,{...owner,mfaVerified:false},{...owner,organization_id:f.ids.other}])await assert.rejects(()=>service.change(actor,p),{code:'FORBIDDEN'});
+ for(const bad of [{...p,receipt_ids:[a,a]},{...p,reviewed:false},{...p,receipt_ids:[]},{...p,patient_id:randomUUID()}])await assert.rejects(()=>service.change(owner,bad),{code:'VALIDATION'});
+ for(const id of [wrongVendor,wrongCategory,draft])await assert.rejects(()=>service.change(owner,body(id,[a,b])),{code:'CONFLICT'});
+ await assert.rejects(()=>service.change(owner,body(e1,[a,c])),{code:'CONFLICT'});
+ await assert.rejects(()=>service.change(owner,body(e1,[a])),{code:'CONFLICT'});
+ await assert.rejects(()=>service.change(owner,body(e1,[a,randomUUID()])),{code:'NOT_FOUND'});
+ const pending=await service.change(owner,p);assert.equal(pending.status,'pending');assert.deepEqual(await service.change(owner,{...p,receipt_ids:[b,a]}),pending);
+ await assert.rejects(()=>service.change(owner,body(e2,[a,b])),{code:'CONFLICT'});
+ await assert.rejects(()=>receipt(1001,e1),{code:'CONFLICT'});
+ const approve=decision(p,'approve',1);await assert.rejects(()=>service.change(owner,approve),{code:'FORBIDDEN'});
+ const [x,y]=await Promise.all([service.change(manager,approve),service.change(manager,approve)]);assert.deepEqual(x,y);assert.equal(x.status,'approved');assert.equal(x.additional_expense_cents,0);
+ let report=await service.coverage(owner);assert.equal(report.matched_receipt_cents,1001);assert.equal(report.matched_expense_cents,1001);assert.equal(report.unmatched_known_receipt_cents,100);assert.equal(report.unknown_receipt_containers,1);
+ const lp=body(legacy,[d]);await service.change(owner,lp);await service.change(manager,decision(lp,'approve',1));
+ report=await service.coverage(owner);assert.equal(report.matched_receipt_cents,1101);assert.equal(report.matched_expense_cents,1101);
+ const release=decision(p,'propose_release',2);await service.change(owner,release);await assert.rejects(()=>service.change(owner,decision(release,'approve_release',3)),{code:'FORBIDDEN'});
+ await assert.rejects(()=>service.change(owner,body(e2,[a,b])),{code:'CONFLICT'});
+ await service.change(manager,decision(release,'reject_release',3));
+ const nextRelease=decision(p,'propose_release',4);await service.change(manager,nextRelease);await service.change(owner,decision(nextRelease,'approve_release',5));
+ report=await service.coverage(owner);assert.equal(report.matched_receipt_cents,100);assert.equal(report.unmatched_known_receipt_cents,1001);
+ const q2=body(e2,[a,b]);await service.change(owner,q2);await service.change(manager,decision(q2,'reject',1));const q3=body(e2,[a,b],2);await service.change(manager,q3);await service.change(owner,decision(q3,'approve',3));
+ assert.equal((await service.history(owner,e1)).records.length,6);
+ service=createHostedMedicationSupplierMatch({...config,allowSyntheticMedicationSupplierMatch:true});assert.equal((await service.coverage(manager)).matched_receipt_cents,1101);
+ await assert.rejects(()=>service.coverage(employee),{code:'FORBIDDEN'});
+ assert.equal(Number((await q('SELECT count(*) AS n FROM public.oa_inventory_movements')).rows[0].n),4);
+ assert.equal(Number((await q('SELECT count(*) AS n FROM public.oa_expenses')).rows[0].n),6);
+ assert.equal(Number((await q('SELECT count(*) AS n FROM public.oa_payments')).rows[0].n),0);
+ await q("UPDATE public.oa_expenses SET amount_cents=1002 WHERE organization_id=$1 AND id=$2",[org,e2]);report=await service.coverage(owner);assert.equal(report.invalid_active_match_count,1);assert.equal(report.matched_receipt_cents,100);
+ await assert.rejects(()=>db.medicationCatalogPool.query('UPDATE oa_private.medication_supplier_match_revisions SET status=status'),{code:'42501'});
+ const fn='oa_private.review_medication_supplier_match(uuid,uuid,uuid,integer,text,jsonb,text,timestamptz)',oid=(await q('SELECT $1::regprocedure::oid AS id',[fn])).rows[0].id;
+ for(const pool of [db.runtimePool,db.checkinPool,db.historyPool,db.retailPool,db.timePool,db.businessPool,db.businessWritePool]){
+  assert.equal((await pool.query("SELECT has_function_privilege(current_user,$1::oid,'EXECUTE') AS w",[oid])).rows[0].w,false);
+  await assert.rejects(()=>pool.query('SELECT * FROM oa_private.medication_supplier_match_revisions'),{code:'42501'});
+ }
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT * FROM oa_private.medication_supplier_match_revisions')),{code:'42501'});
+});

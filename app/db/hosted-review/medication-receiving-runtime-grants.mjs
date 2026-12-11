@@ -70,6 +70,8 @@ export function medicationReceivingGrantPlan({roleName,organizationId,allowSynth
  OR (SELECT sum(c.acquisition_cost_cents) FROM oa_private.medication_containers c WHERE c.organization_id=p_org AND c.receipt_id=r.receipt_id) IS DISTINCT FROM r.total_cost_cents::bigint))
  $ledger$;`,
  `REVOKE ALL ON FUNCTION oa_private.medication_item_ledger_matches(uuid,uuid) FROM PUBLIC,anon,authenticated;`,
+ `CREATE FUNCTION oa_private.medication_expense_reserved(p_expense uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $reserve$ SELECT false $reserve$;`,
+ `REVOKE ALL ON FUNCTION oa_private.medication_expense_reserved(uuid) FROM PUBLIC,anon,authenticated;`,
  `CREATE FUNCTION oa_private.receive_medication_containers(p_actor uuid,p_item uuid,p_request uuid,p_revision integer,p_receipt_ref text,p_lot text,p_expiry date,p_bud timestamptz,p_storage_ref text,p_serials jsonb,p_total integer,p_expense uuid,p_at timestamptz)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $med$
  DECLARE clinic constant uuid:=${org}; prior record; catalog record; vendor uuid; move_id uuid; vial uuid; qty integer; units integer; unit_name text; n integer; serial_text text; cents integer; body jsonb; containers jsonb:='[]'::jsonb; output jsonb;
@@ -112,6 +114,7 @@ export function medicationReceivingGrantPlan({roleName,organizationId,allowSynth
  -- Retained receipt and, when installed, terminal container movements must reconcile.
  IF NOT oa_private.medication_item_ledger_matches(clinic,p_item) THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  IF p_expense IS NOT NULL THEN
+  IF oa_private.medication_expense_reserved(p_expense) THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
   -- Explicit reference only. No payment, approval, classification or implied completed reconciliation.
   PERFORM 1 FROM public.oa_expenses e WHERE e.organization_id=clinic AND e.id=p_expense AND e.vendor_id=vendor AND e.category='iv_inventory' AND e.status IN ('approved','paid') AND e.amount_cents=p_total FOR SHARE;
   IF NOT FOUND THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
