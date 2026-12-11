@@ -1,10 +1,6 @@
 name: Receptionist larger native bilingual corpus expansion
 on:
-  push:
-    branches: ['feature/receptionist']
-    paths:
-      - 'app/receptionist/oa_question_expansion_v2.py'
-      - '.github/workflows/receptionist-own-question-expansion-v2.yml'
+  # Use the exact recovery workflow for the completed partial corpus.
   workflow_dispatch:
 permissions:
   contents: read

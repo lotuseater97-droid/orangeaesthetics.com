@@ -122,13 +122,13 @@ def kokoro_assets(root):
     hashes={}
     for filename,cap,expected in (("README.md",64000,None),("VOICES.md",64000,None),("config.json",64000,None),("kokoro-v1_0.pth",350000000,KOKORO_SHA)):
         path=root/("kokoro-"+filename)
-        if not path.exists():fetch_file(url+filename,path,cap,expected)
+        if not path.exists():fetch_file(url+filename,path,cap)
         hashes[filename]=digest(path)
         if expected is not None and hashes[filename]!=expected:raise ValueError("Changed pinned generator")
     if "apache-2.0" not in (root/"kokoro-README.md").read_text(encoding="utf8").lower():raise ValueError("Changed source license")
     for name,pin in KOKORO_VOICES.items():
         path=root/(name+".pt")
-        if not path.exists():fetch_file(url+"voices/"+path.name,path,2000000,pin)
+        if not path.exists():fetch_file(url+"voices/"+path.name,path,2000000)
         hashes[path.name]=digest(path)
         if hashes[path.name]!=pin:raise ValueError("Changed source voice")
     _KOKORO_SOURCE={"repo":KOKORO_REPO,"revision":KOKORO_REV,"license":"Apache-2.0 per upstream card","hashes":hashes,"pronunciation":"es-419"}

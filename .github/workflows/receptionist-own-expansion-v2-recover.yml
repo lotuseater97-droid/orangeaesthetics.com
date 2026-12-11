@@ -1,0 +1,42 @@
+name: Receptionist recover missing Spanish native voice profiles
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_question_expansion_v2_recover.py'
+      - '.github/workflows/receptionist-own-expansion-v2-recover.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install authorized training-only generators
+        run: |
+          python -m pip install 'numpy==2.2.6' 'piper-tts==1.9.0' 'kokoro==0.9.4' 'transformers==4.49.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.7.1+cpu'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-es
+          run-id: 48691023802
+          github-token: ${{ github.token }}
+          path: /tmp/oa-partial
+      - name: Preserve completed native recordings and generate only three missing profiles
+        run: python app/receptionist/oa_question_expansion_v2_recover.py --synthetic --partial /tmp/oa-partial --assets /tmp/oa-assets --out /tmp/oa-recovered
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-full-question-expansion-v2-es-recovered
+          path: /tmp/oa-recovered/
+          retention-days: 14
+          if-no-files-found: warn
