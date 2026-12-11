@@ -9,9 +9,11 @@ import {createHostedMemberHistory} from './hosted-member-history.mjs';
 import {createHostedGuestRetail} from './hosted-guest-retail.mjs';
 import {createHostedRetailOperations} from './hosted-retail-operations.mjs';
 import {createHostedStaffTimekeeping} from './hosted-staff-timekeeping.mjs';
+import {medicationRoutes,isHostedMedicationTransport} from './hosted-medication-transport.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const routes=Object.freeze({
+ ...medicationRoutes,
  '/api/private/session':{method:'GET',session:true},
  '/api/appointment-request':{method:'POST',publicIntake:true},
  '/api/guest-retail/checkout':{method:'POST',guestCapture:true,guestRetail:true,fields:['request_id','first_name','last_name','email','items','email_marketing','checkout_token']},
@@ -80,7 +82,8 @@ const routes=Object.freeze({
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false,businessRecordsEnabled=false,businessDraftsEnabled=false,businessInvoiceReviewEnabled=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,registeredIvReview=null,workforceRoster=null,allowSyntheticWorkforceCoverage=false,workforceCalendar=null}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false,businessRecordsEnabled=false,businessDraftsEnabled=false,businessInvoiceReviewEnabled=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,registeredIvReview=null,workforceRoster=null,allowSyntheticWorkforceCoverage=false,workforceCalendar=null,medicationTransport=null}={}){
+ if(medicationTransport!==null&&!isHostedMedicationTransport(medicationTransport,organizationId))throw TypeError('Explicit branded disposable medication transport required');
  if(workforceCalendar!==null&&(!allowSyntheticWorkforceCoverage||!['list','change','history','changePlanning','planningHistory'].every(k=>typeof workforceCalendar[k]==='function')))throw TypeError('Explicit restricted workforce calendar required');
  if(workforceRoster!==null&&!['list','change'].every(k=>typeof workforceRoster[k]==='function'))throw TypeError('Explicit restricted workforce roster required');
  if(registeredIvReview!==null&&(!allowSyntheticMemberOrders||!['list','recordRequest','complete'].every(k=>typeof registeredIvReview[k]==='function')))throw TypeError('Explicit restricted registered IV review required');
@@ -118,7 +121,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
   if(result.rows.length!==1)fail('UNAUTHENTICATED','Active mapped identity required');
   const row=result.rows[0];
   if(row.organization_id!==organizationId||!uuid.test(row.user_id??''))fail('FORBIDDEN','Invalid clinic identity');
-  if(kind==='staff'&&!(route.ivReview?['clinician']:(route.history||route.owner)?['owner']:(route.checkin||route.time||route.session||route.calendar)?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role))fail('FORBIDDEN','Callback staff access required');
+  if(kind==='staff'&&!(route.ivReview?['clinician']:(route.history||route.owner)?['owner']:(route.checkin||route.time||route.session||route.calendar||route.medication)?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role))fail('FORBIDDEN','Callback staff access required');
   return {user_id:row.user_id,organization_id:organizationId,role:kind==='staff'?row.role:'member',active:true,mfaVerified:kind==='staff',hostedMember:kind==='member',...((route.checkin||route.history||route.session)&&kind==='member'?{sessionHash:identity.sessionHash,sessionExpiresAt:identity.expiresAt}:{})};
  }
  return Object.freeze({async handle(request){
@@ -126,7 +129,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
    let url;try{url=new URL(request?.url);}catch{return response(400,{error:'VALIDATION'});}
    if(url.origin!==allowedOrigin)return response(403,{error:'FORBIDDEN'});
    const route=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
-   if(!route||(route.publicIntake&&!allowSyntheticPublicIntake)||(route.session&&(!history||!checkin||!schedule||!retail||!time))||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.cart&&!allowSyntheticMemberCart)||(route.guestRetail&&!guest)||(route.guestOrders&&!allowSyntheticGuestOrders)||(route.membershipPeriods&&!allowSyntheticMembershipPeriods)||(route.retail&&!retail)||(route.memberOrders&&!allowSyntheticMemberOrders)||(route.time&&!time)||(route.ivReview&&!registeredIvReview)||(route.roster&&!workforceRoster)||(route.calendar&&!workforceCalendar))return response(404,{error:'NOT_FOUND'});
+   if(!route||(route.publicIntake&&!allowSyntheticPublicIntake)||(route.session&&(!history||!checkin||!schedule||!retail||!time))||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.cart&&!allowSyntheticMemberCart)||(route.guestRetail&&!guest)||(route.guestOrders&&!allowSyntheticGuestOrders)||(route.membershipPeriods&&!allowSyntheticMembershipPeriods)||(route.retail&&!retail)||(route.memberOrders&&!allowSyntheticMemberOrders)||(route.time&&!time)||(route.ivReview&&!registeredIvReview)||(route.roster&&!workforceRoster)||(route.calendar&&!workforceCalendar)||(route.medication&&!medicationTransport))return response(404,{error:'NOT_FOUND'});
    if(request.method!==route.method)return response(405,{error:'METHOD_NOT_ALLOWED'});
    const header=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const suppliedOrigin=header('origin'),site=header('sec-fetch-site');
@@ -171,10 +174,10 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
     const staff=identity.role!=='member',administrative=['owner','manager'].includes(identity.role),owner=identity.role==='owner';
     let clock=owner;
     if(staff&&!owner){try{await time.own(identity);clock=true;}catch(error){if(!(error instanceof BusinessError)||error.code!=='FORBIDDEN')throw error;}}
-    return response(200,{mode:'hosted_candidate',role:identity.role,registeredMember:!staff,staffCheckinEnabled:staff,scheduleEnabled:administrative,staffTimekeeping:clock,businessDraftsEnabled:owner&&businessDraftsEnabled,businessRegistersWriteEnabled:administrative&&businessDraftsEnabled,businessInvoiceReviewEnabled:owner&&businessInvoiceReviewEnabled,workspaces:staff?[...(administrative?['callbacks','schedule','reception','pickups']:[]),'staffCheckin',...(clock?['staffTime']:[]),...(workforceRoster&&administrative?['workforceRoster']:[]),...(workforceCalendar?['workforceCalendar']:[]),...(registeredIvReview&&identity.role==='clinician'?['paidIv']:[]),...(owner?['membershipReview','retailStock',...(guest?['customers']:[])]:[]),...(owner&&businessInvoiceReviewEnabled?['overview']:[]),...(businessRecordsEnabled&&owner?['businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks']:businessRecordsEnabled&&identity.role==='manager'?['tasks']:[])]:['membership','benefits','memberVisits','receipts','memberCheckin',...(allowSyntheticMemberCart?['cart']:[]),...(guest?['guestHistory']:[])]});
+    return response(200,{mode:'hosted_candidate',role:identity.role,registeredMember:!staff,...(staff&&medicationTransport?{medicationInventoryEnabled:true}:{}),staffCheckinEnabled:staff,scheduleEnabled:administrative,staffTimekeeping:clock,businessDraftsEnabled:owner&&businessDraftsEnabled,businessRegistersWriteEnabled:administrative&&businessDraftsEnabled,businessInvoiceReviewEnabled:owner&&businessInvoiceReviewEnabled,workspaces:staff?[...(administrative?['callbacks','schedule','reception','pickups']:[]),'staffCheckin',...(clock?['staffTime']:[]),...(workforceRoster&&administrative?['workforceRoster']:[]),...(workforceCalendar?['workforceCalendar']:[]),...(registeredIvReview&&identity.role==='clinician'?['paidIv']:[]),...(owner?['membershipReview','retailStock',...(guest?['customers']:[])]:[]),...(owner&&businessInvoiceReviewEnabled?['overview']:[]),...(businessRecordsEnabled&&owner?['businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks']:businessRecordsEnabled&&identity.role==='manager'?['tasks']:[])]:['membership','benefits','memberVisits','receipts','memberCheckin',...(allowSyntheticMemberCart?['cart']:[]),...(guest?['guestHistory']:[])]});
    }
    const identity=await actor(route.kind,authorization.slice(7),route);
-   const value=await (route.calendar?workforceCalendar:route.roster?workforceRoster:route.ivReview?registeredIvReview:route.time?time:route.retail?retail:route.history?history:route.guestRetail?guest:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
+   const value=await (route.medication?medicationTransport.actions:route.calendar?workforceCalendar:route.roster?workforceRoster:route.ivReview?registeredIvReview:route.time?time:route.retail?retail:route.history?history:route.guestRetail?guest:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
    if(route.direct)return response(200,value);
    return response(200,{[route.response??(route.action==='summary'?'summary':['own','queue'].includes(route.action)?'requests':'request')]:value});
   }catch(error){const code=error instanceof BusinessError?error.code:'INTERNAL';return response(statuses[code]??500,{error:statuses[code]?code:'INTERNAL'});}

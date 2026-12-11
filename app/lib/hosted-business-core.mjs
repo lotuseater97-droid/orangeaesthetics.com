@@ -42,7 +42,7 @@ export function createHostedWorkforceVerifier({issuer,audience,jwksUrl,organizat
   return {user_id:row.user_id,organization_id:row.organization_id,active:true,role:row.role};
  };
 }
-export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet,now=Date.now,allowSyntheticInvoiceReview=false,allowSyntheticGuestOrders=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false}={}){
+export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePool,issuer,audience,jwksUrl,organizationId,allowedOrigin,keySet,now=Date.now,allowSyntheticInvoiceReview=false,allowSyntheticGuestOrders=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,medicationInventory}={}){
  if(typeof allowSyntheticMemberOrders!=='boolean'||allowSyntheticMemberOrders&&!allowSyntheticInvoiceReview)throw TypeError('Registered order evidence requires explicit invoice review');
  if(typeof allowSyntheticMembershipPeriods!=='boolean'||allowSyntheticMembershipPeriods&&!allowSyntheticInvoiceReview)throw TypeError('Explicit synthetic membership period review requires invoice review');
  if(typeof allowSyntheticGuestOrders!=='boolean'||allowSyntheticGuestOrders&&!allowSyntheticInvoiceReview)throw TypeError('Guest order proof requires explicit invoice review');
@@ -68,7 +68,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePo
  const receiptRecognition=allowSyntheticInvoiceReview?createHostedManualRecognition({pool:reviewWritePool,organizationId,allowMemberOrders:allowSyntheticMemberOrders}):null;
  const expenseReview=allowSyntheticInvoiceReview?createHostedExpenseReview({pool:reviewWritePool,organizationId}):null;
  const specialistMatches=allowSyntheticInvoiceReview&&retailPool&&timePool?createHostedSpecialistMatches({pool:reviewWritePool,organizationId,retailPool,timePool,now}):null;
- const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId,retailPool,timePool,specialistMatches,now,allowMemberOrders:allowSyntheticMemberOrders}):null;
+ const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId,retailPool,timePool,specialistMatches,medicationInventory,now,allowMemberOrders:allowSyntheticMemberOrders}):null;
  async function handleFinancialReport(request){
   const reply=(status,error)=>registerResponse(status,{error});
   if(!financialReport)return reply(404,'NOT_FOUND');

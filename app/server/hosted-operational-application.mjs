@@ -8,6 +8,7 @@ import {isDisposableRegisteredIvPostgres,isDisposableWorkforceRosterPostgres,isD
 import {createHostedWorkforceRoster} from '../lib/hosted-workforce-roster.mjs';
 import {createHostedWorkforceCalendar} from '../lib/hosted-workforce-calendar.mjs';
 import {requireMedicationStartupConfiguration,verifyMedicationPrivileges,verifyDedicatedMedicationStartup} from './medication-startup-privileges.mjs';
+import {createHostedMedicationTransport} from '../lib/hosted-medication-transport.mjs';
 import {createHostedSchedulePolicy} from '../lib/hosted-schedule-policy.mjs';
 import {businessDraftInsertColumns,businessDraftUpdateColumns} from '../db/hosted-review/business-runtime-grants.mjs';
 const domains=Object.freeze({
@@ -179,8 +180,9 @@ export async function createHostedOperationalApplication({mode,database,database
  const otherRoles=[...actualRoles,registeredIvFixture?.ivReviewRole,workforceRosterFixture?.rosterRole,workforceCoverageFixture?.calendarRole].filter(Boolean);
  for(const pool of otherPools)await verifyMedicationPrivileges(pool);
  if(allowSyntheticMedicationStartup)await verifyDedicatedMedicationStartup({fixture:medicationFixture,database,organizationId,otherPools,otherRoles});
- const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,registeredIvReview,workforceRoster,allowSyntheticWorkforceCoverage,workforceCalendar});
- const business=hasBusiness?createHostedBusinessCore({pool:pools.business,reviewWritePool:pools.businessWrite,retailPool:pools.retail,timePool:pools.time,...workforce,organizationId,allowedOrigin,now,allowSyntheticInvoiceReview,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders}):null;
+ const medicationTransport=allowSyntheticMedicationStartup?createHostedMedicationTransport({db:medicationFixture,organizationId,now,allowSyntheticMedicationTransport:true}):null;
+ const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,registeredIvReview,workforceRoster,allowSyntheticWorkforceCoverage,workforceCalendar,medicationTransport});
+ const business=hasBusiness?createHostedBusinessCore({pool:pools.business,reviewWritePool:pools.businessWrite,retailPool:pools.retail,timePool:pools.time,...workforce,organizationId,allowedOrigin,now,allowSyntheticInvoiceReview,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,medicationInventory:medicationTransport?.inventory}):null;
  return Object.freeze({guestRetailReviewEnabled:allowSyntheticGuestRetail,medicationStartupVerified:allowSyntheticMedicationStartup,async handle(request){
   if(!(request instanceof Request))return response(400,'VALIDATION');
   if(request.signal.aborted)return response(400,'VALIDATION');
