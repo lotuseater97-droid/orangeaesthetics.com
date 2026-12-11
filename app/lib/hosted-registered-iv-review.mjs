@@ -1,9 +1,11 @@
-// Internal disposable-only transactional adapter; intentionally not wired to HTTP or any live runtime.
+// Internal disposable-only transactional adapter; no live runtime, payment or clinical authority.
 import {isDisposableRegisteredIvPostgres} from '../db/local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {createRegisteredIvReviewPolicy} from './registered-iv-review-policy.mjs';
 import {BusinessError} from './business-api.mjs';
 import {may} from './portal-permissions.mjs';
+import {businessLocalTime} from './business-local-time.mjs';
+import {projectMemberOrderHistory} from './hosted-member-order-evidence.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const conflict=()=>fail('CONFLICT','Current exact registered IV rehearsal evidence required');
@@ -57,5 +59,40 @@ export function createHostedRegisteredIvReview({db,organizationId,allowSynthetic
    return result;
   });
  }
- return Object.freeze({record,complete});
+ // Only assigned arrived registered cases; readback is advisory, never a review or authorization.
+ async function list(actor){
+  if(actor?.organization_id!==org||actor.active!==true||actor.mfaVerified!==true||!may(actor.role,'clinical.clearance_record')||!uuid(actor.user_id))forbidden();
+  return run(async({query:q})=>{
+   if((await q('SELECT user_id FROM oa_private.registered_iv_clinicians WHERE organization_id=$1 AND user_id=$2',[org,actor.user_id])).rows.length!==1)forbidden();
+   const at=now(),day=v=>businessLocalTime(v).slice(0,10),today=day(at);
+   const rows=(await q(`SELECT o.*,a.appointment_id,a.requested_at,a.starts_at,a.ends_at,a.arrival_recorded_at,a.scanned_at,a.status AS appointment_status,a.reservation_status,
+    iv.line_id,review.review_json,completion.completion_json,used.review_id AS appointment_used
+    FROM oa_private.registered_iv_order_source o
+    JOIN oa_private.registered_iv_appointment_source a ON a.organization_id=o.organization_id AND a.member_id=o.member_id AND a.contact_id=o.contact_id
+    CROSS JOIN LATERAL (SELECT x->>'line_id' AS line_id FROM jsonb_array_elements(o.lines) x WHERE x->>'kind'='iv' AND x->>'sku'='iv_basic_hydration' AND x->>'quantity'='1') iv
+    LEFT JOIN oa_private.registered_iv_reviews review ON review.organization_id=o.organization_id AND review.order_id=o.evidence_id
+    LEFT JOIN oa_private.registered_iv_completions completion ON completion.organization_id=review.organization_id AND completion.review_id=review.review_id
+    LEFT JOIN oa_private.registered_iv_reviews used ON used.organization_id=a.organization_id AND used.appointment_id=a.appointment_id
+    WHERE o.organization_id=$1 AND a.assigned_to=$2 AND a.provider_id=$2 AND a.service_code=$3
+    AND (SELECT count(*) FROM jsonb_array_elements(o.lines) x WHERE x->>'kind'='iv')=1
+    AND (review.review_id IS NULL OR (review.appointment_id=a.appointment_id AND review.clinician_id=$2))
+    AND (used.review_id IS NULL OR used.order_id=o.evidence_id)
+    AND (review.review_id IS NOT NULL OR (a.requested_at>= $4::timestamptz-interval '1 day' AND a.requested_at<$4::timestamptz+interval '1 day'))
+    ORDER BY (review.review_id IS NOT NULL) DESC,a.requested_at DESC,o.recorded_at DESC,o.evidence_id,a.appointment_id LIMIT 51`,[org,actor.user_id,ivServiceCode,new Date(at)])).rows;
+   const records=rows.slice(0,50).map(row=>{
+    const order=projectMemberOrderHistory(row),review=row.review_json,completed=row.completion_json;
+    const current=day(row.requested_at)===today&&day(row.arrival_recorded_at)===today&&day(row.scanned_at)===today&&+new Date(row.arrival_recorded_at)<=at&&Date.parse(order.recorded_at)<=at&&row.appointment_status==='confirmed'&&row.reservation_status==='confirmed'&&row.member_active===true&&row.member_status==='active';
+    const fresh=!review||day(review.reviewed_at)===today&&Date.parse(review.reviewed_at)<=at;
+    const settlement=order.current_settlement_verified===true;
+    const hold=!settlement?'settlement_review_required':!current||!fresh?'current_evidence_required':null;
+    return {member_id:row.member_id,order_id:row.evidence_id,line_id:row.line_id,appointment_id:row.appointment_id,requested_at:new Date(row.requested_at).toISOString(),arrival_recorded_at:new Date(row.arrival_recorded_at).toISOString(),review_id:review?.review_id??null,reviewed_at:review?.reviewed_at??null,completed_at:completed?.completed_at??null,hold,can_review:!hold&&!review,can_complete:!hold&&!!review&&!completed,clinical_clearance:'not_granted',redemption:'disabled'};
+   }).filter(r=>r.review_id||day(r.requested_at)===today);
+   return {records,complete:rows.length<=50,mode:'synthetic_test',clinical_clearance:'not_granted',redemption:'disabled'};
+  });
+ }
+ async function recordRequest(actor,payload){
+  const {review_id,...request}=payload??{};
+  return record(actor,request,review_id);
+ }
+ return Object.freeze({record,recordRequest,complete,list});
 }

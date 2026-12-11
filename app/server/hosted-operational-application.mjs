@@ -3,6 +3,9 @@
 // Server-owned configuration only. Validate actual database login identity before accepting requests.
 import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
 import {createHostedBusinessCore} from '../lib/hosted-business-core.mjs';
+import {createHostedRegisteredIvReview} from '../lib/hosted-registered-iv-review.mjs';
+import {isDisposableRegisteredIvPostgres} from '../db/local-postgres-fixture.mjs';
+import {createHostedSchedulePolicy} from '../lib/hosted-schedule-policy.mjs';
 import {businessDraftInsertColumns,businessDraftUpdateColumns} from '../db/hosted-review/business-runtime-grants.mjs';
 const domains=Object.freeze({
  callback:{required:'oa_private.service_requests',denied:['oa_private.checkin_credentials','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states']},
@@ -13,8 +16,18 @@ const domains=Object.freeze({
 });
 const businessDomain=Object.freeze({required:'public.oa_tasks',denied:['oa_private.service_requests','oa_private.callback_notification_outbox','oa_private.checkin_credentials','oa_private.history_grants','oa_private.retail_cost_allocations','oa_private.staff_time_states','orange_app.members']});
 const businessWriteDomain=Object.freeze({required:'public.oa_expenses',denied:[...businessDomain.denied,'public.oa_contacts']});
+const ivReadObjects=['registered_iv_order_source','registered_iv_appointment_source','registered_iv_clinicians'];
+const ivWriteObjects=['registered_iv_reviews','registered_iv_completions'];
+const ivObjects=[...ivReadObjects,...ivWriteObjects];
+async function verifyIvObjects(pool,enabled=false){
+ const rows=(await pool.query("SELECT c.relname AS name,has_schema_privilege(current_user,n.oid,'USAGE') AND has_table_privilege(current_user,c.oid,'SELECT') AS readable,has_any_column_privilege(current_user,c.oid,'SELECT') AS any_readable,has_table_privilege(current_user,c.oid,'INSERT') AS insertable,has_any_column_privilege(current_user,c.oid,'INSERT') AS any_insertable,has_any_column_privilege(current_user,c.oid,'UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER') AS excessive,c.relrowsecurity,c.relkind,c.reloptions FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='oa_private' AND c.relname=ANY($1::text[])",[ivObjects])).rows;
+ if(enabled&&rows.length!==ivObjects.length||rows.some(x=>x.excessive||x.readable!==enabled||x.any_readable!==enabled||x.insertable!==(enabled&&ivWriteObjects.includes(x.name))||x.any_insertable!==(enabled&&ivWriteObjects.includes(x.name))||ivWriteObjects.includes(x.name)&&(!x.relrowsecurity||x.relkind!=='r')||ivReadObjects.includes(x.name)&&(x.relkind!=='v'||!x.reloptions?.includes('security_barrier=true'))))throw Error('Unsafe registered IV evidence privileges');
+ const functions=(await pool.query("SELECT p.prosecdef,p.proconfig,has_function_privilege(current_user,p.oid,'EXECUTE') AS executable,pg_get_function_identity_arguments(p.oid) AS args FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='oa_private' AND p.proname='lock_registered_iv_sources'")).rows;
+ if(enabled&&functions.length!==1||functions.some(x=>!x.prosecdef||!x.proconfig?.includes('search_path=pg_catalog, pg_temp')||x.executable!==enabled||x.args!=='p_member uuid, p_order uuid, p_appointment uuid, p_clinician uuid'))throw Error('Unsafe registered IV evidence routine');
+}
 const response=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
-export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false,allowSyntheticInvoiceReview=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false}={}){
+export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false,allowSyntheticInvoiceReview=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,allowSyntheticIvReview=false,registeredIvFixture}={}){
+ if(typeof allowSyntheticIvReview!=='boolean'||allowSyntheticIvReview!==Boolean(registeredIvFixture)||allowSyntheticIvReview&&(!allowSyntheticMemberOrders||!isDisposableRegisteredIvPostgres(registeredIvFixture)||registeredIvFixture.database!==database))throw TypeError('Explicit disposable registered IV review required');
  if(typeof allowSyntheticMemberOrders!=='boolean'||allowSyntheticMemberOrders&&(!allowSyntheticInvoiceReview||!allowSyntheticMemberCart||!/^oa_fixture_db_[a-f0-9]{24}$/.test(database)))throw TypeError('Registered order evidence requires disposable cart and invoice review');
  if(typeof allowSyntheticMembershipPeriods!=='boolean'||allowSyntheticMembershipPeriods&&(!allowSyntheticInvoiceReview||!/^oa_fixture_db_[a-f0-9]{24}$/.test(database)))throw TypeError('Synthetic membership periods require disposable invoice review');
  if(mode!=='review_candidate'||typeof database!=='string'||!database||typeof databases!=='object'||databases===null||Object.keys(databases).length!==5+(Object.hasOwn(databases,'business')?1:0)+(Object.hasOwn(databases,'businessWrite')?1:0)||schedulePolicy===undefined)throw TypeError('Explicit complete hosted review configuration required');
@@ -78,9 +91,23 @@ export async function createHostedOperationalApplication({mode,database,database
    const permitted=await config.pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND c.relkind IN ('r','p','v','m','f') AND (has_table_privilege(current_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(current_user,c.oid,'REFERENCES') OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND ((has_column_privilege(current_user,c.oid,a.attnum,'INSERT') AND NOT (n.nspname||'.'||c.relname||'.'||a.attname=ANY($1::text[]))) OR (has_column_privilege(current_user,c.oid,a.attnum,'UPDATE') AND NOT (n.nspname||'.'||c.relname||'.'||a.attname=ANY($2::text[]))))))) AS excessive",[columns({...businessDraftInsertColumns,...(allowSyntheticInvoiceReview?{oa_payments:['organization_id','invoice_id','amount_cents','method','status']}: {})}),columns({...businessDraftUpdateColumns,...(allowSyntheticInvoiceReview?{oa_invoices:['status','balance_cents']}: {})})]);
    if(permitted.rows[0]?.excessive!==false)throw Error('Draft writer has excessive mutation privileges');
   }
+  await verifyIvObjects(config.pool,false);
   actualRoles.add(identity.role);pools[name]=config.pool;
  }
- const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders});
+ let registeredIvReview=null;
+ if(allowSyntheticIvReview){
+  const db=registeredIvFixture,pool=db.ivReviewPool;
+  if(Object.values(pools).includes(pool)||actualRoles.has(db.ivReviewRole))throw Error('Separate registered IV runtime required');
+  const identity=(await pool.query("SELECT current_database() AS database,current_user AS role,session_user AS login,r.rolcanlogin,r.rolsuper,r.rolcreatedb,r.rolcreaterole,r.rolbypassrls,r.rolreplication,r.rolinherit,EXISTS(SELECT 1 FROM pg_auth_members a WHERE a.member=r.oid) AS member_of FROM pg_roles r WHERE r.rolname=current_user")).rows[0];
+  if(!identity||identity.database!==database||identity.role!==db.ivReviewRole||identity.login!==identity.role||identity.rolcanlogin!==true||['rolsuper','rolcreatedb','rolcreaterole','rolbypassrls','rolreplication','rolinherit','member_of'].some(k=>identity[k]!==false))throw Error('Unexpected registered IV runtime login');
+  await verifyIvObjects(pool,true);
+  const excessive=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND c.relkind IN ('r','p','v','m','f') AND NOT (n.nspname='oa_private' AND c.relname=ANY($1::text[])) AND (has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER'))) AS excessive",[ivObjects])).rows[0];
+  if(excessive?.excessive!==false)throw Error('Registered IV runtime has excessive source privileges');
+  const ivService=createHostedSchedulePolicy(schedulePolicy).services.find(s=>s.callback_codes.includes('iv_wellness'));
+  if(!ivService)throw Error('Explicit disposable IV schedule service required');
+  registeredIvReview=createHostedRegisteredIvReview({db,organizationId,allowSyntheticIvReview,ivServiceCode:ivService.code,now});
+ }
+ const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,registeredIvReview});
  const business=hasBusiness?createHostedBusinessCore({pool:pools.business,reviewWritePool:pools.businessWrite,retailPool:pools.retail,timePool:pools.time,...workforce,organizationId,allowedOrigin,now,allowSyntheticInvoiceReview,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders}):null;
  return Object.freeze({guestRetailReviewEnabled:allowSyntheticGuestRetail,async handle(request){
   if(!(request instanceof Request))return response(400,'VALIDATION');

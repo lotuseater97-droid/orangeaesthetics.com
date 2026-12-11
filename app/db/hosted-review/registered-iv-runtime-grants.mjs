@@ -38,6 +38,9 @@ export function registeredIvGrantPlan({roleName,organizationId,allowSyntheticIvR
  JOIN oa_private.appointment_arrivals h ON h.organization_id=f.organization_id AND h.appointment_id=f.appointment_id AND h.member_id=f.member_id
  JOIN oa_private.checkin_scans s ON s.organization_id=h.organization_id AND s.member_id=h.member_id AND s.id=h.scan_id
  WHERE f.organization_id=${org} AND NOT f.is_guest;`,
+ `CREATE VIEW oa_private.registered_iv_clinicians WITH (security_barrier=true) AS
+ SELECT tm.organization_id,tm.user_id FROM public.oa_team_members tm JOIN oa_private.workforce_identities w ON w.id=tm.user_id
+ WHERE tm.organization_id=${org} AND tm.role='clinician' AND tm.active AND w.active;`,
  // Fixed clinic, no raw source grants; lock the same domain keys before a fresh read.
  `CREATE FUNCTION oa_private.lock_registered_iv_sources(p_member uuid,p_order uuid,p_appointment uuid,p_clinician uuid) RETURNS text
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $iv$
@@ -91,10 +94,10 @@ export function registeredIvGrantPlan({roleName,organizationId,allowSyntheticIvR
  AND completion_json->>'evidence_digest'=evidence_digest AND completion_json->>'status'='completed_test' AND completion_json->>'mode'='synthetic_test'
  AND completion_json->>'clinical_clearance'='not_granted' AND completion_json->>'redemption'='disabled' AND completion_json->>'payment_execution'='disabled') IS TRUE)
  );`,
- `REVOKE ALL ON oa_private.registered_iv_order_source,oa_private.registered_iv_appointment_source,oa_private.registered_iv_reviews,oa_private.registered_iv_completions FROM PUBLIC,anon,authenticated;`,
+ `REVOKE ALL ON oa_private.registered_iv_order_source,oa_private.registered_iv_appointment_source,oa_private.registered_iv_clinicians,oa_private.registered_iv_reviews,oa_private.registered_iv_completions FROM PUBLIC,anon,authenticated;`,
  `REVOKE ALL ON FUNCTION oa_private.lock_registered_iv_sources(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;`,
  `GRANT USAGE ON SCHEMA oa_private TO ${role};`,
- `GRANT SELECT ON oa_private.registered_iv_order_source,oa_private.registered_iv_appointment_source TO ${role};`,
+ `GRANT SELECT ON oa_private.registered_iv_order_source,oa_private.registered_iv_appointment_source,oa_private.registered_iv_clinicians TO ${role};`,
  `GRANT EXECUTE ON FUNCTION oa_private.lock_registered_iv_sources(uuid,uuid,uuid,uuid) TO ${role};`,
  ...['registered_iv_reviews','registered_iv_completions'].flatMap(t=>[
  `ALTER TABLE oa_private.${t} ENABLE ROW LEVEL SECURITY;`,

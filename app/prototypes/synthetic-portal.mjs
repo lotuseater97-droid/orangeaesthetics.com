@@ -1169,6 +1169,28 @@ function renderStaffTime(data,sheets,matches){
   }
  }
 }
+function renderHostedRegisteredIv(data){
+ const p=panel('Registered IV review rehearsal');
+ p.append(el('p','Invented cases only. Financial settlement and arrival are not clinical clearance. No treatment, actual clinical authorization, redemption or payment is enabled.','fine'));
+ if(!data.complete)p.append(el('p','Showing up to 50 linked cases.','fine'));
+ for(const r of data.records){
+  const item=el('div','','metric');item.dataset.ivOrder=r.order_id;item.dataset.ivAppointment=r.appointment_id;
+  item.append(el('h3','Registered IV order · '+r.order_id.slice(-8)),el('p','Member '+r.member_id.slice(-8)+' · Original IV line '+r.line_id.slice(-8)),el('p','Arrived appointment '+r.appointment_id.slice(-8)+' · '+clinicDate(r.requested_at)),el('p',r.completed_at?'Simulated completion recorded':r.review_id?'Separate synthetic clinician review recorded':'Independent review pending'));
+  if(r.hold)item.append(el('p',r.hold==='settlement_review_required'?'Refund or settlement review required; further simulation blocked.':'Current appointment or review evidence required; further simulation blocked.'));
+  const identity={member_id:r.member_id,order_id:r.order_id,line_id:r.line_id,appointment_id:r.appointment_id};
+  const check=text=>{const label=el('label',text+' '),input=el('input');input.type='checkbox';label.append(input);item.append(label);return input;};
+  if(r.can_review){
+   const checks=['Invented identity verified','Independent simulated clinical review documented','Single test base and formulation checks reviewed','Synthetic contraindication review complete','Synthetic medication review complete','Synthetic lab review complete','Synthetic clinician order reviewed'].map(check);
+   const reviewId=crypto.randomUUID();
+   item.append(action('Record separate synthetic clinician review',()=>{if(!checks.every(c=>c.checked)){setStatus('Complete all separate synthetic review checks.');return;}ivWrite('/api/clinician/registered-iv/review',{...identity,review_id:reviewId,identity_reviewed:true,clinical_reviewed:true,single_base_reviewed:true,clinical_checks:{contraindicationsCleared:true,medicationsReviewed:true,labsReviewed:true,clinicianOrderVerified:true}},'Separate synthetic clinician review recorded.');}));
+  }else if(r.can_complete){
+   const reviewed=check('I confirm completion of the invented test visit only.');
+   item.append(action('Record simulated IV completion',()=>{if(!reviewed.checked){setStatus('Confirm simulated completion first.');return;}ivWrite('/api/clinician/registered-iv/complete',{...identity,review_id:r.review_id,reviewed_completion:true},'Simulated IV completion recorded.');}));
+  }
+  p.append(item);
+ }
+ if(!data.records.length)p.append(el('p','No assigned arrived registered IV cases.'));
+}
 function renderPaidIv(data){
  const p=panel('Paid IV fulfillment rehearsal');
  p.append(el('p','Disposable simulation only: no treatment order, actual clinical clearance or real formulation approval. Only invented Basic Hydration single-base cases are enabled. Payment and arrival are not clinical authorization.','fine'));
@@ -1607,6 +1629,7 @@ function renderHostedRegister(name,data,options){
  renderHostedDraftForm(name,options);renderHostedOperationalForm(name,options);
 }
 async function showHosted(name){
+ if(name==='paidIv'){const data=await api('/api/clinician/registered-iv');return {render:()=>renderHostedRegisteredIv(data)};}
  if(name==='customers'){const data=await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset}));return {render:()=>renderCustomers(data)};}
  if(name==='guestHistory'){const {history}=await api('/api/member/guest-retail');return {render:()=>{renderHostedGuestHistory(history);renderGuestPaidHistory(history);}};}
  if(name==='cart'){const {cart}=await api('/api/member/cart');return {render:()=>renderCart(cart,{records:[]},null)};}
@@ -1703,7 +1726,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
+ if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','paidIv','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;procurementEnabled=session.procurementEnabled===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;persistentRegisters=session.persistentRegisters===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+(hostedReview?' · protected review session':' · synthetic session');nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}

@@ -30,7 +30,7 @@ try{
  const tls={key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))};
  browser=await chromium.launch({headless:true});
  for(const width of [1280,375]){
-  const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'}),contexts=[];
+  const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',registeredIv:true}),contexts=[];
   let portal,application,origin,clock;
   const server=createServer({...tls,requestTimeout:15000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
    try{
@@ -50,7 +50,7 @@ try{
   try{
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    origin='https://127.0.0.1:'+server.address().port;
-   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,guestRetail:true,membershipPeriods:true,memberOrders:true});
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,guestRetail:true,membershipPeriods:true,memberOrders:true,registeredIv:true});
    await db.query("INSERT INTO public.oa_vendors(organization_id,name) VALUES($1,'Demo supplier')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_tasks(organization_id,title) VALUES($1,'Demo review task')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-draft','Demo draft service',5000,true)",[f.ids.org]);
@@ -68,7 +68,7 @@ try{
    const layout=async(page)=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Page overflow');
    const snapshot=async(page,name)=>{await layout(page);await page.screenshot({path:join(output,'hosted-'+name+'-'+width+'.png'),fullPage:true});};
    const status=(page,path,options={})=>page.evaluate(async({path,options})=>(await fetch(path,{credentials:'same-origin',...options})).status,{path,options});
-   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock','customers','overview','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','tasks'],clinician:['staffCheckin','staffTime'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin','cart','guestHistory']};
+   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock','customers','overview','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','tasks'],clinician:['staffCheckin','staffTime','paidIv'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin','cart','guestHistory']};
    for(const [role,jwt] of Object.entries(credentials)){
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(context);
     const value=randomBytes(32).toString('base64url');sessions.set(value,jwt);cookies[role]=value;
@@ -411,6 +411,27 @@ try{
    const mixedId1=mixedPay1.json.record.payment_id,mixedId2=mixedPay2.json.record.payment_id;
    const mixedBody={invoice_id:mixedInvoiceId,expected_cart_revision:mixedCart.json.cart.revision,allocations:[[mixedId1,mixedLines[f.sku],29000],[mixedId1,mixedLines.iv_basic_hydration,1000],[mixedId2,mixedLines.iv_basic_hydration,4000],[mixedId2,mixedLines.membership_wellness,9900]],review_note:'Reviewed exact invented mixed line allocation',reviewed:true};
    const mixedProof=await guestReviewPost('/api/business/members/'+f.memberId+'/order-evidence',mixedBody);assert.equal(mixedProof.status,200);
+   // Use the already arrived assigned synthetic IV appointment and immutable mixed order; no new receipt or order.
+   clock=Math.max(clock,Date.now()+1000);
+   const ivEndpoint='/api/clinician/registered-iv',ivOrderId=mixedProof.json.record.id;
+   const ivIdentity={member_id:f.memberId,order_id:ivOrderId,line_id:mixedLines.iv_basic_hydration,appointment_id:f.ids.a1};
+   for(const p of [owner,manager,ma])assert.equal(await status(p,ivEndpoint),403);
+   assert.equal(await status(member,ivEndpoint),401);
+   await go(clinician,'paidIv');const ivRow=clinician.locator('[data-iv-order="'+ivOrderId+'"]');assert.equal(await ivRow.count(),1);
+   assert.match(await ivRow.innerText(),/Independent review pending/);
+   await ivRow.getByRole('button',{name:'Record separate synthetic clinician review',exact:true}).click();await wait(clinician,'Complete all separate synthetic review checks.');
+   for(const check of await ivRow.getByRole('checkbox').all())await check.check();
+   await ivRow.getByRole('button',{name:'Record separate synthetic clinician review',exact:true}).click();await wait(clinician,'Separate synthetic clinician review recorded.');
+   const ivReview=(await db.query('SELECT review_json FROM oa_private.registered_iv_reviews WHERE order_id=$1',[ivOrderId])).rows[0].review_json;
+   assert.equal(ivReview.clinician_id,f.ids.clinician);assert.equal(ivReview.line_id,mixedLines.iv_basic_hydration);assert.equal(ivReview.clinical_clearance,'not_granted');
+   await clinician.reload();await wait(clinician,'Hosted review records loaded.');await go(clinician,'paidIv');
+   const completionBody={...ivIdentity,review_id:ivReview.review_id,reviewed_completion:true};
+   const completePost=()=>status(clinician,ivEndpoint+'/complete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(completionBody)});
+   const ivClock=clock;clock+=86400000;assert.equal(await completePost(),409);await go(clinician,'paidIv');assert.match(await ivRow.innerText(),/Current appointment or review evidence required/);assert.equal(await ivRow.getByRole('button',{name:'Record simulated IV completion',exact:true}).count(),0);clock=ivClock;
+   await go(clinician,'paidIv');await ivRow.getByLabel('I confirm completion of the invented test visit only.').check();await ivRow.getByRole('button',{name:'Record simulated IV completion',exact:true}).click();await wait(clinician,'Simulated IV completion recorded.');
+   const ivCompleted=(await db.query('SELECT completion_json FROM oa_private.registered_iv_completions WHERE review_id=$1',[ivReview.review_id])).rows[0].completion_json;
+   assert.equal(ivCompleted.review_id,ivReview.review_id);assert.equal(ivCompleted.clinical_clearance,'not_granted');assert.equal(ivCompleted.redemption,'disabled');
+   await snapshot(clinician,'registered-iv-completion');
    const mixedSummary='Registered order · '+mixedProof.json.record.id.slice(-8)+' · Paid at review · $439.00';
    const openMixedOwner=async()=>{await go(owner,'membershipReview');const row=owner.locator('tbody tr').filter({hasText:'Synthetic member'}).first();await row.getByText('Review history',{exact:true}).click();await row.getByText(mixedSummary,{exact:true}).click();return row;};
    const openMixedMember=async()=>{await go(member,'receipts');await member.getByText(mixedSummary,{exact:true}).click();return member.locator('#content');};
@@ -420,6 +441,9 @@ try{
    const blockedMixedPeriod=await guestReviewPost('/api/business/members/'+f.memberId+'/paid-period',{invoice_id:mixedInvoiceId,order_evidence_id:mixedProof.json.record.id,review_note:'Invented cancelled membership attempt',reviewed:true});assert.equal(blockedMixedPeriod.status,409);
    const mixedRecognized=await guestReviewPost('/api/business/receipts/'+mixedId1+'/recognition',{expected_review_id:null,expected_amount_cents:30000,earned_cents:0,review_note:'Invented reviewed mixed funds',reviewed:true});assert.equal(mixedRecognized.status,200);
    assert.equal((await guestReviewPost('/api/business/receipts/'+mixedId1+'/refund-evidence',{expected_review_id:mixedRecognized.json.record.review_id,expected_amount_cents:30000,expected_refunded_cents:0,amount_cents:1000,earned_refund_cents:0,receivable_reopened:true,review_note:'Invented returned mixed funds',reviewed:true})).status,200);
+   await go(clinician,'paidIv');assert.match(await ivRow.innerText(),/Refund or settlement review required/);assert.match(await ivRow.innerText(),/Simulated completion recorded/);assert.equal(await ivRow.getByRole('button',{name:'Record simulated IV completion',exact:true}).count(),0);assert.equal(await completePost(),409);
+   assert.deepEqual((await db.query('SELECT review_json FROM oa_private.registered_iv_reviews WHERE order_id=$1',[ivOrderId])).rows,[{review_json:ivReview}]);assert.deepEqual((await db.query('SELECT completion_json FROM oa_private.registered_iv_completions WHERE review_id=$1',[ivReview.review_id])).rows,[{completion_json:ivCompleted}]);
+   await snapshot(clinician,'registered-iv-refund-hold');
    await owner.reload();await wait(owner,'Hosted review records loaded.');await member.reload();await wait(member,'Hosted review records loaded.');
    mixedOwnerPanel=await openMixedOwner();mixedMemberPanel=await openMixedMember();
    for(const panel of [mixedOwnerPanel,mixedMemberPanel]){assert.match(await panel.innerText(),/Original registered settlement requires review/);assert.match(await panel.innerText(),/Balance \$10\.00/);assert.match(await panel.innerText(),/Current net receipt evidence \$429\.00 · Retained returned funds \$10\.00/);assert.match(await panel.innerText(),/Refund line attribution not reviewed/);assert.match(await panel.innerText(),/Original allocation/);}
@@ -586,13 +610,13 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,canonicalSyntheticMembershipPeriodAndCancellation:true,canonicalRegisteredMixedOrderHistoryAndRefundReadback:true,canonicalMixedMembershipAllocationAndRetainedRefund:true,canonicalRegisteredRetailHandoffAndReturn:true,canonicalRegisteredRetailPartialRefundHoldAndFullRelease:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,canonicalSyntheticMembershipPeriodAndCancellation:true,canonicalRegisteredMixedOrderHistoryAndRefundReadback:true,canonicalMixedMembershipAllocationAndRetainedRefund:true,canonicalRegisteredRetailHandoffAndReturn:true,canonicalRegisteredRetailPartialRefundHoldAndFullRelease:true,canonicalRegisteredIvIndependentReviewCompletionStaleAndRefundHold:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history, canonical synthetic paid membership period and retained cancellation, registered mixed order history with original line allocations and current retained refund evidence, mixed membership allocation and retained grant after refund, registered mixed retail-only handoff and retained physical return, canonical registered partial-refund hold and full-refund reservation release.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history, canonical synthetic paid membership period and retained cancellation, registered mixed order history with original line allocations and current retained refund evidence, mixed membership allocation and retained grant after refund, registered mixed retail-only handoff and retained physical return, canonical registered partial-refund hold and full-refund reservation release; canonical registered IV independent review, simulated completion, stale and refund hold, clinician-only permissions.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}
