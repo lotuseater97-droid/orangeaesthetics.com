@@ -1,0 +1,101 @@
+name: Receptionist third-increment human model frozen clinic-question comparison
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_public_clinic_increment3_compare.py'
+      - '.github/workflows/receptionist-public-third-clinic-compare.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-public-third-clinic-compare
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  human-asr:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU training, public corpus decoding and training-only phonetic frontend
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install 'numpy==2.2.6' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-joint-final
+          run-id: 48771502445
+          github-token: ${{ github.token }}
+          path: /tmp/oa-joint
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-expanded-joint
+          run-id: 48776254403
+          github-token: ${{ github.token }}
+          path: /tmp/oa-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-second-joint
+          run-id: 48779273634
+          github-token: ${{ github.token }}
+          path: /tmp/oa-second
+      - name: Wait for successful exact word-grounded training
+        timeout-minutes: 250
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,os,time,urllib.request
+          url="https://api.github.com/repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/48783639067"
+          for _ in range(480):
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json"})
+              with urllib.request.urlopen(req,timeout=20) as f:r=json.load(f)
+              if r["head_sha"]!="f265039001f4cf3e04f0ffde61a3d5dde7a0e974" or r["head_branch"]!="feature/receptionist":raise ValueError("Changed exact training source")
+              if r["status"]=="completed":
+                  if r["conclusion"]!="success":raise ValueError("Training not completed successfully")
+                  break
+              time.sleep(30)
+          else:raise TimeoutError("Word model dependency not complete")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-increment3-learning
+          run-id: 48783639067
+          github-token: ${{ github.token }}
+          path: /tmp/oa-word
+      - name: Compare exact 2880-step and third-increment models on identical retained clinic PCM
+        run: python app/receptionist/oa_public_clinic_increment3_compare.py --synthetic --prior /tmp/oa-human-prior --joint /tmp/oa-joint --expanded /tmp/oa-expanded --second /tmp/oa-second --word /tmp/oa-word --en /tmp/oa-human-challenge-en --es /tmp/oa-human-challenge-es --out /tmp/oa-clinic-comparison
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-increment3-clinic-comparison
+          path: /tmp/oa-clinic-comparison/
+          retention-days: 14
+          if-no-files-found: warn
