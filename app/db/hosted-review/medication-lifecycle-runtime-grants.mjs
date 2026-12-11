@@ -15,14 +15,14 @@ export function medicationLifecycleGrantPlan({roleName,organizationId,allowSynth
  END $med$;`,
  `CREATE TABLE oa_private.medication_container_events (
  organization_id uuid NOT NULL CHECK(organization_id=${org}),vial_id uuid NOT NULL,revision integer NOT NULL CHECK(revision>0),request_id uuid NOT NULL,actor_id uuid NOT NULL,
- action text NOT NULL CHECK(action IN ('open','use','waste','discard','expire','quarantine','recall','addendum','quantity_correction')),state text NOT NULL CHECK(state IN ('received_unopened','opened','depleted','discarded','expired','quarantined','recalled')),
+ action text NOT NULL CHECK(action IN ('open','use','waste','discard','expire','quarantine','recall','addendum','quantity_correction','physical_count')),state text NOT NULL CHECK(state IN ('received_unopened','opened','depleted','discarded','expired','quarantined','recalled','missing')),
  occurred_at timestamptz NOT NULL CHECK(isfinite(occurred_at)),opened_at timestamptz,discard_at timestamptz,policy_ref text,session_ref text,
  remaining_units integer NOT NULL CHECK(remaining_units>=0),used_units integer NOT NULL CHECK(used_units>=0),wasted_units integer NOT NULL CHECK(wasted_units>=0),
  used_cost_cents integer CHECK(used_cost_cents>=0),wasted_cost_cents integer CHECK(wasted_cost_cents>=0),
  movement_id uuid,reason_ref text NOT NULL CHECK(reason_ref ~ '^fixture-event-[a-z0-9_-]{1,70}$'),request_evidence jsonb NOT NULL CHECK(jsonb_typeof(request_evidence)='object'),result jsonb NOT NULL CHECK(jsonb_typeof(result)='object'),
  PRIMARY KEY(organization_id,vial_id,revision),UNIQUE(organization_id,request_id),UNIQUE(organization_id,movement_id),
  CHECK((opened_at IS NULL AND discard_at IS NULL AND policy_ref IS NULL AND session_ref IS NULL) OR (opened_at IS NOT NULL AND discard_at IS NOT NULL AND opened_at<discard_at AND policy_ref IS NOT NULL AND session_ref IS NOT NULL)),
- CHECK((state IN ('depleted','discarded'))=(remaining_units=0)),CHECK(movement_id IS NULL OR state IN ('depleted','discarded')),
+ CHECK((state IN ('depleted','discarded','missing'))=(remaining_units=0)),CHECK(movement_id IS NULL OR state IN ('depleted','discarded','missing')),
  CHECK((used_cost_cents IS NULL)=(wasted_cost_cents IS NULL)),
  FOREIGN KEY(organization_id,vial_id) REFERENCES oa_private.medication_containers(organization_id,vial_id),
  FOREIGN KEY(organization_id,actor_id) REFERENCES public.oa_team_members(organization_id,user_id),
@@ -81,7 +81,7 @@ export function medicationLifecycleGrantPlan({roleName,organizationId,allowSynth
  IF s.remaining_units+s.used_units+s.wasted_units<>v.quantity_units THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  -- Lot hold is independent of physical state and cannot be bypassed by an earlier event time.
  IF p_action IN ('open','use','waste') AND EXISTS(SELECT 1 FROM oa_private.medication_lot_recalls h WHERE h.organization_id=clinic AND h.item_id=v.item_id AND h.lot=v.lot) THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
- IF p_action<>'addendum' AND s.state IN ('depleted','discarded') THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
+ IF p_action<>'addendum' AND s.state IN ('depleted','discarded','missing') THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  IF p_action IN ('open','use') AND (p_at>=s.hold_at OR s.state NOT IN ('received_unopened','opened') OR NOT EXISTS(SELECT 1 FROM oa_private.medication_catalog_current c WHERE c.organization_id=clinic AND c.item_id=v.item_id AND c.revision=v.catalog_revision AND c.status='approved'))
  THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  new_state:=s.state;remaining:=s.remaining_units;used:=s.used_units;wasted:=s.wasted_units;opened:=s.opened_at;discard_at_value:=s.discard_at;policy:=s.policy_ref;session_id:=s.session_ref;used_cents:=s.used_cost_cents;waste_cents:=s.wasted_cost_cents;

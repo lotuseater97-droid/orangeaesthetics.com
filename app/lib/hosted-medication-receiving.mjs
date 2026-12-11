@@ -46,7 +46,7 @@ export function createHostedMedicationReceiving({db,organizationId,allowSyntheti
    if(rows.length!==1)return {status:'unresolved'};
    const {acquisition_cost_cents,used_cost_cents,wasted_cost_cents,...v}=rows[0],at=new Date(now());if(!Number.isFinite(+at))invalid();
    const expired=Date.parse(v.hold_at)<=+at;
-   return {status:'container_found',container:{...v,...(admin.includes(actor.role)?{acquisition_cost_cents,used_cost_cents,wasted_cost_cents}:{}),hold_reason:['depleted','discarded'].includes(v.state)?v.state:v.lot_recalled?'lot_recalled':['expired','quarantined','recalled'].includes(v.state)?v.state:expired?(v.opened_at?'expiry_bud_or_in_use':'expiry_or_bud'):v.catalog_current!==true?'catalog_changed':'clinical_use_disabled'},mode:'synthetic_test',clinical_use_enabled:false};
+   return {status:'container_found',container:{...v,...(admin.includes(actor.role)?{acquisition_cost_cents,used_cost_cents,wasted_cost_cents}:{}),hold_reason:['depleted','discarded','missing'].includes(v.state)?v.state:v.lot_recalled?'lot_recalled':['expired','quarantined','recalled'].includes(v.state)?v.state:expired?(v.opened_at?'expiry_bud_or_in_use':'expiry_or_bud'):v.catalog_current!==true?'catalog_changed':'clinical_use_disabled'},mode:'synthetic_test',clinical_use_enabled:false};
   });
  }
  return Object.freeze({receive,lookupContainer});
