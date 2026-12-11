@@ -1,0 +1,65 @@
+// Imported by mandatory disposable PostgreSQL integration, not a skipped unit test.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {startDisposablePostgres} from '../../db/local-postgres-fixture.mjs';
+import {workforceRosterGrantPlan} from '../../db/hosted-review/workforce-roster-runtime-grants.mjs';
+import {createHostedWorkforceRoster} from '../../lib/hosted-workforce-roster.mjs';
+import {createPostgresTransactionRunner} from '../../lib/postgres-transaction-runner.mjs';
+import {seedHostedOperationalFixture} from './hosted-operational-fixture.mjs';
+import {createHostedOperationalApplication} from '../../server/hosted-operational-application.mjs';
+test('canonical workforce roster retains owner-reviewed role and offboarding history without payroll or identity provisioning',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',workforceRoster:true});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid'}),q=db.query,org=f.ids.org,origin=f.configuration.allowedOrigin;
+ const config={db,organizationId:org,allowSyntheticWorkforceRoster:true};
+ assert.throws(()=>createHostedWorkforceRoster({...config,allowSyntheticWorkforceRoster:false}),TypeError);
+ assert.throws(()=>createHostedWorkforceRoster({...config,db:{...db}}),TypeError);
+ assert.throws(()=>workforceRosterGrantPlan({roleName:db.rosterRole,organizationId:org}),TypeError);
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
+  for(const sql of workforceRosterGrantPlan({roleName:db.rosterRole,organizationId:org,allowSyntheticWorkforceRoster:true}))await query(sql);
+ });
+ let now=f.at;const service=createHostedWorkforceRoster({...config,now:()=>now});
+ const owner={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true};
+ const manager={...owner,user_id:f.ids.ma,role:'manager'},clinician={...owner,user_id:f.ids.clinician,role:'clinician'},employee={...owner,user_id:f.ids.medicalAssistant,role:'ma'};
+ const app=await createHostedOperationalApplication({...f.configuration,now:()=>now});
+ const ownerToken=await f.issue('owner'),employeeToken=await f.issue('ma');
+ const call=async(path,token,body)=>{const r=await app.handle(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin,'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}));return {status:r.status,json:await r.json()};};
+ const base=await service.list(owner);assert.equal(base.records.length,4);assert.equal(base.history.length,0);
+ assert.equal((await service.list(manager)).records.length,4);
+ for(const actor of [clinician,employee,{...owner,organization_id:f.ids.other},{...owner,mfaVerified:false}])await assert.rejects(()=>service.list(actor),{code:'FORBIDDEN'});
+ const change={staff_id:employee.user_id,request_id:randomUUID(),expected_role:'ma',expected_active:true,expected_revision:0,to_role:'manager',to_active:true,review_note:'Reviewed invented role change',reviewed:true};
+ for(const actor of [manager,clinician,employee,{...owner,organization_id:f.ids.other},{...owner,user_id:f.ids.ma}])await assert.rejects(()=>service.change(actor,change),{code:'FORBIDDEN'});
+ for(const invalid of [{...change,to_role:'owner'},{...change,reviewed:false},{...change,to_role:'ma'},{...change,expected_active:false}])await assert.rejects(()=>service.change(owner,invalid),{code:'VALIDATION'});
+ await assert.rejects(()=>service.change(owner,{...change,staff_id:owner.user_id}),{code:'FORBIDDEN'});
+ await assert.rejects(()=>service.change(owner,{...change,staff_id:randomUUID()}),{code:'NOT_FOUND'});
+ await assert.rejects(()=>service.change(owner,{...change,expected_revision:1}),{code:'CONFLICT'});
+ await assert.rejects(()=>service.change(owner,{...change,staff_id:clinician.user_id,expected_role:'clinician',to_role:'ma'}),/Resolve current or future assigned appointments/);
+ const [first,replay]=await Promise.all([service.change(owner,change),service.change(owner,change)]);assert.deepEqual(first,replay);assert.equal(first.revision,1);assert.equal(first.role,'manager');
+ await assert.rejects(()=>service.change(owner,{...change,review_note:'Different review'}),{code:'CONFLICT'});
+ assert.equal((await call('/api/private/session',employeeToken)).json.role,'manager');
+ assert.equal((await call('/api/staff/time/clock',employeeToken,{action:'in',request_id:randomUUID(),off_duty_reviewed:false})).status,200);
+ const offboard={...change,request_id:randomUUID(),expected_role:'manager',expected_revision:1,to_role:'manager',to_active:false,review_note:'Reviewed invented offboarding'};
+ await assert.rejects(()=>service.change(owner,offboard),/Resolve the open clock session/);
+ now+=60000;assert.equal((await call('/api/staff/time/clock',employeeToken,{action:'out',request_id:randomUUID(),off_duty_reviewed:false})).status,200);
+ const before=(await q('SELECT * FROM oa_private.staff_time_states WHERE staff_id=$1',[employee.user_id])).rows;
+ const mapped=(await q('SELECT * FROM oa_private.workforce_identities WHERE id=$1',[employee.user_id])).rows;
+ const result=await service.change(owner,offboard);assert.equal(result.revision,2);assert.equal(result.roster_active,false);assert.equal(result.identity_provisioning,'disabled');assert.equal(result.payroll_execution,'disabled');
+ assert.deepEqual(await service.change(owner,offboard),result);
+ const reopened=createHostedWorkforceRoster({...config,now:()=>now});const retained=await reopened.list(owner);
+ assert.equal(retained.records.find(r=>r.staff_id===employee.user_id).access_active,false);assert.equal(retained.history.length,2);
+ assert.equal((await reopened.list(manager)).history.length,0);
+ assert.deepEqual((await q('SELECT * FROM oa_private.staff_time_states WHERE staff_id=$1',[employee.user_id])).rows,before);
+ assert.deepEqual((await q('SELECT * FROM oa_private.workforce_identities WHERE id=$1',[employee.user_id])).rows,mapped);
+ assert.equal((await call('/api/private/session',employeeToken)).status,401);
+ const time=await call('/api/owner/time',ownerToken);assert.equal(time.status,200);assert.equal(time.json.records.find(r=>r.staff_id===employee.user_id).access_active,false);
+ await assert.rejects(()=>service.change(owner,{...offboard,request_id:randomUUID(),expected_revision:2,to_role:'ma',to_active:true}),{code:'CONFLICT'});
+ for(const pool of [db.runtimePool,db.checkinPool,db.historyPool,db.retailPool,db.timePool,db.businessPool,db.businessWritePool]){
+  await assert.rejects(()=>pool.query('SELECT * FROM oa_private.workforce_roster_actions'),{code:'42501'});
+  await assert.rejects(()=>pool.query('SELECT * FROM oa_private.workforce_roster_directory'),{code:'42501'});
+ }
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,query=>query('SELECT * FROM oa_private.workforce_roster_directory')),{code:'42501'});
+ for(const table of ['public.oa_team_members','oa_private.workforce_identities','oa_private.staff_time_states','public.oa_payments'])await assert.rejects(()=>db.rosterPool.query('SELECT * FROM '+table),{code:'42501'});
+ await assert.rejects(()=>db.rosterPool.query('UPDATE public.oa_team_members SET active=true'),{code:'42501'});
+ await assert.rejects(()=>db.rosterPool.query('DELETE FROM oa_private.workforce_roster_actions'),{code:'42501'});
+ await assert.rejects(()=>db.rosterPool.query('INSERT INTO oa_private.workforce_roster_actions SELECT * FROM oa_private.workforce_roster_actions'),{code:'42501'});
+});
