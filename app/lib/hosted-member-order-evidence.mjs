@@ -105,7 +105,7 @@ export function memberOrderHistorySql(organizationId){
  ((SELECT count(*) FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id)=jsonb_array_length(k.result_json->'receipts')
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(k.result_json->'receipts') v WHERE NOT EXISTS(
  SELECT 1 FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND p.id::text=v->>'payment_id'
- AND p.amount_cents::text=v->>'amount_cents' AND p.method=v->>'method' AND p.created_at=(v->>'recorded_at')::timestamptz AND ${manualReceiptProofSql()}))) AS original_receipts_match
+ AND p.amount_cents::text=v->>'amount_cents' AND p.method=v->>'method' AND date_trunc('milliseconds',p.created_at)=(v->>'recorded_at')::timestamptz AND ${manualReceiptProofSql()}))) AS original_receipts_match
  FROM oa_private.member_business_links l
  JOIN public.oa_idempotency_keys k ON k.organization_id=l.organization_id AND k.status='committed' AND k.result_ref=k.id::text AND k.result_json->>'id'=k.id::text AND k.result_json->>'evidence_kind'='member_order_evidence' AND k.result_json->>'member_id'=l.member_id::text
  JOIN public.oa_invoices i ON i.organization_id=l.organization_id AND i.contact_id=l.contact_id AND i.id::text=k.result_json->>'invoice_id'
