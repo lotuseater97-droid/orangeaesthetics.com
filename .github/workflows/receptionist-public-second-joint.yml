@@ -1,0 +1,152 @@
+name: Receptionist second expanded human corpus actual history and grounding continuation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_public_second_*.py'
+      - '.github/workflows/receptionist-public-second-joint.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-public-second-joint
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  human-asr:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU training, public corpus decoding and training-only phonetic frontend
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install 'numpy==2.2.6' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Test experimental ASR split and learned heads
+        run: python app/receptionist/oa_human_asr_tests.py && python app/receptionist/oa_public_feature_tests.py && python app/receptionist/oa_public_joint_tests.py && python app/receptionist/oa_public_expanded_tests.py && python app/receptionist/oa_public_second_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-en-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-es-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-en
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-en-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-es
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-es-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-joint-final
+          run-id: 48771502445
+          github-token: ${{ github.token }}
+          path: /tmp/oa-joint
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-masked-acoustic
+          run-id: 48772933090
+          github-token: ${{ github.token }}
+          path: /tmp/oa-masked
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-language-models
+          run-id: 48772933090
+          github-token: ${{ github.token }}
+          path: /tmp/oa-language
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-expansion-receipt
+          run-id: 48773290604
+          github-token: ${{ github.token }}
+          path: /tmp/oa-increment-receipt
+      - name: Require exact completed parent expanded training before continuation
+        timeout-minutes: 150
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,os,time,urllib.request
+          run=48776254403
+          url="https://api.github.com/repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+str(run)
+          for _ in range(280):
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json"})
+              with urllib.request.urlopen(req,timeout=20) as f:r=json.load(f)
+              if r["head_sha"]!="9a2469e11a15b96042011710a8997b3a1ce1f8a8" or r["head_branch"]!="feature/receptionist":raise ValueError("Changed exact expanded source")
+              if r["status"]=="completed":
+                  if r["conclusion"]!="success":raise ValueError("Parent failed; preserve partial checkpoint and do not restart")
+                  break
+              time.sleep(30)
+          else:raise TimeoutError("Parent did not complete within bounded dependency window")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-expanded-joint
+          run-id: 48776254403
+          github-token: ${{ github.token }}
+          path: /tmp/oa-expanded-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-next-acquisition-receipt
+          run-id: 48776521000
+          github-token: ${{ github.token }}
+          path: /tmp/oa-second-receipt
+      - name: Restore exact expanded optimizer and train additional original speech with actual history and acoustic grounding
+        run: python app/receptionist/oa_public_second_train.py --public-human-asr-only --prior /tmp/oa-human-prior --guided /tmp/oa-human-guided --sources app/receptionist/oa-human-sources.json --cache /tmp/oa-human-public-cache --store /tmp/oa-human-store --pilot /tmp/oa-human-pilot --joint /tmp/oa-joint --masked /tmp/oa-masked --language /tmp/oa-language --receipt /tmp/oa-increment-receipt --increment_store /tmp/oa-increment-store --second_receipt /tmp/oa-second-receipt --second_store /tmp/oa-second-store --parent /tmp/oa-expanded-parent --en_v4 /tmp/oa-human-en-v4 --es_v4 /tmp/oa-human-es-v4 --en_v5 /tmp/oa-human-en-v5 --es_v5 /tmp/oa-human-es-v5 --challenge_en /tmp/oa-human-challenge-en --challenge_es /tmp/oa-human-challenge-es --out /tmp/oa-second-joint
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-second-joint
+          path: /tmp/oa-second-joint/
+          retention-days: 14
+          if-no-files-found: warn
