@@ -651,7 +651,84 @@ try{
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
+ for(const width of [1280,375])await checkMedicationWorkspace({width,browser,tls,output,errors,external});
+ assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
  console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history, canonical synthetic paid membership period and retained cancellation, registered mixed order history with original line allocations and current retained refund evidence, mixed membership allocation and retained grant after refund, registered mixed retail-only handoff and retained physical return, canonical registered partial-refund hold and full-refund reservation release; canonical registered IV independent review, simulated completion, stale and refund hold, clinician-only permissions; canonical workforce roster, retained role change, open-clock offboarding hold, inactive session denial and preserved time/identity.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}
+
+async function checkMedicationWorkspace({width,browser,tls,output,errors,external}){
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',medicationCatalog:true}),contexts=[];let portal,origin;
+ const server=createServer({...tls,requestTimeout:15000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
+  try{
+   if(!portal||req.headers.host!==new URL(origin).host||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(403);res.end();return;}
+   const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413);res.end();return;}chunks.push(chunk);}
+   const response=await portal.handle(new Request(origin+req.url,{method:req.method,headers:req.headers,...(size?{body:Buffer.concat(chunks)}:{})}));
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
+  }catch{if(!res.headersSent)res.writeHead(503);res.end();}
+ });
+ try{
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});origin='https://127.0.0.1:'+server.address().port;
+  const at=Date.now(),f=await seedHostedOperationalFixture({db,allowedOrigin:origin,at,businessRecords:true,businessDrafts:true,invoiceReview:true}),org=f.ids.org;
+  for(const [file,name] of [['catalog','Catalog'],['receiving','Receiving'],['lifecycle','Lifecycle'],['lot-recall','LotRecall'],['correction','Correction'],['physical-count','PhysicalCount'],['valuation','Valuation'],['supplier-match','SupplierMatch'],['inventory-overview','InventoryOverview']]){
+   const grant=(await import('../app/db/hosted-review/medication-'+file+'-runtime-grants.mjs'))['medication'+name+'GrantPlan'];
+   for(const sql of grant({roleName:db.medicationCatalogRole,organizationId:org,['allowSyntheticMedication'+name]:true}))await db.query(sql);
+  }
+  const vendor=randomUUID(),item=randomUUID(),sku='FIXTURE-MED-BROWSER';
+  await db.query("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Invented browser supplier')",[vendor,org]);
+  await db.query("INSERT INTO public.oa_inventory_items(id,organization_id,sku,description,reorder_threshold) VALUES($1,$2,$3,'Invented browser medication',1)",[item,org,sku]);
+  const {createHostedMedicationCatalog}=await import('../app/lib/hosted-medication-catalog.mjs'),catalog=createHostedMedicationCatalog({db,organizationId:org,allowSyntheticMedicationCatalog:true,now:()=>at});
+  const a={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true},m={...a,user_id:f.ids.ma,role:'manager'};
+  await catalog.change(a,{item_id:item,request_id:randomUUID(),expected_revision:0,action:'propose',evidence:{vendor_id:vendor,label_ref:'fixture-label-browser',supplier_code:sku,gtin:null,container_type:'mdv',unit:'microliter',quantity_units:10000},reviewed:true});
+  await catalog.change(m,{item_id:item,request_id:randomUUID(),expected_revision:1,action:'approve',evidence:{},reviewed:true});
+  const app=await createHostedOperationalApplication({...f.configuration,allowSyntheticMedicationStartup:true,medicationFixture:db}),sessions=new Map(),pages={};
+  const cookieId=req=>{const hits=(req.headers.get('cookie')??'').split(';').map(x=>x.trim()).filter(x=>x.startsWith('__Host-oa-review='));return hits.length===1?hits[0].slice('__Host-oa-review='.length):null;};
+  portal=await createHostedPortalApplication({mode:'review_candidate',application:app,allowedOrigin:origin,resolveSession:async req=>sessions.get(cookieId(req)),endSession:async req=>sessions.delete(cookieId(req))});
+  const wait=(page,value)=>page.waitForFunction(v=>document.getElementById('status').textContent===v,value,{timeout:15000}),layout=async page=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Medication page overflow');
+  const go=async page=>{await page.locator('[data-view="medicationInventory"]').click();await wait(page,'Hosted review records loaded.');await layout(page);};
+  const identify=async(page,code)=>{await page.getByLabel('Medication barcode or clinic vial code').fill(code);await page.getByRole('button',{name:'Review medication code',exact:true}).click();await wait(page,'Hosted review records loaded.');};
+  for(const role of ['owner','manager','clinician','ma','member']){
+   const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(context);
+   const token=role==='member'?await f.issue('member','member',false,'session-a'):await f.issue(role),cookie=randomBytes(32).toString('base64url');sessions.set(cookie,token);
+   await context.addCookies([{name:'__Host-oa-review',value:cookie,url:origin+'/',httpOnly:true,secure:true,sameSite:'Strict'}]);
+   await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().resourceType());return route.abort();});
+   const page=pages[role]=await context.newPage();page.on('pageerror',e=>errors.push(role+' medication: '+e.message));page.on('request',req=>{if(req.headers().authorization)errors.push('Browser sent authorization header');if(new URL(req.url()).search.includes('oam1_'))errors.push('Vial QR in URL');});
+   assert.equal((await page.goto(origin+'/portal')).status(),200);await wait(page,'Hosted review records loaded.');
+   assert.equal(await page.locator('[data-view="medicationInventory"]').count(),role==='member'?0:1);assert.equal(await page.locator('[data-view="medicationScan"]').count(),0);
+   if(role!=='member'){await go(page);assert.equal(await page.locator('#medication-receiving').count(),['owner','manager'].includes(role)?1:0);assert.equal(await page.locator('.medication-summary').count(),['owner','manager'].includes(role)?1:0);}
+   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  }
+  const {owner,manager,clinician,ma,member}=pages;
+  await identify(ma,sku);assert.match(await ma.locator('#medication-identified').innerText(),/Verified catalog match: FIXTURE-MED-BROWSER/);
+  await identify(ma,'FIXTURE-UNKNOWN');assert.match(await ma.locator('#medication-identified').innerText(),/Unresolved medication code/);
+  const r=owner.locator('#medication-receiving'),review='I reviewed the exact invented medication evidence and intended inventory action.';
+  await r.getByLabel('Approved medication product').selectOption(item);
+  await r.getByLabel('Synthetic receipt reference').fill('fixture-receipt-browser');
+  await r.getByLabel('Synthetic lot').fill('FIXTURE-LOT-B');
+  await r.getByLabel('Label expiration date').fill(new Date(at+90*86400000).toISOString().slice(0,10));
+  await r.getByLabel('Label beyond-use timestamp (UTC)').fill(new Date(at+5*86400000).toISOString());
+  await r.getByLabel('Synthetic storage evidence reference').fill('fixture-storage-browser');
+  await r.getByLabel('Number of containers').fill('1');
+  await r.getByLabel('Total acquisition cost in cents (blank if unknown)').fill('1000');
+  await r.getByRole('button',{name:'Receive reviewed containers'}).click();await wait(owner,'Review the invented medication evidence first.');
+  await r.getByLabel(review).check();await r.getByRole('button',{name:'Receive reviewed containers'}).click();await wait(owner,'Synthetic action saved.');
+  const receipt=owner.locator('#medication-receipt');assert.equal(await receipt.getByRole('button',{name:'Review vial 1'}).count(),1);const code=(await receipt.locator('tbody tr td').first().innerText()).trim();assert.match(code,/^oam1_/);
+  await receipt.getByRole('button',{name:'Review vial 1'}).click();await wait(owner,'Hosted review records loaded.');assert.match(await owner.locator('#medication-identified').innerText(),/Remaining quantity: 10000 microliter/);
+  await identify(ma,code);assert.doesNotMatch(await ma.locator('#medication-identified').innerText(),/Acquisition cost/);assert.equal(await ma.locator('.medication-lifecycle-form').count(),0);
+  await identify(clinician,code);let life=clinician.locator('.medication-lifecycle-form');await life.getByLabel('Inventory action').selectOption('open');await life.getByLabel('Reviewed discard deadline (UTC)').fill(new Date(at+60000).toISOString());await life.getByLabel('Synthetic opening policy reference').fill('fixture-policy-browser');await life.getByLabel('Synthetic session reference').fill('fixture-session-browser');await life.getByLabel('Synthetic event reason reference').fill('fixture-event-browser');await life.getByLabel(review).check();await life.getByRole('button',{name:'Save reviewed inventory action'}).click();await wait(clinician,'Synthetic action saved.');
+  assert.match(await clinician.locator('#medication-identified').innerText(),/State: opened/);
+  life=clinician.locator('.medication-lifecycle-form');await life.getByLabel('Inventory action').selectOption('use');await life.getByLabel('Quantity in microliter').fill('2500');await life.getByLabel('Synthetic session reference').fill('fixture-session-browser');await life.getByLabel('Synthetic event reason reference').fill('fixture-event-browser');await life.getByLabel(review).check();await life.getByRole('button',{name:'Save reviewed inventory action'}).click();await wait(clinician,'Synthetic action saved.');
+  assert.match(await clinician.locator('#medication-identified').innerText(),/Remaining quantity: 7500 microliter/);assert.equal(await clinician.locator('#medication-identified tbody tr').count(),2);
+  await identify(manager,code);life=manager.locator('.medication-lifecycle-form');await life.getByLabel('Inventory action').selectOption('quarantine');await life.getByLabel('Synthetic event reason reference').fill('fixture-event-browser');await life.getByLabel(review).check();await life.getByRole('button',{name:'Save reviewed inventory action'}).click();await wait(manager,'Synthetic action saved.');assert.match(await manager.locator('#medication-identified').innerText(),/State: quarantined/);
+  await identify(clinician,code);assert.equal(await clinician.locator('.medication-lifecycle-form select option[value="use"]').count(),0);
+  const denied=await member.evaluate(async()=> (await fetch('/api/staff/medications/overview',{credentials:'same-origin'})).status);assert.equal(denied,401);
+  await owner.locator('[data-view="overview"]').click();await wait(owner,'Hosted review records loaded.');assert.match(await owner.locator('.medication-summary').innerText(),/Medication inventory evidence \(nonadditive\)/);assert.match(await owner.locator('.medication-summary').innerText(),/Additional expense posted: \$0.00/);
+  for(const page of [owner,manager,clinician,ma])await layout(page);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_containers')).rows[0].n,1);
+  const events=(await db.query('SELECT action,result FROM oa_private.medication_container_events ORDER BY revision')).rows;
+  assert.deepEqual(events.map(r=>r.action),['open','use','quarantine']);assert.ok(events.every(r=>r.result.administration_confirmed===false&&r.result.clinical_use_enabled===false));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,0);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+  console.log('Protected medication workspace passed: '+width+'px, canonical mapping, receiving, retained vial identity, reviewed simulated opening/use/quarantine, history, role and capability isolation, nonadditive owner report.');
+ }finally{await Promise.all(contexts.map(c=>c.close().catch(()=>{})));server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();}
+}

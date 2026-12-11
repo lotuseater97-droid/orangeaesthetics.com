@@ -3,8 +3,9 @@ import {pendingRetail,clearImportedRetail} from '/cart-handoff.mjs';
 import {drawCheckinQr,createCheckinScanner} from '/checkin-camera.mjs';
 import {parseMedicationCode} from '/medication-code.mjs';
 import {createMedicationScanner} from '/medication-camera.mjs';
+import {renderMedicationWorkspace,renderMedicationValuation} from '/medication-workspace.mjs';
 const hostedReview=document.documentElement.dataset.mode==='hosted-review';
-let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false,hostedInvoiceReview=false;
+let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false,hostedInvoiceReview=false,hostedMedication=false,medicationCode='',medicationReceipt=null;
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
@@ -28,8 +29,8 @@ document.addEventListener('visibilitychange',()=>{
   receptionController?.abort();
  }else queueReceptionPoll(0);
 });
-const activeViews=()=>{if(hostedReview)return [...hostedViews,...(['owner','manager','clinician','ma'].includes(role)?['medicationScan']:[])];const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(persistentRegisters&&['owner','manager'].includes(role)?['team','vendors']:[]),...(guestRetailEnabled?['customers','customerRecords','membershipReview']:[]),...(procurementEnabled?['pickups']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
-const viewLabel=name=>name==='medicationScan'?'Medication scan (review)':hostedReview&&name==='staffTime'?'Staff time & payroll preparation':hostedReview&&name==='pickups'?'Skincare pickups':name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
+const activeViews=()=>{if(hostedReview)return [...hostedViews,...(['owner','manager','clinician','ma'].includes(role)?[hostedMedication?'medicationInventory':'medicationScan']:[])];const base=role==='member'&&registeredMember?memberViews:roles[role]??[];return [...base,...(persistentRegisters&&role==='owner'?['payments']:[]),...(persistentRegisters&&['owner','manager'].includes(role)?['team','vendors']:[]),...(guestRetailEnabled?['customers','customerRecords','membershipReview']:[]),...(procurementEnabled?['pickups']:[]),...(commerceReview?['commerceReview']:[]),...(paidIvFulfillment?['paidIv']:[]),...(staffTimekeeping?['staffTime']:[]),...(staffCheckinEnabled?['staffCheckin']:[]),...(scheduleEnabled?['callbacks','schedule','reception']:[])];};
+const viewLabel=name=>name==='medicationInventory'?'Medication inventory':name==='medicationScan'?'Medication scan (review)':hostedReview&&name==='staffTime'?'Staff time & payroll preparation':hostedReview&&name==='pickups'?'Skincare pickups':name==='memberVisits'&&!memberTimeSelection?'Service requests':labels[name];
 const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text!=='')node.textContent=String(text);if(className)node.className=className;return node;};
 const money=cents=>Number.isSafeInteger(cents)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'Unavailable';
 const human=value=>String(value??'—').replaceAll('_',' ');
@@ -47,7 +48,7 @@ function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
  if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;procurementEnabled=false;paidIvFulfillment=false;staffTimekeeping=false;persistentExpenses=false;persistentRegisters=false;
- guestSearch=accountSearch=pickupOrder=callbackSearch=businessContactSearch='';guestOffset=accountOffset=pickupOffset=callbackOffset=0;callbackFilter='all';guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';workforceDate='';workforceView='week';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=hostedReview;hostedViews=[];hostedDrafts=false;hostedRegisterWrites=false;hostedInvoiceReview=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
+ guestSearch=accountSearch=pickupOrder=callbackSearch=businessContactSearch='';guestOffset=accountOffset=pickupOffset=callbackOffset=0;callbackFilter='all';guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';workforceDate='';workforceView='week';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=hostedReview;hostedViews=[];hostedDrafts=false;hostedRegisterWrites=false;hostedInvoiceReview=false;hostedMedication=false;medicationCode='';medicationReceipt=null;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
 function stopReceptionPolling(){
@@ -151,6 +152,7 @@ function renderHostedPeriodReport(parent,r){
  if(r.supplier){const x=r.supplier;parent.append(el('h3','Current supplier evidence'));table(parent,['Evidence','Value'],[['Matched supplier expenses',money(x.matched_supplier_expense_cents)],['Unmatched known stock receipt cost',money(x.unmatched_known_receipt_cents)],['Stock receipt units with unknown cost',x.unknown_receipt_units],['Unmatched skincare inventory expenses',money(x.unmatched_inventory_expense_cents)],['Unmatched IV inventory expenses',money(x.unmatched_iv_inventory_expense_cents)],['Stale matches',x.stale_match_count]]);parent.append(el('p',x.basis,'fine'));if(x.match_available)renderHostedSupplierMatches(parent,x);}
  if(r.labor){const x=r.labor,g=el('div','','metrics');parent.append(el('h3','Approved workforce evidence'));metric(g,'Current approved gross by review date',money(x.known_approved_gross_cents));metric(g,'Current approvals',x.current_approved_count);metric(g,'Stale approvals in period',x.stale_approved_count);metric(g,'Missing workweek approvals',x.missing_approval_weeks);metric(g,'Pending workweek approvals',x.pending_approval_weeks);metric(g,'Stale workweek approvals',x.stale_workweeks);parent.append(g,el('p',x.basis,'fine'));}
  if(r.payroll){const x=r.payroll;parent.append(el('h3','Current payroll expense evidence'));table(parent,['Evidence','Value'],[['Matched gross payroll expenses',money(x.matched_gross_cents)],['Unmatched gross payroll expenses',money(x.unmatched_gross_expense_cents)],['Unmatched employer payroll expenses',money(x.unmatched_employer_expense_cents)],['Stale matches',x.stale_match_count]]);parent.append(el('p',x.basis,'fine'));if(x.match_available)renderHostedPayrollMatches(parent,x);}
+ if(r.medication_inventory)renderMedicationValuation(parent,r.medication_inventory);
  parent.append(el('p','Unmatched specialist evidence, merchant fees and incomplete cost coverage require review. No complete profit or bank balance is available.','fine'),el('p',r.basis,'fine'));
 }
 function periodControls(d){
@@ -1794,10 +1796,10 @@ function renderHostedRegister(name,data,options){
  else if(name==='tasks')table(p,['Task','Assignee','Due','Status','Review'],r.map(x=>[x.title,x.assigned_to?(options?.assignees??[]).find(a=>a.id===x.assigned_to)?.role??staffLabel(x.assigned_to):'Unassigned',textDate(x.due_at),chip(x.status),hostedTaskReview(x,options)]));
  renderHostedDraftForm(name,options);renderHostedOperationalForm(name,options);
 }
-function renderMedicationScan(){
- const p=panel('Medication scan — review only');
- p.append(el('p','Use an invented medication code for this preview. Scanning only reads the code locally. No catalog identity, inventory change, expiration clearance or clinical authorization is established.','fine'));
- const input=el('input');input.id='medication-code-input';input.type='text';input.maxLength=256;input.autocomplete='off';input.spellcheck=false;
+function renderMedicationScan(canonical=false){
+ const p=panel(canonical?'Medication identification':'Medication scan — review only');
+ p.append(el('p',canonical?'Use invented medication codes only. Camera decoding is local; explicitly review the code to request canonical identification. Scanning never authorizes treatment or posts inventory.':'Use an invented medication code for this preview. Scanning only reads the code locally. No catalog identity, inventory change, expiration clearance or clinical authorization is established.','fine'));
+ const input=el('input');input.id='medication-code-input';input.type='text';input.maxLength=256;input.autocomplete='off';input.spellcheck=false;if(canonical)input.value=medicationCode;
  const label=el('label','Medication barcode or clinic vial code');label.htmlFor=input.id;
  const output=el('div');output.id='medication-scan-result';output.setAttribute('aria-live','polite');
  const msg=el('p','Camera not started.','fine');msg.setAttribute('aria-live','polite');
@@ -1805,6 +1807,7 @@ function renderMedicationScan(){
  const review=()=>{
   output.replaceChildren();const result=parseMedicationCode(input.value);
   if(result.kind==='invalid'){output.append(el('p','Unsupported or invalid medication code. Verify the label manually.'));return;}
+  if(canonical){medicationCode=input.value;void show('medicationInventory');return;}
   output.append(el('p','Code type: '+human(result.kind)),el('p','Verified catalog match: not established.'));
   if(result.gtin)output.append(el('p','Product GTIN: '+result.gtin));
   if(result.kind==='gs1')output.append(el('p','Lot: '+(result.lot??'Not encoded')),el('p','Expiration: '+(result.expiresOn??'Not encoded')),el('p','Serial: '+(result.serial??'Not encoded')));
@@ -1812,12 +1815,18 @@ function renderMedicationScan(){
   if(result.kind==='supplier_code')output.append(el('p','Supplier reference: '+result.code));
   output.append(el('p','Verify exact label and inventory record before any future stock action.','fine'));
  };
- const start=action('Start medication camera',()=>{if(!checkinScanner)checkinScanner=createMedicationScanner({video,onStatus:v=>{msg.textContent=v;},onState:v=>{start.disabled=v;stop.disabled=!v;},onCode:value=>{input.value=value;review();}});checkinScanner.start();});
+ const start=action('Start medication camera',()=>{if(!checkinScanner)checkinScanner=createMedicationScanner({video,onStatus:v=>{msg.textContent=v;},onState:v=>{start.disabled=v;stop.disabled=!v;},onCode:value=>{input.value=value;if(canonical){output.replaceChildren(el('p','Code detected. Select Review medication code to identify it.'));}else review();}});checkinScanner.start();});
  const stop=action('Stop medication camera',()=>stopCheckinCamera('Camera stopped.'));stop.disabled=true;
  p.append(label,input,action('Review medication code',review),start,stop,video,msg,output);
 }
 async function showHosted(name){
  if(name==='medicationScan')return {render:renderMedicationScan};
+ if(name==='medicationInventory'&&hostedMedication){
+  const [overview,catalog]=await Promise.all([api('/api/staff/medications/overview'),api('/api/staff/medications/catalog')]);
+  const code=medicationCode,identified=code?await api('/api/staff/medications/identify',{method:'POST',body:{code}}):null;
+  const history=identified?.status==='container_found'?await api('/api/staff/medications/container/history',{method:'POST',body:{qr:code}}):null;
+  return {render:()=>renderMedicationWorkspace({parent:content,overview,catalog,identified,history,code,receipt:medicationReceipt,role,write:beginWrite,status:setStatus,selectCode:value=>{medicationCode=value;void show('medicationInventory');},renderScanner:()=>renderMedicationScan(true)})};
+ }
  if(name==='workforceRoster'){const data=await api('/api/staff/roster');return {render:()=>renderHostedWorkforceRoster(data)};}
  if(name==='workforceCalendar'){const data=await api(workforcePath+'?'+new URLSearchParams({date:workforceDate||pacificDateTime(new Date()).slice(0,10),view:workforceView}));return {render:()=>renderHostedWorkforceCalendar(data)};}
  if(name==='paidIv'){const data=await api('/api/clinician/registered-iv');return {render:()=>renderHostedRegisteredIv(data)};}
@@ -1854,7 +1863,7 @@ async function showHosted(name){
 }
 async function show(name,message=''){
  if(!activeViews().includes(name)||busy||pending)return;
- stopCheckinCamera();const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
+ stopCheckinCamera();if(name!=='medicationInventory'&&view==='medicationInventory'){medicationCode='';medicationReceipt=null;}const stamp=++epoch;view=name;content.replaceChildren();$('page-title').textContent=viewLabel(name);for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-current',b.dataset.view===name?'page':'false');setStatus('Loading synthetic records…');lock(true);
  try{
   if(hostedReview){const candidate=await showHosted(name);if(stamp!==epoch)return;candidate.render();setStatus(message||'Hosted review records loaded.');return;}
   const data=name==='overview'?await api('/api/owner/overview'):name==='audit'?await api('/api/owner/audit?limit=50'):name==='team'?await api('/api/staff/test-team'):name==='vendors'?await api('/api/staff/test-vendors'):name==='account'?await api('/api/member/me'):name==='cart'?await api('/api/member/cart'):name==='customers'?await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset})):name==='customerRecords'?await api('/api/owner/test-customer-accounts?'+new URLSearchParams({search:accountSearch,offset:accountOffset})):name==='pickups'?await api('/api/staff/test-retail-pickups?'+new URLSearchParams(pickupOrder?{order_id:pickupOrder}:{offset:pickupOffset})):name==='membershipReview'?await api('/api/owner/membership-review'):name==='commerceReview'?await api('/api/owner/test-commerce'):name==='paidIv'?await api('/api/staff/test-paid-iv'):name==='staffTime'?await api(role==='owner'?'/api/owner/test-time':'/api/staff/test-time'):name==='memberCheckin'?{}:name==='staffCheckin'?await api('/api/staff/check-in/history'):name==='callbacks'?await api('/api/staff/service-requests?'+new URLSearchParams({status:callbackFilter,search:callbackSearch,offset:callbackOffset})):name==='reception'?await api('/api/staff/reception'):name==='schedule'?await api('/api/staff/schedule'+(scheduleDate?'?'+new URLSearchParams({date:scheduleDate}):'')):memberViews.includes(name)?await api('/api/member/dashboard'):await api('/api/owner/records?collection='+name+'&limit=50');
@@ -1892,12 +1901,12 @@ async function show(name,message=''){
  }catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}content.replaceChildren();setStatus(errorText(e));}
  finally{if(stamp===epoch)lock(false);}
 }
-const canSubmitWrite=path=>hostedReview&&hostedViews.includes('workforceCalendar')&&['owner','manager','clinician','ma'].includes(role)&&view==='workforceCalendar'&&['/api/staff/workforce-calendar/shift','/api/staff/workforce-calendar/planning'].includes(path)||role==='owner'||hostedReview&&role==='member'&&path==='/api/member/membership/cancel-period'||hostedReview&&role==='manager'&&hostedRegisterWrites&&typeof path==='string'&&/^\/api\/business\/tasks(?:\/[0-9a-f-]+\/(?:transition|reassign))?$/.test(path);
+const canSubmitWrite=path=>path.startsWith('/api/staff/medications/')?hostedReview&&hostedMedication&&view==='medicationInventory'&&((path==='/api/staff/medications/receive'&&['owner','manager'].includes(role))||(path==='/api/staff/medications/container/change'&&['owner','manager','clinician'].includes(role))):hostedReview&&hostedViews.includes('workforceCalendar')&&['owner','manager','clinician','ma'].includes(role)&&view==='workforceCalendar'&&['/api/staff/workforce-calendar/shift','/api/staff/workforce-calendar/planning'].includes(path)||role==='owner'||hostedReview&&role==='member'&&path==='/api/member/membership/cancel-period'||hostedReview&&role==='manager'&&hostedRegisterWrites&&typeof path==='string'&&/^\/api\/business\/tasks(?:\/[0-9a-f-]+\/(?:transition|reassign))?$/.test(path);
 function beginWrite(path,body){if(!canSubmitWrite(path)||busy||pending)return;pending={path,body,key:crypto.randomUUID()};submitWrite();}
 async function submitWrite(){
  if(busy||!pending||!canSubmitWrite(pending.path))return;
  const stamp=++epoch,request=pending;retry.hidden=true;lock(true);setStatus('Saving synthetic action…');let message='';
- try{await api(request.path,{method:'POST',body:request.body,key:request.key});if(stamp!==epoch)return;pending=null;message='Synthetic action saved.';}
+ try{const result=await api(request.path,{method:'POST',body:request.body,key:request.key});if(stamp!==epoch)return;if(request.path==='/api/staff/medications/receive')medicationReceipt=result;pending=null;message='Synthetic action saved.';}
  catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}
   if(e instanceof ApiError&&[400,403,404,409,413,415].includes(e.status)){pending=null;message=errorText(e);}
   else{retry.hidden=false;setStatus('Result unconfirmed. Retry the same action with its original idempotency key, or sign out.');}
@@ -1917,7 +1926,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','paidIv','workforceRoster','workforceCalendar','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
+ if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','paidIv','workforceRoster','workforceCalendar','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;hostedMedication=['owner','manager','clinician','ma'].includes(session.role)&&session.medicationInventoryEnabled===true;checkoutIntent=false;planIntent=null;}
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;procurementEnabled=session.procurementEnabled===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;persistentRegisters=session.persistentRegisters===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+(hostedReview?' · protected review session':' · synthetic session');nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}

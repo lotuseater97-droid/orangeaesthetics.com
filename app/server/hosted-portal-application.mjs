@@ -13,7 +13,8 @@ export async function createHostedPortalApplication({mode,application,allowedOri
   '/cart-handoff.mjs':['../prototypes/cart-handoff.mjs','text/javascript; charset=utf-8'],
   '/checkin-camera.mjs':['../prototypes/checkin-camera.mjs','text/javascript; charset=utf-8'],
   '/medication-code.mjs':['../lib/medication-code.mjs','text/javascript; charset=utf-8'],
-  '/medication-camera.mjs':['../prototypes/medication-camera.mjs','text/javascript; charset=utf-8']
+  '/medication-camera.mjs':['../prototypes/medication-camera.mjs','text/javascript; charset=utf-8'],
+  '/medication-workspace.mjs':['../prototypes/medication-workspace.mjs','text/javascript; charset=utf-8']
  };
  const guestEnabled=application.guestRetailReviewEnabled===true;
  if(guestEnabled){definitions['/guest-retail']=['../prototypes/guest-retail.html','text/html; charset=utf-8'];definitions['/guest-retail.mjs']=['../prototypes/guest-retail.mjs','text/javascript; charset=utf-8'];}
