@@ -35,3 +35,7 @@ Business backups: daily encrypted database, weekly independent copy, monthly own
 
 ## Decisions
 **Default:** reuse Practice Fusion if legally/contractually feasible and cheaper; otherwise compare a separate Practice Fusion tenant against another appropriately secured EHR. No new EHR subscription or API integration without owner approval and price comparison.
+
+
+## Owner-approved medication formulary and scan-driven inventory — 2026-12-11 Pacific
+Medication barcode and per-container inventory/usage/cost tracking are business-side protected operations only; actual patient assessment, drug/dose/route, lot/administration and clinical charting remain in the approved clinical system. Do not copy patient histories or clinical details into inventory or QR identifiers. Any future minimal encounter linkage requires approved clinical/privacy boundaries, no EHR connection authorized. See [app/INVENTORY-IMPLEMENTATION.md](app/INVENTORY-IMPLEMENTATION.md#owner-approved-medication-formulary-and-scan-driven-inventory--2026-12-11-pacific).
