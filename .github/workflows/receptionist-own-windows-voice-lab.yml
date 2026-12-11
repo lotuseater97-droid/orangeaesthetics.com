@@ -1,0 +1,120 @@
+name: Receptionist Windows private voice lab package and extracted smoke
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_voice_lab_package.py'
+      - 'app/receptionist/voice-lab-package/**'
+      - '.github/workflows/receptionist-own-windows-voice-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'numpy==2.2.6'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-bilingual-continuation-training
+          run-id: 48698803740
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/hearing-current
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-hybrid-training
+          run-id: 48697231930
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/hearing-previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-v2-export
+          run-id: 48698962011
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/voice-current
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-sentence-export
+          run-id: 48689602667
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/voice-previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/frontend
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/language
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-en
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/en-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-es
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/es-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-en
+          run-id: 48691023802
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/en-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-es-recovered
+          run-id: 48695288872
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/es-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/oa-inputs/phrase
+      - name: Build exact portable private diagnostic package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inputs = Join-Path $env:RUNNER_TEMP 'oa-inputs'
+          python app/receptionist/oa_three_model_fixtures.py --synthetic --phrase "$inputs/phrase" --plan "$inputs/frontend" --out "$inputs/fixtures"
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture preparation failed' }
+          $out = Join-Path $env:RUNNER_TEMP 'oa-lab-package'
+          $zip = Join-Path $env:RUNNER_TEMP 'Orange-Aesthetics-Voice-Lab.zip'
+          python app/receptionist/oa_voice_lab_package.py --synthetic --inputs "$inputs" --out "$out" --zip "$zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Package build failed' }
+          Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP/oa-extracted"
+      - name: Test exact extracted Windows setup, checksum and four model-audio comparisons
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$env:RUNNER_TEMP/oa-extracted/Orange-Aesthetics-Voice-Lab"
+          & .\Setup.cmd --ci
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted setup failed' }
+          & .\Run.cmd --check
+          if ($LASTEXITCODE -ne 0) { throw 'Integrity check failed' }
+          & .\Run.cmd --smoke
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted smoke failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orange-Aesthetics-Voice-Lab-Windows
+          path: ${{ runner.temp }}/Orange-Aesthetics-Voice-Lab.zip
+          retention-days: 14
