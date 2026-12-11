@@ -1,0 +1,97 @@
+name: Receptionist separate experimental newer-model voice laboratory
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_experimental_lab*'
+      - '.github/workflows/receptionist-experimental-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lab:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test app/receptionist/tests/own-voice-lab.test.mjs
+      - run: |
+          python -m pip install 'numpy==2.2.6' 'onnxruntime==1.21.0'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-asr
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-v4-acoustic-training
+          run-id: 48747016331
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-v7-export
+          run-id: 48748997254
+          github-token: ${{ github.token }}
+          path: /tmp/oa-voice
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-language
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-voice-v6-export
+          run-id: 48746160578
+          github-token: ${{ github.token }}
+          path: /tmp/oa-voice-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-phone-prior-training
+          run-id: 48745986723
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phone
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es
+      - name: Exercise actual frozen PCM and both voice versions via local diagnostic server
+        run: node app/receptionist/oa_experimental_lab_smoke.mjs --synthetic /tmp/oa-asr /tmp/oa-prior /tmp/oa-voice /tmp/oa-voice-prior /tmp/oa-plan /tmp/oa-language/model.json /tmp/oa-phone /tmp/oa-en /tmp/oa-es /tmp/oa-experimental-lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-experimental-lab-evidence
+          path: /tmp/oa-experimental-lab/
+          retention-days: 14
+          if-no-files-found: warn
