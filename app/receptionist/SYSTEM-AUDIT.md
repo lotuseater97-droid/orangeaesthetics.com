@@ -6,7 +6,21 @@
 
 **Independent development: continue. Custom-only product release: NOT READY.** Existing synthetic foundations are well tested. Three own model families have actual trained artifacts, but there is no validated full speech-to-understanding-to-approved-response-to-speech conversation, and model quality is not accepted. A successful training or export run is not proof of caller accuracy. The current own-model/resource decisions supersede historical Vosk/Piper/Whisper design and fixed component allocations. Do not replace the current safe prototype with unready learned components.
 
-## Second continuation evidence reconciliation — 2026-12-10 Pacific
+## Third continuation evidence reconciliation — 2026-12-11 UTC
+
+No repeat comprehensive audit. Subsequent exact evidence supersedes old interim statuses.
+
+| Area | Verified evidence | Remaining gap |
+|---|---|---|
+| Hearing | 48738450290 success, original AR PER40.92%,191/1008 exact, combined589/3012 exact,524/2206 correct proposals; one false, termination regression. CTC original35.33% zero exact. | 48741132333 in progress, v3 training step active; no speech authority/V9/representative acceptance. |
+| Novel challenge | 48741906614 same frozen66 phrases/132 PCM conditions; CTC improves all conditions,48.78–53.35%, zero exact; AR mixed. | Synthetic held only, no human generalization. |
+| Data | Both v3 complete, EN632/2272, ES839/2966 native/conditions,400 phrases; verified archives. | Full v3 training coverage not yet verified. |
+| Context | 48741755903 24 epochs,1377/1692, ES old270/270, next72/144, third45/144, zero/5988 negative; all strict gates passed. | Preferred bounded developmental candidate only, broader fresh/context/audio acceptance and no execution authority. |
+| Speaking | Prior voice v3 verified, new exact v3 continuation 48741474069 in progress, exact voice continuation step active. | New phase/voice results pending, human intelligibility/naturalness not established. |
+| Private lab | Exact prior Windows build remains preserved, no model substitutions. | Owner-side microphone/browser and full operational acceptance open. |
+| Regression / recovery | Requested and latest code regressions passed; four new model/evidence archives and complete English v3 downloaded and hash-verified. | Active outputs and durable owner storage/restore pending. |
+
+## Second continuation evidence reconciliation — 2026-12-10 Pacific (archived)
 
 No repeat general audit. Updated exact evidence supersedes older interim statuses.
 

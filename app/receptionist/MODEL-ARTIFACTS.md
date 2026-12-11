@@ -2,7 +2,22 @@
 
 Purpose: retain exact independently trained model/data lineage and avoid recreating successful work. Current baseline evidence: [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md), detailed internal hashes in [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md). All are synthetic-only training/development artifacts. No release-ready bundle, actual patient data, or approval to redistribute source voices. All listed current artifacts confirmed available and unexpired in GitHub Actions at audit. **Original artifacts expire on 2026-12-24 UTC, newer artifacts on 2026-12-24–25 UTC (14-day CI retention); Git commits retain code and recorded hashes, NOT these large files.** No permanent external archive or paid storage was verified/created. Copy critical archives before expiry to an already authorized local backup or other existing approved no-paid storage. Do not commit large binaries, publish a release or create paid infrastructure just for retention.
 
-## Second continuation verified recovery
+## Third continuation verified recovery — 2026-12-11 UTC
+
+Original archives downloaded and outer SHA256/ZIP CRC verified. Relevant exact inner model, optimizer, training/held plan and corpus manifest hashes checked. No claim permanent owner save/restore. All CI artifacts expire Dec25 UTC.
+
+| Run | Artifact ID | Role | SHA256 |
+|---|---:|---|---|
+|48738450290|16498468419|Path-trained 2800-step listener weights, optimizer and fixed evaluation|10372d972c77e841be8d36bccfbedbecb61ce001697b3e9e6e978d094172f655|
+|48739225709|16499495467|Complete EN v3 corpus|86b77af83fe27e00f3992967a967bc80032c3b073f614fe15e4b5201b5a62a5b|
+|48739225709|16497529247|Complete ES v3 corpus (previously retained)|d6874e846b2d5332e13bbd0dbe4ab9491b2620c4fa84658e8a15744cc8f3c10c|
+|48741755903|16499166582|Context v3 train and frozen held data|e8b57ed409168d3f9a24f107e8bbe8c952ca28b7ea11db1305bb384505feb215|
+|48741755903|16499665740|Context v3 weights and optimizer; development gates passed|eb6385d0012ca324e575961cd1e29548d24a75451a4c9b78c862106d1d675adf|
+|48741906614|16499780460|Path model evaluation on exact frozen novel PCM, never train|ad309a9e1f6438f673a19f0192656661981cd234c4f427ccdf0214b645659f2f|
+
+Owner-download Orange-Aesthetics-Receptionist-Recovery-20261211-Continuation3.zip,22936881 bytes SHA256 7d2a007fb5bb2df65e8bd38603005a128a84f4e94df6cb7444bbe65cc4ba3914, contains four original model/evidence archives and RECOVERY-MANIFEST.json. Separate complete EN v3 oa-question-v3-expand-en.zip 120948612 bytes and ES v3 previously verified archive 176716322 bytes. Preserve older backups and exact verified Windows ZIP. Active hearing48741132333 and voice48741474069 final artifacts not yet verified. See development log for exact model and optimizer hashes.
+
+## Second continuation verified recovery (archived)
 
 All eight original new archives downloaded, outer SHA256 and ZIP CRC verified. Internal listener weights/optimizer/split, contextual weights/optimizer and voice training/export hashes checked. Challenge artifacts are held evidence, never training.
 
