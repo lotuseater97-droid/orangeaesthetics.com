@@ -1,0 +1,63 @@
+name: Receptionist frozen human language decoder same audio comparison
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_public_lm_frozen_*.py'
+      - '.github/workflows/receptionist-public-lm-frozen.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install existing CPU numeric libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Verify exact small CTC beam and reranking mathematics
+        run: python app/receptionist/oa_public_lm_frozen_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-joint-final
+          run-id: 48771502445
+          github-token: ${{ github.token }}
+          path: /tmp/oa-joint
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-language-models
+          run-id: 48772933090
+          github-token: ${{ github.token }}
+          path: /tmp/oa-language
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-text-mask-data
+          run-id: 48772933090
+          github-token: ${{ github.token }}
+          path: /tmp/oa-text-mask
+      - name: Compare fixed acoustic and learned language decoders on identical human validation features
+        run: python app/receptionist/oa_public_lm_frozen_compare.py --public-human-asr-only --prior /tmp/oa-prior --joint /tmp/oa-joint --language /tmp/oa-language --data /tmp/oa-text-mask --out /tmp/oa-lm-compare
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-lm-frozen-comparison
+          path: /tmp/oa-lm-compare/
+          retention-days: 14
+          if-no-files-found: warn
