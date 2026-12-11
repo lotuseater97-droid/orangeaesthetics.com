@@ -75,7 +75,7 @@ const routes=Object.freeze({
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false,businessRecordsEnabled=false,businessDraftsEnabled=false,businessInvoiceReviewEnabled=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,registeredIvReview=null,workforceRoster=null}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false,businessRecordsEnabled=false,businessDraftsEnabled=false,businessInvoiceReviewEnabled=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,registeredIvReview=null,workforceRoster=null,allowSyntheticWorkforceCoverage=false}={}){
  if(workforceRoster!==null&&!['list','change'].every(k=>typeof workforceRoster[k]==='function'))throw TypeError('Explicit restricted workforce roster required');
  if(registeredIvReview!==null&&(!allowSyntheticMemberOrders||!['list','recordRequest','complete'].every(k=>typeof registeredIvReview[k]==='function')))throw TypeError('Explicit restricted registered IV review required');
  if(typeof allowSyntheticMemberOrders!=='boolean'||allowSyntheticMemberOrders&&(!historyPool||!businessInvoiceReviewEnabled||!allowSyntheticMemberCart))throw TypeError('Explicit registered order history review required');
@@ -88,7 +88,7 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
  const verifyStaff=createHostedSubjectVerifier({...workforce,requireMfa:true}),verifyMember=createHostedSubjectVerifier({...member,requireMfa:false});
  const query=(sql,values)=>pool.query(sql,values);
  const service=createServiceRequestWorkflow({db:{pool,query},organizationId,mode:'hosted',now,allowSyntheticPublicIntake});
- const schedule=schedulePolicy===undefined?null:createHostedStaffSchedule({db:{pool,query},organizationId,policy:schedulePolicy,now});
+ const schedule=schedulePolicy===undefined?null:createHostedStaffSchedule({db:{pool,query},organizationId,policy:schedulePolicy,now,allowSyntheticWorkforceCoverage});
  const hasCheckin=checkinPool!==undefined;
  if(hasCheckin&&(!schedule||checkinPool===pool||typeof checkinPool?.query!=='function'||typeof checkinPool?.connect!=='function'))throw TypeError('Separate QR pool and schedule required');
  if(typeof now!=='function')throw TypeError('Server clock function required');

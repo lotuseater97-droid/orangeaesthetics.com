@@ -15,7 +15,8 @@ const conflict=()=>fail('CONFLICT','Slot or appointment state changed; refresh')
 const instant=v=>v instanceof Date?v.toISOString():v;
 const reasons=new Set(['customer_requested','provider_unavailable','room_unavailable','schedule_correction','other_administrative']);
 const projection=r=>({id:r.id,service_code:r.service_code,requested_at:instant(r.requested_at),status:r.status,resource:r.resource??null,starts_at:instant(r.starts_at)??null,ends_at:instant(r.ends_at)??null});
-export function createHostedStaffSchedule({db,organizationId:org,policy,now=()=>Date.now()}={}){
+export function createHostedStaffSchedule({db,organizationId:org,policy,now=()=>Date.now(),allowSyntheticWorkforceCoverage=false}={}){
+ if(typeof allowSyntheticWorkforceCoverage!=='boolean')throw TypeError('Explicit workforce coverage flag required');
  if(!uuid.test(org??'')||typeof db?.query!=='function'||typeof db?.pool?.connect!=='function'||typeof now!=='function')throw TypeError('Explicit hosted scheduling adapters required');
  const {services,resources}=createHostedSchedulePolicy(policy),tx=createPostgresTransactionRunner({pool:db.pool});
  const serviceFor=code=>services.find(s=>s.code===code);
@@ -43,7 +44,11 @@ export function createHostedStaffSchedule({db,organizationId:org,policy,now=()=>
   const windows=eligible.flatMap(r=>r.windows.filter(w=>w.date===date)),start=windows.map(w=>w.start).sort()[0],end=windows.map(w=>w.end).sort().at(-1);
   const rows=(await q("SELECT id,provider_id,room_id,starts_at,ends_at,status FROM public.oa_resource_reservations WHERE organization_id=$1 AND status IN ('under_review','confirmed') AND starts_at<$3 AND ends_at>$2 AND ($4::uuid IS NULL OR id<>$4)",[org,start,end,excludeReservation])).rows;
   const appointments=rows.map(r=>({...r,start_at:instant(r.starts_at),end_at:instant(r.ends_at)}));
-  return eligible.flatMap(r=>r.windows.filter(w=>w.date===date).flatMap(w=>availableResourceSlots({window_start:w.start,window_end:w.end,resources:[r],duration_minutes:service.duration_minutes,step_minutes:30,appointments,closures:[],now:new Date(now()).toISOString(),min_notice_minutes:60,max_days_ahead:31,max_results:100}))).sort((a,b)=>a.start_at.localeCompare(b.start_at)||a.provider_id.localeCompare(b.provider_id)||a.room_id.localeCompare(b.room_id)).slice(0,100);
+  const candidates=eligible.flatMap(r=>r.windows.filter(w=>w.date===date).flatMap(w=>availableResourceSlots({window_start:w.start,window_end:w.end,resources:[r],duration_minutes:service.duration_minutes,step_minutes:30,appointments,closures:[],now:new Date(now()).toISOString(),min_notice_minutes:60,max_days_ahead:31,max_results:100}))).sort((a,b)=>a.start_at.localeCompare(b.start_at)||a.provider_id.localeCompare(b.provider_id)||a.room_id.localeCompare(b.room_id));
+  if(!allowSyntheticWorkforceCoverage||!candidates.length)return candidates.slice(0,100);
+  // One fixed-clinic boolean per candidate; no calendar or leave details leave the database.
+  const covered=(await q("SELECT n FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS slots(s,n) WHERE oa_private.workforce_appointment_covered($1,(s->>'provider_id')::uuid,(s->>'start_at')::timestamptz,(s->>'end_at')::timestamptz) ORDER BY n LIMIT 100",[org,JSON.stringify(candidates)])).rows;
+  return covered.map(r=>candidates[Number(r.n)-1]);
  }
  async function event(q,{appointment_id,actor_id,actor_type,from_status,to_status}){
   await q('INSERT INTO oa_private.appointment_events(organization_id,appointment_id,actor_id,actor_type,from_status,to_status,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,appointment_id,actor_id,actor_type,from_status,to_status,new Date(now()).toISOString()]);
@@ -57,11 +62,14 @@ export function createHostedStaffSchedule({db,organizationId:org,policy,now=()=>
  }
  async function callbackSlots(actor,{id,date}){
   staff(actor);
-  const row=await readCallback(db.query,id);
-  if(row.status!=='contacted')conflict();
-  const code=callbackVisit(row.service_code);if(!code)invalid();
-  const slots=await slotsFor(db.query,date,code);
-  return {service:serviceFor(code),slots:slots.map(s=>{const pair=resources.find(r=>r.provider_id===s.provider_id&&r.room_id===s.room_id);return {start_at:s.start_at,local_time:businessLocalTime(s.start_at),resource:pair.code,resource_label:pair.label};}),timezone:'America/Los_Angeles'};
+  const read=async q=>{
+   const row=await readCallback(q,id);
+   if(row.status!=='contacted')conflict();
+   const code=callbackVisit(row.service_code);if(!code)invalid();
+   const slots=await slotsFor(q,date,code);
+   return {service:serviceFor(code),slots:slots.map(s=>{const pair=resources.find(r=>r.provider_id===s.provider_id&&r.room_id===s.room_id);return {start_at:s.start_at,local_time:businessLocalTime(s.start_at),resource:pair.code,resource_label:pair.label};}),timezone:'America/Los_Angeles'};
+  };
+  return allowSyntheticWorkforceCoverage?tx(async({query:q})=>{await lockSchedule(q,actor);return read(q);}):read(db.query);
  }
  async function bookCallback(actor,{id,starts_at,resource,agreed}){
   const actorId=staff(actor),pair=resources.find(r=>r.code===resource);
