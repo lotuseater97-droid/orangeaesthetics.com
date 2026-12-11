@@ -1,0 +1,144 @@
+name: Receptionist V5 exact frozen-prior comparison
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_acoustic_fusion_v5_compare.py'
+      - '.github/workflows/receptionist-own-acoustic-fusion-v5.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-acoustic-fusion-v5
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require exact completed candidate and frozen prior
+        timeout-minutes: 3
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: hierarchical-v5
+        run: |
+          python - <<'PY'
+          import json,os,time,urllib.request
+          choices={"hierarchical-v5":(48759600517,"7629111e17409ecb5792099831cdb6906bc78f3a","oa-v5-acoustic-training")}
+          run,sha,artifact=choices[os.environ["CANDIDATE"]]
+          for rid,expected in ((run,sha),(48745986723,"8fda2f61ebcc2a50a5962b4b6a91385c7ad4a3a0"),(48743650366,"30a07f87f68bb1006b594322d009aced75118071")):
+              url="https://api.github.com/repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+str(rid)
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json"})
+              with urllib.request.urlopen(req,timeout=20) as f:r=json.load(f)
+              if r["head_sha"]!=expected or r["head_branch"]!="feature/receptionist" or r["status"]!="completed" or r["conclusion"]!="success":raise ValueError("Exact candidate or source not completed successfully: "+str(rid))
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("run="+str(run)+"\nartifact="+artifact+"\n")
+          PY
+      - name: Install CPU-only training utilities
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_phone_prior_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrase
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-en
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-es
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.source.outputs.artifact }}
+          run-id: ${{ steps.source.outputs.run }}
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-en
+          run-id: 48691023802
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-es-recovered
+          run-id: 48695288872
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-expand-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-expand-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-challenge-es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-phone-prior-training
+          run-id: 48745986723
+          github-token: ${{ github.token }}
+          path: /tmp/oa-frozen-prior
+      - name: Compare exact acoustic model with and without unchanged phone prior
+        timeout-minutes: 35
+        run: python app/receptionist/oa_acoustic_fusion_v5_compare.py --synthetic --phrase /tmp/oa-phrase --plan /tmp/oa-plan --en_expansion /tmp/oa-en-expanded --es_expansion /tmp/oa-es-expanded --en_v2 /tmp/oa-en-v2 --es_v2 /tmp/oa-es-v2 --en_v3 /tmp/oa-en-v3 --es_v3 /tmp/oa-es-v3 --en_v4 /tmp/oa-en-v4 --es_v4 /tmp/oa-es-v4 --challenge_en /tmp/oa-challenge-en --challenge_es /tmp/oa-challenge-es --prior /tmp/oa-prior --phone_prior /tmp/oa-frozen-prior --candidate_name hierarchical-v5 --out /tmp/oa-acoustic-fusion
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-acoustic-fusion-hierarchical-v5
+          path: /tmp/oa-acoustic-fusion/
+          retention-days: 14
+          if-no-files-found: warn
