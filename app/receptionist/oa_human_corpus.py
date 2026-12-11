@@ -1,10 +1,10 @@
 """Public human ASR research corpus. Explicitly separate from synthetic/runtime data.
 No patient data, no identity inference, no voice cloning, no raw audio publication.
 """
-import audioop, hashlib, io, json, re, subprocess, unicodedata
+import audioop, hashlib, io, json, math, re, subprocess, unicodedata
 from collections import defaultdict, Counter
 from pathlib import Path
-from oa_sequence import np, digest, features, pcm8, canonical_hash
+from oa_sequence import np, digest, canonical_hash, BANK, WIN, HOP, WINDOW, RATE
 from oa_phone_metrics import normalized
 from oa_phrase_prepare import symbols
 
@@ -84,8 +84,32 @@ def prior_exclusions(prior, plans, guided=None, v9=None):
                 texts.add((lang,normalized(t)))
     return texts,phones
 
+# Public-training-only long-form extractor. Do not alter the 8s runtime gate.
+MAX_PUBLIC_SECONDS=20.5
+def public_pcm8(pcm,rate):
+    if type(pcm) is not bytes or rate not in (8000,16000,22050,24000,44100,48000) or not 0<len(pcm)<=2*rate*MAX_PUBLIC_SECONDS or len(pcm)%2:
+        raise ValueError("Invalid bounded public mono PCM")
+    return pcm if rate==RATE else audioop.ratecv(pcm,2,1,rate,RATE,None)[0]
+
+def public_features(pcm,rate):
+    x=np.frombuffer(public_pcm8(pcm,rate),dtype="<i2").astype(np.float32)/32768
+    if len(x)<800 or float(np.sqrt(np.mean(x*x)))<.003:return None
+    count=max(1,math.ceil((len(x)-WINDOW)/HOP)+1)
+    x=np.pad(x,(0,max(0,(count-1)*HOP+WINDOW-len(x))))
+    frames=np.lib.stride_tricks.sliding_window_view(x,WINDOW)[::HOP]
+    power=np.abs(np.fft.rfft(frames*WIN,n=256,axis=1))**2
+    bands=np.log(np.maximum(power@BANK.T,1e-8))
+    out=(np.clip(bands-float(bands.max()),-12,0)/6+1).astype(np.float32)
+    return out if np.isfinite(out).all() else None
+
+def transcript_column(pf,lang):
+    name="text" if lang=="en" else "transcript"
+    if not {"id","speaker_id","audio",name}<=set(pf.schema_arrow.names):
+        raise ValueError("Unexpected public source schema "+lang)
+    return name
+
 def telephone(pcm,rate,seed):
-    raw=pcm8(pcm,rate)
+    raw=public_pcm8(pcm,rate)
     x=np.frombuffer(raw,dtype="<i2").astype(np.float32)
     rng=np.random.default_rng(seed)
     noise=rng.standard_normal(len(x)).astype(np.float32)
@@ -103,10 +127,11 @@ def prepare(source_file,root,tokens,blocked):
     for s in cfg["sources"]:
         path=download(s,root);paths.append(path)
         pf=pq.ParquetFile(path)
-        rr=pf.read(columns=["id","speaker_id","text"]).to_pylist()
+        column=transcript_column(pf,s["lang"])
+        rr=pf.read(columns=["id","speaker_id",column]).to_pylist()
         for i,row in enumerate(rr):
-            if row["id"] is None or row["speaker_id"] is None or not row["text"]:raise ValueError("Missing speaker or text metadata")
-            r={"lang":s["lang"],"part":s["partition"],"id":str(row["id"]),"speaker":str(row["speaker_id"]),"text":str(row["text"]),"source":s["sha256"],"index":i}
+            if row["id"] is None or row["speaker_id"] is None or not row[column]:raise ValueError("Missing speaker or text metadata")
+            r={"lang":s["lang"],"part":s["partition"],"id":str(row["id"]),"speaker":str(row["speaker_id"]),"text":str(row[column]),"source":s["sha256"],"index":i}
             meta.append(r)
             unique.setdefault((r["lang"],r["id"]),r)
     speaker_counts=verify_partitions(meta)
@@ -122,7 +147,7 @@ def prepare(source_file,root,tokens,blocked):
         limit=12*3600 if part=="train" else 1800
         cap=3600 if part=="train" else 90
         index=-1
-        for b in pq.ParquetFile(path).iter_batches(batch_size=32,columns=["id","speaker_id","text","audio"]):
+        for b in pq.ParquetFile(path).iter_batches(batch_size=32,columns=["id","speaker_id","audio"]):
             for row in b.to_pylist():
                 index+=1
                 if seconds[(lang,part)]>=limit:continue
@@ -131,17 +156,17 @@ def prepare(source_file,root,tokens,blocked):
                 speaker=identity["speaker"];sk=(lang,part,speaker)
                 if byspeaker[sk]>=cap:continue
                 t=textnorm(identity["text"])
-                if not t or (lang,normalized(t)) in blocked_text or (part=="train" and (lang,normalized(t)) in public_held):
+                if any(c.isalnum() and c not in CHAR for c in unicodedata.normalize("NFC",identity["text"].casefold())) or not t or (lang,normalized(t)) in blocked_text or (part=="train" and (lang,normalized(t)) in public_held):
                     skipped[(lang,part,"text")]+=1;continue
                 raw=row["audio"]["bytes"]
                 if not raw:raise ValueError("Missing embedded public audio bytes")
                 x,rate=sf.read(io.BytesIO(raw),dtype="float32",always_2d=True)
                 duration=len(x)/rate
                 # Never crop a long sentence into a falsely labeled fragment.
-                if x.shape[1]!=1 or not 1<=duration<=7.6 or byspeaker[sk]+duration>cap or seconds[(lang,part)]+duration>limit:
+                if x.shape[1]!=1 or not 1<=duration<=MAX_PUBLIC_SECONDS or byspeaker[sk]+duration>cap or seconds[(lang,part)]+duration>limit:
                     skipped[(lang,part,"duration_or_cap")]+=1;continue
                 pcm=np.round(np.clip(x[:,0],-0.9999,0.9999)*32767).astype("<i2").tobytes()
-                f=features(pcm,rate)
+                f=public_features(pcm,rate)
                 y=ids(t)
                 if f is None or need(y)>(len(f)+1)//2:
                     skipped[(lang,part,"character_alignment")]+=1;continue
@@ -151,7 +176,7 @@ def prepare(source_file,root,tokens,blocked):
                     skipped[(lang,part,"phone_overlap")]+=1;continue
                 if p and need(p)>(len(f)+1)//2:p=[]
                 seed=int(canonical_hash([lang,identity["id"],"phone12db"])[:8],16)
-                tf=features(telephone(pcm,rate,seed),8000)
+                tf=public_features(telephone(pcm,rate,seed),8000)
                 if tf is not None and need(y)>(len(tf)+1)//2:tf=None
                 if tf is not None and p and need(p)>(len(tf)+1)//2:tf=None
                 audiohash=hashlib.sha256(pcm).hexdigest()
@@ -168,7 +193,7 @@ def prepare(source_file,root,tokens,blocked):
     for lang in LANGS:
         for part in ("train","validation"):
             rows=groups[(lang,part)]
-            if len(rows)<100 or len({r[4]["speaker"] for r in rows})<3:raise ValueError("Insufficient selected speaker diversity")
+            if len(rows)<(100 if part=="train" else 20) or len({r[4]["speaker"] for r in rows})<3:raise ValueError("Insufficient selected speaker diversity")
             stats[lang+":"+part]={"rows":len(rows),"speakers":len({r[4]["speaker"] for r in rows}),"hours":seconds[(lang,part)]/3600,"weakPhoneRows":sum(bool(r[3]) for r in rows),"telephoneRows":sum(r[1] is not None for r in rows)}
-    report={"synthetic":False,"publicHumanASROnly":True,"diagnosticOnly":True,"canExecute":False,"sourceManifestSha256":digest(source_file),"sources":cfg,"speakerCountsInSourceMetadata":speaker_counts,"selected":stats,"records":records,"skipped":{":".join(k):v for k,v in skipped.items()},"testReserved":True,"testAudioDecoded":False,"limitations":"Audiobook speech, complete 1-7.6s clips only, deterministic source-order quotas, weak eSpeak phone labels not human annotations. Speaker separation verified across selected public source metadata; prior synthetic LibriTTS teacher lineage may overlap identities. No global unseen-speaker claim."}
+    report={"synthetic":False,"publicHumanASROnly":True,"diagnosticOnly":True,"canExecute":False,"sourceManifestSha256":digest(source_file),"sources":cfg,"speakerCountsInSourceMetadata":speaker_counts,"selected":stats,"records":records,"skipped":{":".join(k):v for k,v in skipped.items()},"testReserved":True,"testAudioDecoded":False,"limitations":"Audiobook speech, complete 1-20.5s clips only; long utterances public training only; no runtime change, deterministic source-order quotas, weak eSpeak phone labels not human annotations. Speaker separation verified across selected public source metadata; prior synthetic LibriTTS teacher lineage may overlap identities. No global unseen-speaker claim."}
     return groups,report

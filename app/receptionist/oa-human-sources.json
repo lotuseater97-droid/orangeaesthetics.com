@@ -104,6 +104,9 @@
     "validationTargetSecondsPerLanguage": 1800,
     "officialTest": "metadata only; do not decode, train, evaluate or tune during pilot",
     "licenseReviewDate": "2026-12-11",
-    "modifications": "Selected complete short utterances, normalized transcript, extracted 8 kHz bounded log-mel features; optional deterministic telephone degradation. No raw audio distribution. Source filenames and checksums enable reconstruction."
+    "modifications": "Selected complete 1–20.5 second utterances, normalized transcript preserving supported letters, isolated training-only 8 kHz log-mel features, deterministic telephone degradation. No change to runtime 8s gate; no raw audio redistribution.",
+    "validationMinimumRowsPerLanguage": 20,
+    "minimumTrainRowsPerLanguage": 100,
+    "minimumSpeakersPerPartition": 3
   }
 }

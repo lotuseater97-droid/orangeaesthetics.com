@@ -32,7 +32,8 @@ class Adapter(nn.Module):
         for layer in self.context:
             h=(h+nn.functional.gelu(layer(h.transpose(1,2)).transpose(1,2)))*valid[:,:,None]
         # Zero-init phonetic residual: initial output exactly matches base.
-        ph=(base_phone+self.phones(h)).masked_fill(torch.arange(base_phone.shape[-1],device=x.device)[None,None,:]==1,-1e4)
+        delta=self.phones(h).masked_fill(torch.arange(base_phone.shape[-1],device=x.device)[None,None,:]==1,0.)
+        ph=base_phone+delta
         return self.chars(h).log_softmax(-1),ph.log_softmax(-1)
 
 def load_base(root):

@@ -1,6 +1,7 @@
 """Targeted isolation, split, alphabet and gradient contracts."""
 import unittest
-from oa_human_corpus import textnorm,ids,verify_partitions,telephone
+from oa_human_corpus import textnorm,ids,verify_partitions,telephone,public_features,transcript_column,np
+from types import SimpleNamespace
 from oa_human_asr_train import Adapter,torch,ctc
 from oa_segment_model import WIDTH
 
@@ -13,6 +14,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(verify_partitions(rows)),6)
         rows[1]["speaker"]="train"
         with self.assertRaises(ValueError):verify_partitions(rows)
+    def test_public_long_complete_audio_and_schema(self):
+        raw=(np.sin(np.arange(12*8000)*.1)*10000).astype("<i2").tobytes()
+        f=public_features(raw,8000)
+        self.assertGreater(len(f),800)
+        self.assertEqual(public_features(telephone(raw,8000,19),8000).shape,f.shape)
+        for lang,col in (("en","text"),("es","transcript")):
+            pf=SimpleNamespace(schema_arrow=SimpleNamespace(names=["id","speaker_id","audio",col]))
+            self.assertEqual(transcript_column(pf,lang),col)
+        with self.assertRaises(ValueError):
+            transcript_column(SimpleNamespace(schema_arrow=SimpleNamespace(names=["id","audio","text"])),"en")
     def test_joint_gradient_and_initial_phone_parity(self):
         torch.manual_seed(17)
         model=Adapter(9);x=torch.randn(2,20,WIDTH);v=torch.ones(2,20,dtype=torch.bool)
