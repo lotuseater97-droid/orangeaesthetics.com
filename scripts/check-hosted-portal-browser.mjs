@@ -2,7 +2,7 @@
 // Explicit disposable test process only. No provider, hosted database, production listener or login route.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:https';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
