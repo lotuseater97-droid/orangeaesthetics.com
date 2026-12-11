@@ -15,7 +15,7 @@ export function medicationLifecycleGrantPlan({roleName,organizationId,allowSynth
  END $med$;`,
  `CREATE TABLE oa_private.medication_container_events (
  organization_id uuid NOT NULL CHECK(organization_id=${org}),vial_id uuid NOT NULL,revision integer NOT NULL CHECK(revision>0),request_id uuid NOT NULL,actor_id uuid NOT NULL,
- action text NOT NULL CHECK(action IN ('open','use','waste','discard','expire','quarantine','recall','addendum')),state text NOT NULL CHECK(state IN ('received_unopened','opened','depleted','discarded','expired','quarantined','recalled')),
+ action text NOT NULL CHECK(action IN ('open','use','waste','discard','expire','quarantine','recall','addendum','quantity_correction')),state text NOT NULL CHECK(state IN ('received_unopened','opened','depleted','discarded','expired','quarantined','recalled')),
  occurred_at timestamptz NOT NULL CHECK(isfinite(occurred_at)),opened_at timestamptz,discard_at timestamptz,policy_ref text,session_ref text,
  remaining_units integer NOT NULL CHECK(remaining_units>=0),used_units integer NOT NULL CHECK(used_units>=0),wasted_units integer NOT NULL CHECK(wasted_units>=0),
  used_cost_cents integer CHECK(used_cost_cents>=0),wasted_cost_cents integer CHECK(wasted_cost_cents>=0),
