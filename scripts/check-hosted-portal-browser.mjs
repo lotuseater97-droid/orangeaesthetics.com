@@ -269,7 +269,8 @@ try{
    const supplierReceipt=(await db.query('SELECT request_id FROM oa_private.retail_stock_receipts WHERE organization_id=$1',[f.ids.org])).rows[0].request_id;
    await go(owner,'overview');await owner.getByText('Review supplier receipt matching',{exact:true}).click();
    await owner.getByLabel('Supplier expense to match').selectOption(supplierExpense);await owner.getByLabel('Stock receipt '+supplierReceipt).check();
-   await owner.getByLabel('Invented accounting review note').fill('Reviewed invented supplier match');await owner.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
+   const supplierControls=owner.locator('details').filter({has:owner.getByText('Review supplier receipt matching',{exact:true})}).first();
+   await supplierControls.getByLabel('Invented accounting review note').fill('Reviewed invented supplier match');await supplierControls.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
    await owner.getByRole('button',{name:'Save reviewed supplier match',exact:true}).click();await wait(owner,'Synthetic action saved.');
    assert.match(await owner.locator('#content').innerText(),/Matched supplier expenses\s*\$20\.00/);
    await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'overview');assert.match(await owner.locator('#content').innerText(),/Matched supplier expenses\s*\$20\.00/);

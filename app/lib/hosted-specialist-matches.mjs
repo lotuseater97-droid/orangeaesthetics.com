@@ -47,14 +47,13 @@ export function createHostedSpecialistMatches({pool,retailPool,timePool,organiza
     if(!validIds(v.receipt_ids)||!uuid.test(v.vendor_id??''))fail('INTERNAL','Invalid retained supplier review');
     if(k==='supplier_release'){
      if(prior?.evidence_kind!=='supplier_match'||v.matched_cents!==prior.matched_cents||v.vendor_id!==prior.vendor_id||JSON.stringify(v.receipt_ids)!==JSON.stringify(prior.receipt_ids))fail('INTERNAL','Invalid supplier release');
-     for(const id of v.receipt_ids){if(usedReceipts.get(id)!==target)fail('INTERNAL','Supplier release mismatch');usedReceipts.delete(id);}
-    }else{
-     if(prior?.evidence_kind==='supplier_match'||v.receipt_ids.some(id=>usedReceipts.has(id)))fail('INTERNAL','Duplicate supplier attribution');
-     for(const id of v.receipt_ids)usedReceipts.set(id,target);
-    }
+    }else if(prior?.evidence_kind==='supplier_match')fail('INTERNAL','Duplicate supplier attribution');
    }
    map.set(target,v);
   }
+  // Revision numbers are local to each expense. Build the active cross-expense index
+  // only after replaying all chains, so a retained release can precede reassignment.
+  for(const [target,v] of supplier)if(v.evidence_kind==='supplier_match')for(const id of v.receipt_ids){if(usedReceipts.has(id))fail('INTERNAL','Duplicate active receipt attribution');usedReceipts.set(id,target);}
   return {expenses,supplier,payroll,usedPayroll,usedReceipts};
  }
  const supplierCurrent=(v,expenses,receipts)=>{
