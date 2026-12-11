@@ -1,0 +1,347 @@
+"""Append new, diverse full-question native speech. Training-only teacher assets.
+No original corpus regeneration, no V9, no model-dependent row selection.
+New phrase holdout and reserved full-task source identities remain disjoint.
+"""
+import argparse,audioop,hashlib,io,json,subprocess,time,wave
+from collections import defaultdict,Counter
+from pathlib import Path
+from oa_sequence import np,digest,canonical_hash,features,MAX_FRAMES,MAX_PHONE_TOKENS
+from oa_phone_metrics import normalized,BASE_SHA
+from oa_phrase_prepare import symbols
+from oa_phrase_frontend import Frontend
+from oa_complete_corpus import FRONT_SHA,QUESTIONS_SHA,HELD_SOURCE
+from oa_sequence_corpus import native_wave,fetch_file
+from custom_speech_v2_assets import ASSETS,ROOT
+from custom_speech_diversity import PIPER,prepare_synthetic_pcm,Kokoro,KOKORO_REPO,KOKORO_REV,KOKORO_SHA,KOKORO_VOICES
+from oa_more_speech import kokoro_native
+from custom_speech_v2_train import augment_v2
+from oa_full_question_model import SEM
+SCHEMA="oa-full-question-expansion-v4"
+V4_SHA="b0ca36c9018eff688c39b2bc020f1019a20555cc15cfce10dff9f2e766a7282f"
+# All these identities were explicitly authorized as synthetic training
+# sources in earlier development. The old full-task source holdouts remain
+# held here, not globally unseen to preceding short-guided checkpoints.
+# Additional speaker IDs from the same pinned, previously authorized
+# LibriTTS model; validate against its immutable config. eSpeak variants
+# are synthetic configurations, not independent human speakers.
+NEW_LIBRI_IDS={25,155,411,655,862}
+NEW_HELD_LIBRI_ID=799
+HELD_SOURCE=set(HELD_SOURCE)|{f'piper:en_US-libritts-high:{NEW_HELD_LIBRI_ID}'}
+PROFILES={
+ "en":[("en_US-libritts-high",25,"train"),("en_US-libritts-high",155,"train"),("en_US-libritts-high",411,"train"),("en_US-libritts-high",655,"train"),("en_US-libritts-high",862,"train"),("en_US-libritts-high",NEW_HELD_LIBRI_ID,"source")],
+ "es":[("espeak","es-la+m2","train"),("espeak","es-la+f1","train"),("espeak","es+m3","train"),("es_MX-ald-medium",0,"train"),("es_ES-carlfm-x_low",0,"train"),("es_ES-sharvard-medium",0,"source")]
+}
+V3_PIN={"en":"7372efbb6d78581928839b5d50e97f39ffe83a9dd9d9049539688329f308cc38","es":"7b8832d229793bebdfdedf824ddb6980b02e857230c4a025ebdc2a1d0fcf826f"}
+CHALLENGE_PIN={"en":"d039572d7a4ad08841807f386d076b9ed4b2bf152c5032770e91bd79aa5773c1","es":"6fbce25089c60eabae96f65a8e36ae38d3b5d69a4685637a091c125ab42ceeb5"}
+# New independently authored evaluation only; never add these to train.
+FRESH={
+ "en":[
+ (["price"],"What would the total bill be for one skin session"),
+ (["price"],"What should someone expect to pay for a facial treatment"),
+ (["service_request"],"Can your team help me set up a first visit"),
+ (["service_request"],"I'd appreciate help arranging an assessment for my skin"),
+ (["service_info"],"Which kinds of skin treatments do you provide"),
+ (["service_info"],"Can you explain the types of aesthetic services available"),
+ (["hours"],"Until what hour can someone reach the clinic"),
+ (["hours"],"Is the reception desk staffed on weekends"),
+ (["callback"],"Would a staff member get in touch by telephone"),
+ (["callback"],"May I leave a message for the office to return"),
+ (["membership"],"How do the recurring member plans work"),
+ (["membership"],"What are the perks of joining your clinic plan"),
+ (["location"],"Could you tell me where your practice is situated"),
+ (["location"],"Where would I need to go for a consultation"),
+ (["price","hours"],"Please tell me the fee and the office schedule"),
+ (["callback","membership"],"Explain your member plans and have someone contact me"),
+ (["unknown"],"I was comparing a receipt from another business"),
+ (["unknown"],"I don't wish to book any services at this time"),
+ (["unknown"],"I only read a leaflet mentioning your membership"),
+ (["unknown"],"Please disregard the consultation request from last week"),
+ (["human"],"I would prefer to talk directly with the receptionist"),
+ (["clinical"],"I need to discuss a medical side effect with a clinician"),
+ (["emergency"],"I cannot breathe properly and need urgent help"),
+ (["unknown"],"My friend was just describing a laser appointment")],
+ "es":[
+ (["price"],"Qué suma total se paga por una sesión de piel"),
+ (["price"],"Cuánto se suele abonar por un tratamiento facial"),
+ (["service_request"],"Me puede ayudar el equipo a concertar una primera visita"),
+ (["service_request"],"Agradecería ayuda para organizar una valoración de piel"),
+ (["service_info"],"Qué clases de tratamientos estéticos ofrecen"),
+ (["service_info"],"Me explica los servicios que ofrece el consultorio"),
+ (["hours"],"Hasta qué hora puedo contactar a la clínica"),
+ (["hours"],"Hay personal en recepción durante el fin de semana"),
+ (["callback"],"Podría un miembro del personal llamarme por teléfono"),
+ (["callback"],"Puedo dejar un mensaje para que me devuelvan la llamada"),
+ (["membership"],"Cómo funcionan los planes recurrentes para socios"),
+ (["membership"],"Qué ventajas tiene inscribirse en su plan"),
+ (["location"],"Me indica dónde está situado el consultorio"),
+ (["location"],"A dónde tendría que acudir para una consulta"),
+ (["price","hours"],"Dígame el importe y el horario de atención"),
+ (["callback","membership"],"Me explica los planes y pide que alguien me contacte"),
+ (["unknown"],"Estaba comparando un recibo de otro negocio"),
+ (["unknown"],"No deseo reservar ningún servicio por ahora"),
+ (["unknown"],"Solo leí un folleto que mencionaba la membresía"),
+ (["unknown"],"Ignore la petición de consulta de la semana pasada"),
+ (["human"],"Prefiero hablar directamente con recepción"),
+ (["clinical"],"Necesito consultar un efecto médico con un profesional"),
+ (["emergency"],"No puedo respirar bien y necesito ayuda urgente"),
+ (["unknown"],"Mi amiga solamente describía una visita para láser")]
+}
+V2_PIN={"en":"f2a75cca5e8bd86db360f3f0d6e3fd65c2411e375499ab2089aa667d2a35f59a","es":"c34b282137f664c1dd74b74fcb5d9e249562f0976d648857adb6bc86dacf70d7"}
+TRAIN_COND=("clean","phone6db","phone12db","phone18db")
+DEV_COND=("clean","phone12db")
+PHRASES_PER_LANG=240
+def write(p,x):
+    tmp=p.with_suffix(".tmp");tmp.write_text(json.dumps(x,ensure_ascii=False,indent=2),encoding="utf8");tmp.replace(p)
+def sha(b):return hashlib.sha256(b).hexdigest()
+def identity(lang,phones):return lang,tuple(phones)
+def make_plan(lang,old,base,v4,prior,v2,v3,challenge):
+    bm=json.loads(base.read_text(encoding="utf8"))
+    if digest(base)!=BASE_SHA or digest(old/"frontend.json")!=FRONT_SHA or digest(old/"questions.json")!=QUESTIONS_SHA:raise ValueError("Changed exact prior corpora")
+    front=Frontend(old/"frontend.json",FRONT_SHA)
+    oldq=json.loads((old/"questions.json").read_text(encoding="utf8"))
+    used_text={(r["lang"],normalized(r["text"])) for r in oldq}
+    used_phones={identity(r["lang"],r["phones"]) for r in oldq}
+    pm=json.loads((prior/"manifest.json").read_text(encoding="utf8"))
+    expected={"en":"f07900f46d4df2752907115e1710c44ef970c130f8cf97f7c09a9c39d25fb429","es":"abeb1a2b4ccaa22ef7a662d12d66373bd6ff97e2a064af529ad961ac720256a9"}[lang]
+    if digest(prior/"manifest.json")!=expected or pm["complete"] is not True or digest(prior/"plan.json")!=pm["planSha256"]:raise ValueError("Changed previous expansion identity")
+    for r in json.loads((prior/"plan.json").read_text(encoding="utf8")):
+        used_text.add((lang,normalized(r["text"])));used_phones.add(identity(lang,r["phones"]))
+    v2m=json.loads((v2/"manifest.json").read_text(encoding="utf8"))
+    if digest(v2/"manifest.json")!=V2_PIN[lang] or v2m["complete"] is not True or digest(v2/"plan.json")!=v2m["planSha256"]:raise ValueError("Changed exact v2 expansion")
+    for r in json.loads((v2/"plan.json").read_text(encoding="utf8")):
+        used_text.add((lang,normalized(r["text"])));used_phones.add(identity(lang,r["phones"]))
+    v3m=json.loads((v3/"manifest.json").read_text(encoding="utf8"))
+    if digest(v3/"manifest.json")!=V3_PIN[lang] or v3m["complete"] is not True or digest(v3/"plan.json")!=v3m["planSha256"]:raise ValueError("Changed complete v3 plan")
+    if digest(challenge/"plan.json")!=CHALLENGE_PIN[lang]:raise ValueError("Changed fixed challenge")
+    for path in (v3/"plan.json",challenge/"plan.json"):
+        for r in json.loads(path.read_text(encoding="utf8")):
+            used_text.add((lang,normalized(r["text"])));used_phones.add(identity(lang,r["phones"]))
+    for l,rs in bm["lookup"].items():
+        used_text.update((l,normalized(t)) for t in rs)
+        used_phones.update(identity(l,p) for p in rs.values())
+    m=json.loads((v4/"manifest.json").read_text(encoding="utf8"))
+    rows=[{k:r[k] for k in ("lang","text","labels")} for r in json.loads((v4/"train.json").read_text(encoding="utf8"))]
+    if m["synthetic"] is not True or m["trainSha256"]!=V4_SHA or sha(json.dumps(rows,ensure_ascii=False,separators=(",",":")).encode())!=V4_SHA:raise ValueError("Changed exact V4 train corpus")
+    ids={t:i for i,t in enumerate(front.tokens[:front.listener_tokens])}
+    groups=defaultdict(list)
+    for r in rows:
+        if r["lang"]!=lang or not 14<=len(r["text"])<=85 or (lang,normalized(r["text"])) in used_text or not r["labels"] or any(x not in SEM for x in r["labels"]):continue
+        if "unknown" in r["labels"] and len(r["labels"])!=1:continue
+        # Balance complete intent families and length buckets, without
+        # selecting only phrases our recognizer already understands.
+        family="+".join(sorted(r["labels"]))
+        groups[(family,min(2,(len(r["text"])-14)//24))].append(r)
+    for g in groups.values():g.sort(key=lambda r:canonical_hash(["full-expand-v4",r]))
+    selected=[]
+    while len(selected)<PHRASES_PER_LANG and any(groups.values()):
+        for key,pool in sorted(groups.items()):
+            if not pool or len(selected)>=PHRASES_PER_LANG:continue
+            r=pool.pop(0);t=(lang,normalized(r["text"]))
+            if t in used_text:continue
+            s=symbols(lang,r["text"])
+            if not 12<=len(s)<=110 or any(x not in ids for x in s):continue
+            phones=[ids[x] for x in s];k=identity(lang,phones)
+            if k in used_phones:continue
+            used_text.add(t);used_phones.add(k)
+            part="held_phrase" if int(canonical_hash([lang,phones,"expanded-full-v4"])[:8],16)%5==0 else "train"
+            selected.append({**r,"phones":phones,"part":part})
+    if len(selected)!=PHRASES_PER_LANG or min(Counter(r["part"] for r in selected).values())<24:raise ValueError("Incomplete distinct phrase plan")
+    if not {"train","held_phrase"}=={r["part"] for r in selected}:raise ValueError("Missing held phrase split")
+    # Independently authored held-only text must be new against every acoustic
+    # plan and the exact standalone V4 training text. Keep all old held sets.
+    v4text={(r["lang"],normalized(r["text"])) for r in rows}
+    fresh=[]
+    for labels,text in FRESH[lang]:
+        t=(lang,normalized(text));s=symbols(lang,text)
+        if t in used_text or t in v4text or not 12<=len(s)<=110 or any(x not in ids for x in s):continue
+        phones=[ids[x] for x in s];k=identity(lang,phones)
+        if k in used_phones:continue
+        used_text.add(t);used_phones.add(k)
+        fresh.append({"lang":lang,"text":text,"labels":labels,"phones":phones,"part":"held_phrase","origin":"independently-authored-held-v4"})
+    if len(fresh)<16:raise ValueError("Insufficient genuinely new held questions")
+    return front,selected+fresh
+def asset(root,name):
+    item=ASSETS.get(name) or PIPER.get(name)
+    if not item or not item.get("sha256"):raise ValueError("Unpinned source")
+    root.mkdir(parents=True,exist_ok=True)
+    url=f"{ROOT}/resolve/{item['revision']}/{item['folder']}/"
+    hashes={}
+    for suffix,remote,cap in ((".MODEL_CARD","MODEL_CARD",64000),(".onnx.json",name+".onnx.json",200000),(".onnx",name+".onnx",150000000)):
+        path=root/(name+suffix)
+        if not path.exists():fetch_file(url+remote,path,cap)
+        hashes[suffix]=digest(path)
+    if hashes[".onnx"]!=item["sha256"]:raise ValueError("Changed pinned voice")
+    card=(root/(name+".MODEL_CARD")).read_text(encoding="utf8")
+    if "cardContains" in item and not all(v.lower() in card.lower() for v in item["cardContains"]):raise ValueError("Changed voice license")
+    return {**item,"hashes":hashes}
+def render(voice,sid,text,rng,need,conds):
+    from piper_tts import SynthesisConfig
+    why=""
+    for attempt in range(5):
+        # Whole utterance retry, not crop/keyword replacement. Faster and
+        # slower alternatives address bounded native length and IPA density.
+        scale=float(rng.uniform(.88,1.10)) if attempt==0 else (1.0,1.15,.83,.70)[attempt-1]
+        out=io.BytesIO()
+        try:
+            with wave.open(out,"wb") as w:voice.synthesize_wav(text,w,syn_config=SynthesisConfig(speaker_id=sid,length_scale=scale,noise_scale=.5,noise_w_scale=.333))
+            raw,rate=native_wave(out.getvalue())
+            narrow=audioop.ratecv(raw,2,1,rate,8000,None)[0]
+            pcm,quality=prepare_synthetic_pcm(narrow)
+            variants=[]
+            for cond in conds:
+                augseed=int(rng.integers(0,2**32));b=augment_v2(pcm,np.random.default_rng(augseed),cond,len(conds)>2)
+                f=features(b)
+                if f is None or (len(f)+1)//2<need:raise ValueError("Complete phone sequence not covered by frames")
+                variants.append((cond,b,f,augseed))
+            return raw,rate,variants,quality,scale,attempt
+        except ValueError as e:why=str(e)
+    raise ValueError("No usable complete rendition: "+why)
+_KOKORO=None
+_KOKORO_SOURCE=None
+def kokoro_assets(root):
+    global _KOKORO,_KOKORO_SOURCE
+    if _KOKORO is not None:return _KOKORO,_KOKORO_SOURCE
+    root.mkdir(parents=True,exist_ok=True)
+    url=f"https://huggingface.co/{KOKORO_REPO}/resolve/{KOKORO_REV}/"
+    hashes={}
+    for filename,cap,expected in (("README.md",64000,None),("VOICES.md",64000,None),("config.json",64000,None),("kokoro-v1_0.pth",350000000,KOKORO_SHA)):
+        path=root/("kokoro-"+filename)
+        if not path.exists():fetch_file(url+filename,path,cap)
+        hashes[filename]=digest(path)
+        if expected is not None and hashes[filename]!=expected:raise ValueError("Changed pinned generator")
+    if "apache-2.0" not in (root/"kokoro-README.md").read_text(encoding="utf8").lower():raise ValueError("Changed source license")
+    for name,pin in KOKORO_VOICES.items():
+        path=root/(name+".pt")
+        if not path.exists():fetch_file(url+"voices/"+path.name,path,2000000)
+        hashes[path.name]=digest(path)
+        if hashes[path.name]!=pin:raise ValueError("Changed source voice")
+    _KOKORO_SOURCE={"repo":KOKORO_REPO,"revision":KOKORO_REV,"license":"Apache-2.0 per upstream card","hashes":hashes,"pronunciation":"es-419"}
+    _KOKORO=Kokoro(root)
+    return _KOKORO,_KOKORO_SOURCE
+def render_kokoro(voice,sid,text,rng,need,conds):
+    reason=""
+    for attempt in range(4):
+        try:
+            raw,rate,pcm,quality=kokoro_native(voice,sid,"es-419",text,rng,attempt)
+            variants=[]
+            for cond in conds:
+                seed=int(rng.integers(0,2**32));b=augment_v2(pcm,np.random.default_rng(seed),cond,len(conds)>2)
+                f=features(b)
+                if f is None or (len(f)+1)//2<need:raise ValueError("Complete target lacks time coverage")
+                variants.append((cond,b,f,seed))
+            return raw,rate,variants,quality,None,attempt
+        except ValueError as e:reason=str(e)
+    raise ValueError("No usable complete rendition: "+reason)
+def render_espeak(voice,sid,text,rng,need,conds):
+    from oa_sequence_corpus import render_native
+    reason=""
+    for attempt in range(5):
+        try:
+            raw,rate,pcm,quality=render_native("espeak",sid,None,text,rng,attempt)
+            variants=[]
+            for cond in conds:
+                seed=int(rng.integers(0,2**32));b=augment_v2(pcm,np.random.default_rng(seed),cond,len(conds)>2)
+                f=features(b)
+                if f is None or (len(f)+1)//2<need:raise ValueError("Incomplete whole-utterance alignment")
+                variants.append((cond,b,f,seed))
+            return raw,rate,variants,quality,None,attempt
+        except ValueError as e:reason=str(e)
+    raise ValueError("No complete synthetic eSpeak rendition: "+reason)
+def generate(out,assets,lang,name,sid,role,plan):
+    from piper_tts import PiperVoice
+    if name=="espeak":
+        if (name,sid,role) not in PROFILES[lang]:raise ValueError("Unapproved eSpeak profile")
+        card=next((p for p in (Path("/usr/share/doc/espeak-ng/copyright"),Path("/usr/share/doc/espeak-ng-data/copyright")) if p.is_file()),None)
+        if card is None:raise ValueError("Missing installed generator license")
+        source={"engine":"espeak-ng","version":subprocess.check_output(["espeak-ng","--version"],text=True).strip(),"profile":sid,"licenseFileSha256":digest(card),"syntheticConfiguration":True}
+        voice_id="espeak:"+sid;voice=None;renderer=render_espeak
+    elif name=="kokoro":
+        if lang!="es" or sid not in KOKORO_VOICES or role!="train":raise ValueError("Invalid authorized synthetic source")
+        voice,source=kokoro_assets(assets);voice_id="kokoro:"+sid;renderer=render_kokoro
+        card=assets/"kokoro-README.md"
+    else:
+        source=asset(assets,name);voice_id=f"piper:{name}:{sid}"
+        allowed=source.get("train",source.get("ids",[]))
+        new_profile=name=="en_US-libritts-high" and ((sid in NEW_LIBRI_IDS and role=="train") or (sid==NEW_HELD_LIBRI_ID and role=="source"))
+        if (sid not in allowed and not new_profile) or sid in source.get("dev",[]):raise ValueError("Reserved speaker")
+        if new_profile:source={**source,"authorizedNewModelSpeakerId":sid}
+        cfg=json.loads((assets/(name+".onnx.json")).read_text(encoding="utf8"))
+        if not 0<=sid<cfg["num_speakers"]:raise ValueError("Unknown speaker identity")
+        voice=PiperVoice.load(str(assets/(name+".onnx")),use_cuda=False);renderer=render
+        card=assets/(name+".MODEL_CARD")
+    if (role=="source")!=(voice_id in HELD_SOURCE):raise ValueError("Wrong full-source partition")
+    planned=[r for r in plan if role=="train" or r["part"]=="held_phrase"]
+    ident={"synthetic":True,"schema":SCHEMA,"lang":lang,"voice":voice_id,"role":role,"source":source,"planSha256":canonical_hash(planned),"codeSha256":digest(Path(__file__))}
+    folder=out/"shards"/canonical_hash(ident);folder.mkdir(parents=True,exist_ok=False)
+    (folder/"MODEL_CARD").write_bytes(card.read_bytes())
+    meta=[];arrays=[];offset=foff=0;failures=[]
+    with (folder/"native.pcm").open("wb") as native:
+        for r in planned:
+            part="dev_source" if role=="source" else "dev_phrase" if r["part"]=="held_phrase" else "train"
+            conds=TRAIN_COND if part=="train" else DEV_COND
+            rng=np.random.default_rng(int(canonical_hash([ident,r])[:16],16))
+            need=len(r["phones"])+sum(a==b for a,b in zip(r["phones"],r["phones"][1:]))
+            try:raw,rate,variants,quality,scale,attempt=renderer(voice,sid,r["text"],rng,need,conds)
+            except ValueError as e:
+                failures.append({"text":r["text"],"part":part,"reason":str(e)});continue
+            native.write(raw)
+            row={**r,"part":part,"voice":voice_id,"nativeRate":rate,"nativeOffset":offset,"nativeBytes":len(raw),"nativeSha256":sha(raw),"quality":quality,"lengthScale":scale,"attempt":attempt,"conditions":[]}
+            offset+=len(raw)
+            for cond,pcm,f,seed in variants:
+                row["conditions"].append({"condition":cond,"offset":foff,"frames":len(f),"pcmSha256":sha(pcm),"augmentationSeed":seed})
+                arrays.append(f.astype(np.float16));foff+=len(f)
+            meta.append(row)
+            if offset>160*1024*1024:raise ValueError("Native shard bound")
+    if not arrays:raise ValueError("No native recordings")
+    np.save(folder/"frames.npy",np.concatenate(arrays),allow_pickle=False)
+    write(folder/"rows.json",meta);write(folder/"failures.json",failures)
+    manifest={"identity":ident,"complete":not failures and len(meta)==len(planned),"plannedNative":len(planned),"nativeRows":len(meta),"conditionRows":sum(len(r["conditions"]) for r in meta),"frames":foff,"seconds":sum(r["nativeBytes"]/2/r["nativeRate"] for r in meta),"partCounts":dict(Counter(r["part"] for r in meta)),"conditionCounts":dict(Counter(r["part"] for r in meta for _ in r["conditions"])),"failures":len(failures),"files":{n:digest(folder/n) for n in ("native.pcm","frames.npy","rows.json","failures.json","MODEL_CARD")}}
+    write(folder/"manifest.json",manifest)
+    print("OA_EXPANSION_V4_SHARD "+json.dumps({k:v for k,v in manifest.items() if k!="identity"}|{"voice":voice_id}),flush=True)
+    return manifest
+def verify(root,manifest):
+    # Verify actual saved native and feature payloads and partitions before
+    # a later training job consumes them; no failure row silently becomes training.
+    plan=json.loads((root/"plan.json").read_text(encoding="utf8"))
+    if digest(root/"plan.json")!=manifest["planSha256"]:raise ValueError("Changed expansion plan")
+    lookup={r["text"]:r for r in plan}
+    for sm in manifest["shards"]:
+        ident=sm["identity"];folder=root/"shards"/canonical_hash(ident)
+        if json.loads((folder/"manifest.json").read_text(encoding="utf8"))!=sm:raise ValueError("Changed expansion shard")
+        for n,h in sm["files"].items():
+            if digest(folder/n)!=h:raise ValueError("Changed payload "+n)
+        rows=json.loads((folder/"rows.json").read_text(encoding="utf8"));f=np.load(folder/"frames.npy",mmap_mode="r",allow_pickle=False)
+        if f.shape!=(sm["frames"],40) or f.dtype!=np.float16 or not np.isfinite(f).all() or len(rows)!=sm["nativeRows"]:raise ValueError("Invalid saved frame payload")
+        offset=foff=0
+        with (folder/"native.pcm").open("rb") as native:
+            for r in rows:
+                expected=lookup[r["text"]]
+                part="dev_source" if ident["role"]=="source" else "dev_phrase" if expected["part"]=="held_phrase" else "train"
+                if r["part"]!=part or (part=="dev_source" and expected["part"]!="held_phrase") or r["phones"]!=expected["phones"] or r["labels"]!=expected["labels"] or r["nativeOffset"]!=offset:raise ValueError("Partition or target changed")
+                b=native.read(r["nativeBytes"])
+                if sha(b)!=r["nativeSha256"]:raise ValueError("Changed native waveform")
+                offset+=len(b)
+                expected_cond=TRAIN_COND if part=="train" else DEV_COND
+                if tuple(c["condition"] for c in r["conditions"])!=expected_cond:raise ValueError("Incomplete condition set")
+                for c in r["conditions"]:
+                    if c["offset"]!=foff or not 1<=c["frames"]<=MAX_FRAMES:raise ValueError("Changed frame offset")
+                    foff+=c["frames"]
+        if offset!=(folder/"native.pcm").stat().st_size or foff!=len(f):raise ValueError("Incomplete saved audio/features")
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--synthetic",action="store_true",required=True);p.add_argument("--lang",choices=("en","es"),required=True)
+    for n in ("old","base","v4","prior","v2","v3","challenge","assets","out"):p.add_argument("--"+n,type=Path,required=True)
+    a=p.parse_args();front,plan=make_plan(a.lang,a.old,a.base,a.v4,a.prior,a.v2,a.v3,a.challenge)
+    a.out.mkdir(parents=True,exist_ok=False);write(a.out/"plan.json",plan)
+    m={"synthetic":True,"schema":SCHEMA,"lang":a.lang,"complete":False,"tokens":front.tokens,"planSha256":digest(a.out/"plan.json"),"frontendSha256":FRONT_SHA,"v4TrainSha256":V4_SHA,"previousExpansionSha256":digest(a.prior/"manifest.json"),"v2ExpansionSha256":digest(a.v2/"manifest.json"),"v3ExpansionSha256":digest(a.v3/"manifest.json"),"excludedChallengePlanSha256":digest(a.challenge/"plan.json"),"independentlyAuthoredHeld":sum(r.get("origin")=="independently-authored-held-v4" for r in plan),"newPhrases":len(plan),"phrasePartitions":dict(Counter(r["part"] for r in plan)),"shards":[],"profileErrors":[]}
+    write(a.out/"manifest.json",m)
+    for name,sid,role in PROFILES[a.lang]:
+        try:m["shards"].append(generate(a.out,a.assets,a.lang,name,sid,role,plan))
+        except Exception as e:m["profileErrors"].append({"voice":(name+":"+sid if name in ("kokoro","espeak") else f"piper:{name}:{sid}"),"error":str(e)})
+        write(a.out/"manifest.json",m)
+    verify(a.out,m)
+    m["complete"]=not m["profileErrors"] and len(m["shards"])==len(PROFILES[a.lang]) and all(s["complete"] for s in m["shards"])
+    m["nativeRows"]=sum(s["nativeRows"] for s in m["shards"]);m["conditionRows"]=sum(s["conditionRows"] for s in m["shards"])
+    write(a.out/"manifest.json",m)
+    print("OA_EXPANSION_V4_RESULT "+json.dumps({k:v for k,v in m.items() if k not in ("tokens","shards")}|{"profiles":len(m["shards"]),"nativeHours":sum(s["seconds"] for s in m["shards"])/3600,"manifestSha256":digest(a.out/"manifest.json")}),flush=True)
+    if not m["complete"]:raise ValueError("Incomplete planned recording expansion; verified completed data retained, failures explicitly listed")
+if __name__=="__main__":main()
