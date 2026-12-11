@@ -16,7 +16,7 @@ No repeat comprehensive audit. Subsequent exact evidence supersedes old interim 
 | Novel challenge | 48741906614 same frozen66 phrases/132 PCM conditions; CTC improves all conditions,48.78–53.35%, zero exact; AR mixed. | Synthetic held only, no human generalization. |
 | Data | Both v3 complete, EN632/2272, ES839/2966 native/conditions,400 phrases; verified archives. | Full v3 training coverage not yet verified. |
 | Context | 48741755903 24 epochs,1377/1692, ES old270/270, next72/144, third45/144, zero/5988 negative; all strict gates passed. | Preferred bounded developmental candidate only, broader fresh/context/audio acceptance and no execution authority. |
-| Speaking | Prior voice v3 verified, new exact v3 continuation 48741474069 in progress, exact voice continuation step active. | New phase/voice results pending, human intelligibility/naturalness not established. |
+| Speaking | 48741474069 SUCCESS;768 acoustic+192 phase steps,53 approved non-silent, new timing improved all four groups, waveform consistency improved. | Old phrase timing and Spanish AR proxy regressed, zero exact novel sequences; human listening required. Preserve earlier voice and Windows lab. |
 | Private lab | Exact prior Windows build remains preserved, no model substitutions. | Owner-side microphone/browser and full operational acceptance open. |
 | Regression / recovery | Requested and latest code regressions passed; four new model/evidence archives and complete English v3 downloaded and hash-verified. | Active outputs and durable owner storage/restore pending. |
 

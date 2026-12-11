@@ -15,7 +15,18 @@ Original archives downloaded and outer SHA256/ZIP CRC verified. Relevant exact i
 |48741755903|16499665740|Context v3 weights and optimizer; development gates passed|eb6385d0012ca324e575961cd1e29548d24a75451a4c9b78c862106d1d675adf|
 |48741906614|16499780460|Path model evaluation on exact frozen novel PCM, never train|ad309a9e1f6438f673a19f0192656661981cd234c4f427ccdf0214b645659f2f|
 
-Owner-download Orange-Aesthetics-Receptionist-Recovery-20261211-Continuation3.zip,22936881 bytes SHA256 7d2a007fb5bb2df65e8bd38603005a128a84f4e94df6cb7444bbe65cc4ba3914, contains four original model/evidence archives and RECOVERY-MANIFEST.json. Separate complete EN v3 oa-question-v3-expand-en.zip 120948612 bytes and ES v3 previously verified archive 176716322 bytes. Preserve older backups and exact verified Windows ZIP. Active hearing48741132333 and voice48741474069 final artifacts not yet verified. See development log for exact model and optimizer hashes.
+Owner-download Orange-Aesthetics-Receptionist-Recovery-20261211-Continuation3.zip,22936881 bytes SHA256 7d2a007fb5bb2df65e8bd38603005a128a84f4e94df6cb7444bbe65cc4ba3914, contains four original model/evidence archives and RECOVERY-MANIFEST.json. Separate complete EN v3 oa-question-v3-expand-en.zip 120948612 bytes and ES v3 previously verified archive 176716322 bytes. Preserve older backups and exact verified Windows ZIP. Active hearing48741132333 final artifact not yet verified. Voice48741474069 completed; see following retention table. See development log for exact model and optimizer hashes.
+
+### Completed voice v4 retention
+| Run | Artifact ID | Role | SHA256 |
+|---|---:|---|---|
+|48741474069|16498459189|Voice v4 weights and acoustic/phase optimizers|10f98dcd2b9b29067453e842021118d0822d301eeb0f7c301b6b91219676ea2d|
+|48741474069|16500095983|Voice v4 numeric ONNX export|1faf10470c8c9724c4b1bd9e3269706bca7ddd35675688470692057fc5f1b761|
+|48741474069|16500021302|Old-held and 53 approved speech WAV regression|d1830554b975e784db12d11023d4e4ef17cd2df41a9e7882ad211d128b8e1429|
+|48741474069|16498529122|Newer held voice comparisons|acde922b14807aae1e2b3fca32bf88f9e6335cdbb618f30f0d6a9da29f2c519e|
+|48741474069|16499870756|Frozen own-listener proxy, actual generated speech|21d680277ab347d812ee69d284ef82d515fc5ee3a761a5a059fa4684a2dec00b|
+
+All downloaded, outer SHA/CRC verified, all training weight/optimizer and ONNX inner hashes verified. Full recovery supplement Orange-Aesthetics-Receptionist-Recovery-20261211-Third.zip,107915979 bytes SHA256 8246155764b78a970f8825325e42b2ffb316378f387854692173e57b4e129048 (nine originals). Previous four-archive bundle still valid. Preserve exact verified Windows lab, not newest experimental voice. No durable owner storage/restore verified.
 
 ## Second continuation verified recovery (archived)
 
