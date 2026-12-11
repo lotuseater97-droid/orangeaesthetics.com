@@ -14,6 +14,7 @@ import './fixtures/medication-correction-integration.mjs';
 import './fixtures/medication-physical-count-integration.mjs';
 import './fixtures/medication-valuation-integration.mjs';
 import './fixtures/medication-supplier-match-integration.mjs';
+import './fixtures/medication-inventory-overview-integration.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';

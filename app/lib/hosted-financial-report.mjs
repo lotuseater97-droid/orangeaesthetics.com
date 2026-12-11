@@ -10,6 +10,7 @@ import {hostedExpenseReportRows} from './hosted-expense-review.mjs';
 import {ordinaryExpenseCategories} from './business-register-policy.mjs';
 import {createHostedRetailOperations} from './hosted-retail-operations.mjs';
 import {createHostedStaffTimekeeping} from './hosted-staff-timekeeping.mjs';
+import {isDisposableMedicationInventoryOverview} from './hosted-medication-inventory-overview.mjs';
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const cents=n=>{if(!Number.isSafeInteger(n))fail('INTERNAL','Invalid report cents');return n;};
 const nonnegative=n=>{const v=cents(Number(n));if(v<0)fail('INTERNAL','Invalid report balance');return v;};
@@ -27,7 +28,8 @@ function balance(history,include){
  if(result.gross-result.refunds!==result.earned+result.deferred+result.unreviewed)fail('INTERNAL','Recognition balance mismatch');
  return result;
 }
-export function createHostedFinancialReport({pool,organizationId,retailPool,timePool,specialistMatches,now=Date.now,allowMemberOrders=false}){
+export function createHostedFinancialReport({pool,organizationId,retailPool,timePool,specialistMatches,medicationInventory,now=Date.now,allowMemberOrders=false}){
+ if(medicationInventory!==undefined&&!isDisposableMedicationInventoryOverview(medicationInventory,organizationId))throw TypeError('Explicit branded disposable medication reporting required');
  const run=createPostgresTransactionRunner({pool,repeatableRead:true});
  if((retailPool===undefined)!==(timePool===undefined)||retailPool&&[pool,timePool].includes(retailPool)||timePool===pool)throw TypeError('Separate existing cost domains required');
  const retail=retailPool?createHostedRetailOperations({pool:retailPool,organizationId}):null;
@@ -66,13 +68,16 @@ export function createHostedFinancialReport({pool,organizationId,retailPool,time
     current_recorded_receivables_cents:nonnegative(receivable.balance_cents),profitability_available:false,
     basis:'Pacific calendar dates; only reconciled manual receipt evidence and retained recognition/refund revisions through the selected boundaries. Expenses use current reviewed payment dates and classifications, not a locked historical close. Cash movement excludes unproved receipts, merchant fees, inventory and payroll; specialist expenses are current register evidence only, not additional period costs. No bank balance or profitability is represented.'};
  });
- if(!retail||!workforce)return base;
+ // Medication evidence is a separately scoped current snapshot, never a period expense or additional deduction.
+ const medication=medicationInventory?await medicationInventory.read({...actor,mfaVerified:true}):null;
+ const medicationEvidence=medication?{medication_inventory:{as_of:medication.as_of,counts:medication.counts,alerts:medication.alerts,integrity_ok:medication.integrity_ok,valuation:medication.valuation,supplier_coverage:medication.supplier_coverage,additional_expense_cents:0,profitability_established:false,basis:'Current medication stock and supplier evidence, not a period expense. Purchase, usage, waste and shortage values are nonadditive; no extra deduction.'}}:{};
+ if(!retail||!workforce)return {...base,...medicationEvidence};
  // Independent read-only snapshots of the already separated domain logins. No cross-role grants.
  const evidenceActor={...actor,mfaVerified:true}; // actor derives from the MFA-required hosted business verifier.
  const [inventory,labor,matched]=await Promise.all([retail.reportCosts(evidenceActor,base),workforce.periodLabor(evidenceActor,base),specialistMatches?.read(actor)]);
  const categoryTotal=category=>sum(base.coverage.specialist_expenses_current.filter(e=>e.category===category).map(e=>e.amount_cents));
  const supplier={unmatched_known_receipt_cents:inventory.current_known_receipt_cents,unknown_receipt_units:inventory.current_unknown_receipt_units,unmatched_inventory_expense_cents:categoryTotal('skincare_inventory'),unmatched_iv_inventory_expense_cents:categoryTotal('iv_inventory'),match_available:false,basis:'Current canonical stock receipt and expense register evidence; no canonical supplier match exists yet. Do not match equal amounts or subtract purchases again as FIFO cost.'};
  const payroll={unmatched_gross_expense_cents:categoryTotal('gross_payroll'),unmatched_employer_expense_cents:categoryTotal('employer_payroll_cost'),match_available:false,basis:'Current canonical expense evidence; approved gross preparation and gross expense records are not additive. Exact retained payroll match not yet available.'};
- return {...base,inventory,labor,supplier:matched?.supplier??supplier,payroll:matched?.payroll??payroll,coverage:{...base.coverage,inventory_cost_available:inventory.period_cost_complete,payroll_cost_available:false,merchant_fee_available:false},basis:base.basis+' Retail and workforce evidence use separate restricted read-only snapshots with the business report cutoff; not a locked cross-domain accounting close. Specialist evidence is displayed separately, never added to the partial cash subtotal or used to infer profit.'};
+ return {...base,...medicationEvidence,inventory,labor,supplier:matched?.supplier??supplier,payroll:matched?.payroll??payroll,coverage:{...base.coverage,inventory_cost_available:inventory.period_cost_complete,payroll_cost_available:false,merchant_fee_available:false},basis:base.basis+' Retail and workforce evidence use separate restricted read-only snapshots with the business report cutoff; not a locked cross-domain accounting close. Specialist evidence is displayed separately, never added to the partial cash subtotal or used to infer profit.'};
  };
 }
