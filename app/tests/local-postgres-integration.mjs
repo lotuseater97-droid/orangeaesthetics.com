@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {generateKeyPair,SignJWT} from 'jose';
 import {createHostedBusinessCore} from '../lib/hosted-business-core.mjs';
+import {createHostedManualRecognition} from '../lib/hosted-manual-recognition.mjs';
 import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
 import {hostedCallbackGrantPlan} from '../db/hosted-review/callback-runtime-grants.mjs';
 import {hostedCheckinGrantPlan} from '../db/hosted-review/checkin-runtime-grants.mjs';
@@ -1922,6 +1923,9 @@ test('canonical registered retail reservations use exact skincare lines and pres
  const initialReport=await report();assert.equal(initialReport.movement.gross,gross);assert.equal(initialReport.movement.refunds,2000);assert.equal(initialReport.coverage.excluded_succeeded_cents,0);
  const records=await call('/api/owner/records?collection=manualReceiptRecognition',owner);assert.equal(records.status,200);
  assert.deepEqual(records.json.records.map(x=>x.id).sort(),[first.payment,second.payment,third.payment,third.extra].sort());
+ const legacyReader=createHostedManualRecognition({pool:db.businessWritePool,organizationId:org});
+ const legacyVisible=await legacyReader.read({actor:{organization_id:org,role:'owner',active:true,user_id:f.ids.owner}});
+ assert.deepEqual(legacyVisible.map(x=>x.id),[second.payment]); // no exception when explicit registered evidence capability is absent
  const reviewA=await recognize(third.payment,10000),reviewB=await recognize(third.extra,third.total-10000);
  const release={invoice_id:third.invoice,reviewed:true};
  const refundKey=randomUUID(),part=await refundReceipt(third.payment,10000,reviewA,0,1000,refundKey);assert.equal(part.status,200);assert.deepEqual(await refundReceipt(third.payment,10000,reviewA,0,1000,refundKey),part);
