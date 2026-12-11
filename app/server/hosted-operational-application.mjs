@@ -4,7 +4,8 @@
 import {createHostedCallbackCore} from '../lib/hosted-callback-core.mjs';
 import {createHostedBusinessCore} from '../lib/hosted-business-core.mjs';
 import {createHostedRegisteredIvReview} from '../lib/hosted-registered-iv-review.mjs';
-import {isDisposableRegisteredIvPostgres} from '../db/local-postgres-fixture.mjs';
+import {isDisposableRegisteredIvPostgres,isDisposableWorkforceRosterPostgres} from '../db/local-postgres-fixture.mjs';
+import {createHostedWorkforceRoster} from '../lib/hosted-workforce-roster.mjs';
 import {createHostedSchedulePolicy} from '../lib/hosted-schedule-policy.mjs';
 import {businessDraftInsertColumns,businessDraftUpdateColumns} from '../db/hosted-review/business-runtime-grants.mjs';
 const domains=Object.freeze({
@@ -25,8 +26,16 @@ async function verifyIvObjects(pool,enabled=false){
  const functions=(await pool.query("SELECT p.prosecdef,p.proconfig,has_function_privilege(current_user,p.oid,'EXECUTE') AS executable,pg_get_function_identity_arguments(p.oid) AS args FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='oa_private' AND p.proname='lock_registered_iv_sources'")).rows;
  if(enabled&&functions.length!==1||functions.some(x=>!x.prosecdef||!x.proconfig?.includes('search_path=pg_catalog, pg_temp')||x.executable!==enabled||x.args!=='p_member uuid, p_order uuid, p_appointment uuid, p_clinician uuid'))throw Error('Unsafe registered IV evidence routine');
 }
+const rosterObjects=['workforce_roster_directory','workforce_roster_actions'];
+async function verifyRosterObjects(pool,enabled=false){
+ const rows=(await pool.query("SELECT c.relname AS name,has_schema_privilege(current_user,n.oid,'USAGE') AND has_table_privilege(current_user,c.oid,'SELECT') AS readable,has_any_column_privilege(current_user,c.oid,'SELECT') AS any_readable,has_any_column_privilege(current_user,c.oid,'INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER') AS excessive,c.relrowsecurity,c.relkind,c.reloptions FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='oa_private' AND c.relname=ANY($1::text[])",[rosterObjects])).rows;
+ if(enabled&&rows.length!==rosterObjects.length||rows.some(x=>x.excessive||x.readable!==enabled||x.any_readable!==enabled||x.name==='workforce_roster_actions'&&(!x.relrowsecurity||x.relkind!=='r')||x.name==='workforce_roster_directory'&&(x.relkind!=='v'||!x.reloptions?.includes('security_barrier=true'))))throw Error('Unsafe workforce roster privileges');
+ const functions=(await pool.query("SELECT p.prosecdef,p.proconfig,has_function_privilege(current_user,p.oid,'EXECUTE') AS executable,pg_get_function_identity_arguments(p.oid) AS args FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='oa_private' AND p.proname='apply_workforce_roster_action'")).rows;
+ if(enabled&&functions.length!==1||functions.some(x=>!x.prosecdef||!x.proconfig?.includes('search_path=pg_catalog, pg_temp')||x.executable!==enabled||x.args!=='p_actor uuid, p_staff uuid, p_request uuid, p_expected_role text, p_expected_active boolean, p_expected_revision integer, p_to_role text, p_to_active boolean, p_note text, p_at timestamp with time zone'))throw Error('Unsafe workforce roster routine');
+}
 const response=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
-export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false,allowSyntheticInvoiceReview=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,allowSyntheticIvReview=false,registeredIvFixture}={}){
+export async function createHostedOperationalApplication({mode,database,databases,organizationId,allowedOrigin,workforce,member,schedulePolicy,now=Date.now,allowSyntheticPublicIntake=false,allowSyntheticInvoiceReview=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false,allowSyntheticMembershipPeriods=false,allowSyntheticMemberOrders=false,allowSyntheticIvReview=false,registeredIvFixture,allowSyntheticWorkforceRoster=false,workforceRosterFixture}={}){
+ if(typeof allowSyntheticWorkforceRoster!=='boolean'||allowSyntheticWorkforceRoster!==Boolean(workforceRosterFixture)||allowSyntheticWorkforceRoster&&(!isDisposableWorkforceRosterPostgres(workforceRosterFixture)||workforceRosterFixture.database!==database))throw TypeError('Explicit disposable workforce roster required');
  if(typeof allowSyntheticIvReview!=='boolean'||allowSyntheticIvReview!==Boolean(registeredIvFixture)||allowSyntheticIvReview&&(!allowSyntheticMemberOrders||!isDisposableRegisteredIvPostgres(registeredIvFixture)||registeredIvFixture.database!==database))throw TypeError('Explicit disposable registered IV review required');
  if(typeof allowSyntheticMemberOrders!=='boolean'||allowSyntheticMemberOrders&&(!allowSyntheticInvoiceReview||!allowSyntheticMemberCart||!/^oa_fixture_db_[a-f0-9]{24}$/.test(database)))throw TypeError('Registered order evidence requires disposable cart and invoice review');
  if(typeof allowSyntheticMembershipPeriods!=='boolean'||allowSyntheticMembershipPeriods&&(!allowSyntheticInvoiceReview||!/^oa_fixture_db_[a-f0-9]{24}$/.test(database)))throw TypeError('Synthetic membership periods require disposable invoice review');
@@ -92,6 +101,7 @@ export async function createHostedOperationalApplication({mode,database,database
    if(permitted.rows[0]?.excessive!==false)throw Error('Draft writer has excessive mutation privileges');
   }
   await verifyIvObjects(config.pool,false);
+  await verifyRosterObjects(config.pool,false);
   actualRoles.add(identity.role);pools[name]=config.pool;
  }
  let registeredIvReview=null;
@@ -101,13 +111,26 @@ export async function createHostedOperationalApplication({mode,database,database
   const identity=(await pool.query("SELECT current_database() AS database,current_user AS role,session_user AS login,r.rolcanlogin,r.rolsuper,r.rolcreatedb,r.rolcreaterole,r.rolbypassrls,r.rolreplication,r.rolinherit,EXISTS(SELECT 1 FROM pg_auth_members a WHERE a.member=r.oid) AS member_of FROM pg_roles r WHERE r.rolname=current_user")).rows[0];
   if(!identity||identity.database!==database||identity.role!==db.ivReviewRole||identity.login!==identity.role||identity.rolcanlogin!==true||['rolsuper','rolcreatedb','rolcreaterole','rolbypassrls','rolreplication','rolinherit','member_of'].some(k=>identity[k]!==false))throw Error('Unexpected registered IV runtime login');
   await verifyIvObjects(pool,true);
+  await verifyRosterObjects(pool,false);
   const excessive=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND c.relkind IN ('r','p','v','m','f') AND NOT (n.nspname='oa_private' AND c.relname=ANY($1::text[])) AND (has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER'))) AS excessive",[ivObjects])).rows[0];
   if(excessive?.excessive!==false)throw Error('Registered IV runtime has excessive source privileges');
   const ivService=createHostedSchedulePolicy(schedulePolicy).services.find(s=>s.callback_codes.includes('iv_wellness'));
   if(!ivService)throw Error('Explicit disposable IV schedule service required');
   registeredIvReview=createHostedRegisteredIvReview({db,organizationId,allowSyntheticIvReview,ivServiceCode:ivService.code,now});
  }
- const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,registeredIvReview});
+ let workforceRoster=null;
+ if(allowSyntheticWorkforceRoster){
+  const db=workforceRosterFixture,pool=db.rosterPool;
+  if(Object.values(pools).includes(pool)||actualRoles.has(db.rosterRole)||registeredIvFixture?.ivReviewPool===pool||registeredIvFixture?.ivReviewRole===db.rosterRole)throw Error('Separate workforce roster runtime required');
+  const identity=(await pool.query("SELECT current_database() AS database,current_user AS role,session_user AS login,r.rolcanlogin,r.rolsuper,r.rolcreatedb,r.rolcreaterole,r.rolbypassrls,r.rolreplication,r.rolinherit,EXISTS(SELECT 1 FROM pg_auth_members a WHERE a.member=r.oid) AS member_of FROM pg_roles r WHERE r.rolname=current_user")).rows[0];
+  if(!identity||identity.database!==database||identity.role!==db.rosterRole||identity.login!==identity.role||identity.rolcanlogin!==true||['rolsuper','rolcreatedb','rolcreaterole','rolbypassrls','rolreplication','rolinherit','member_of'].some(k=>identity[k]!==false))throw Error('Unexpected workforce roster runtime login');
+  await verifyRosterObjects(pool,true);await verifyIvObjects(pool,false);
+  const excessive=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND c.relkind IN ('r','p','v','m','f') AND NOT (n.nspname='oa_private' AND c.relname=ANY($1::text[])) AND (has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER'))) AS excessive",[rosterObjects])).rows[0];
+  const extraFunctions=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','oa_private','orange_app') AND p.prosecdef AND NOT (n.nspname='oa_private' AND p.proname='apply_workforce_roster_action') AND has_function_privilege(current_user,p.oid,'EXECUTE')) AS excessive")).rows[0];
+  if(excessive?.excessive!==false||extraFunctions?.excessive!==false)throw Error('Workforce roster runtime has excessive source privileges');
+  workforceRoster=createHostedWorkforceRoster({db,organizationId,allowSyntheticWorkforceRoster,now});
+ }
+ const core=createHostedCallbackCore({pool:pools.callback,checkinPool:pools.checkin,historyPool:pools.history,retailPool:pools.retail,timePool:pools.time,organizationId,allowedOrigin,workforce,member,schedulePolicy,now,allowSyntheticPublicIntake,businessRecordsEnabled:hasBusiness,businessDraftsEnabled:hasBusinessWrite,businessInvoiceReviewEnabled:allowSyntheticInvoiceReview,allowSyntheticMemberCart,allowSyntheticGuestRetail,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders,registeredIvReview,workforceRoster});
  const business=hasBusiness?createHostedBusinessCore({pool:pools.business,reviewWritePool:pools.businessWrite,retailPool:pools.retail,timePool:pools.time,...workforce,organizationId,allowedOrigin,now,allowSyntheticInvoiceReview,allowSyntheticGuestOrders,allowSyntheticMembershipPeriods,allowSyntheticMemberOrders}):null;
  return Object.freeze({guestRetailReviewEnabled:allowSyntheticGuestRetail,async handle(request){
   if(!(request instanceof Request))return response(400,'VALIDATION');

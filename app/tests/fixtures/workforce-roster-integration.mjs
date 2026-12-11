@@ -21,12 +21,27 @@ test('canonical workforce roster retains owner-reviewed role and offboarding his
  let now=f.at;const service=createHostedWorkforceRoster({...config,now:()=>now});
  const owner={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true};
  const manager={...owner,user_id:f.ids.ma,role:'manager'},clinician={...owner,user_id:f.ids.clinician,role:'clinician'},employee={...owner,user_id:f.ids.medicalAssistant,role:'ma'};
- const app=await createHostedOperationalApplication({...f.configuration,now:()=>now});
- const ownerToken=await f.issue('owner'),employeeToken=await f.issue('ma');
+ const disabled=await createHostedOperationalApplication({...f.configuration,now:()=>now});
+ const enabled={...f.configuration,now:()=>now,allowSyntheticWorkforceRoster:true,workforceRosterFixture:db};
+ const app=await createHostedOperationalApplication(enabled);
+ await assert.rejects(()=>createHostedOperationalApplication({...enabled,allowSyntheticWorkforceRoster:false}));
+ await assert.rejects(()=>createHostedOperationalApplication({...enabled,workforceRosterFixture:{...db}}));
+ await q('GRANT SELECT ON oa_private.workforce_roster_directory TO "'+db.runtimeRole+'"');
+ try{await assert.rejects(()=>createHostedOperationalApplication(enabled),/Unsafe workforce roster privileges/);}finally{await q('REVOKE SELECT ON oa_private.workforce_roster_directory FROM "'+db.runtimeRole+'"');}
+ await q('GRANT UPDATE ON oa_private.workforce_roster_actions TO "'+db.rosterRole+'"');
+ try{await assert.rejects(()=>createHostedOperationalApplication(enabled),/Unsafe workforce roster privileges/);}finally{await q('REVOKE UPDATE ON oa_private.workforce_roster_actions FROM "'+db.rosterRole+'"');}
+ const ownerToken=await f.issue('owner'),employeeToken=await f.issue('ma'),managerToken=await f.issue('manager'),clinicianToken=await f.issue('clinician'),memberToken=await f.issue('member','member',false,'session-a');
+ assert.equal((await disabled.handle(new Request(origin+'/api/staff/roster',{headers:{authorization:'Bearer '+ownerToken}}))).status,404);
  const call=async(path,token,body)=>{const r=await app.handle(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,...(body===undefined?{}:{origin,'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}));return {status:r.status,json:await r.json()};};
  const base=await service.list(owner);assert.equal(base.records.length,4);assert.equal(base.history.length,0);
  assert.equal((await service.list(manager)).records.length,4);
  for(const actor of [clinician,employee,{...owner,organization_id:f.ids.other},{...owner,mfaVerified:false}])await assert.rejects(()=>service.list(actor),{code:'FORBIDDEN'});
+ const ownerRead=await call('/api/staff/roster',ownerToken),managerRead=await call('/api/staff/roster',managerToken);
+ assert.equal(ownerRead.status,200);assert.deepEqual(ownerRead.json.records,base.records);assert.equal(managerRead.status,200);assert.deepEqual(managerRead.json.history,[]);
+ for(const token of [clinicianToken,employeeToken])assert.equal((await call('/api/staff/roster',token)).status,403);
+ assert.equal((await call('/api/staff/roster',memberToken)).status,401);
+ assert.ok((await call('/api/private/session',ownerToken)).json.workspaces.includes('workforceRoster'));
+ assert.ok(!(await call('/api/private/session',clinicianToken)).json.workspaces.includes('workforceRoster'));
  const change={staff_id:employee.user_id,request_id:randomUUID(),expected_role:'ma',expected_active:true,expected_revision:0,to_role:'manager',to_active:true,review_note:'Reviewed invented role change',reviewed:true};
  for(const actor of [manager,clinician,employee,{...owner,organization_id:f.ids.other},{...owner,user_id:f.ids.ma}])await assert.rejects(()=>service.change(actor,change),{code:'FORBIDDEN'});
  for(const invalid of [{...change,to_role:'owner'},{...change,reviewed:false},{...change,to_role:'ma'},{...change,expected_active:false}])await assert.rejects(()=>service.change(owner,invalid),{code:'VALIDATION'});
@@ -34,16 +49,18 @@ test('canonical workforce roster retains owner-reviewed role and offboarding his
  await assert.rejects(()=>service.change(owner,{...change,staff_id:randomUUID()}),{code:'NOT_FOUND'});
  await assert.rejects(()=>service.change(owner,{...change,expected_revision:1}),{code:'CONFLICT'});
  await assert.rejects(()=>service.change(owner,{...change,staff_id:clinician.user_id,expected_role:'clinician',to_role:'ma'}),/Resolve current or future assigned appointments/);
- const [first,replay]=await Promise.all([service.change(owner,change),service.change(owner,change)]);assert.deepEqual(first,replay);assert.equal(first.revision,1);assert.equal(first.role,'manager');
+ for(const token of [managerToken,clinicianToken,employeeToken])assert.equal((await call('/api/owner/roster/change',token,change)).status,403);
+ const [response,replay]=await Promise.all([call('/api/owner/roster/change',ownerToken,change),service.change(owner,change)]);assert.equal(response.status,200);const first=response.json.record;assert.deepEqual(first,replay);assert.equal(first.revision,1);assert.equal(first.role,'manager');
  await assert.rejects(()=>service.change(owner,{...change,review_note:'Different review'}),{code:'CONFLICT'});
  assert.equal((await call('/api/private/session',employeeToken)).json.role,'manager');
  assert.equal((await call('/api/staff/time/clock',employeeToken,{action:'in',request_id:randomUUID(),off_duty_reviewed:false})).status,200);
  const offboard={...change,request_id:randomUUID(),expected_role:'manager',expected_revision:1,to_role:'manager',to_active:false,review_note:'Reviewed invented offboarding'};
  await assert.rejects(()=>service.change(owner,offboard),/Resolve the open clock session/);
+ assert.equal((await call('/api/owner/roster/change',ownerToken,offboard)).status,409);
  now+=60000;assert.equal((await call('/api/staff/time/clock',employeeToken,{action:'out',request_id:randomUUID(),off_duty_reviewed:false})).status,200);
  const before=(await q('SELECT * FROM oa_private.staff_time_states WHERE staff_id=$1',[employee.user_id])).rows;
  const mapped=(await q('SELECT * FROM oa_private.workforce_identities WHERE id=$1',[employee.user_id])).rows;
- const result=await service.change(owner,offboard);assert.equal(result.revision,2);assert.equal(result.roster_active,false);assert.equal(result.identity_provisioning,'disabled');assert.equal(result.payroll_execution,'disabled');
+ const offboardResponse=await call('/api/owner/roster/change',ownerToken,offboard);assert.equal(offboardResponse.status,200);const result=offboardResponse.json.record;assert.equal(result.revision,2);assert.equal(result.roster_active,false);assert.equal(result.identity_provisioning,'disabled');assert.equal(result.payroll_execution,'disabled');
  assert.deepEqual(await service.change(owner,offboard),result);
  const reopened=createHostedWorkforceRoster({...config,now:()=>now});const retained=await reopened.list(owner);
  assert.equal(retained.records.find(r=>r.staff_id===employee.user_id).access_active,false);assert.equal(retained.history.length,2);
@@ -51,6 +68,9 @@ test('canonical workforce roster retains owner-reviewed role and offboarding his
  assert.deepEqual((await q('SELECT * FROM oa_private.staff_time_states WHERE staff_id=$1',[employee.user_id])).rows,before);
  assert.deepEqual((await q('SELECT * FROM oa_private.workforce_identities WHERE id=$1',[employee.user_id])).rows,mapped);
  assert.equal((await call('/api/private/session',employeeToken)).status,401);
+ assert.equal((await call('/api/staff/roster',employeeToken)).status,401);
+ assert.equal((await call('/api/staff/roster',ownerToken)).json.history.length,2);
+ assert.equal((await call('/api/staff/roster',managerToken)).json.history.length,0);
  const time=await call('/api/owner/time',ownerToken);assert.equal(time.status,200);assert.equal(time.json.records.find(r=>r.staff_id===employee.user_id).access_active,false);
  await assert.rejects(()=>service.change(owner,{...offboard,request_id:randomUUID(),expected_revision:2,to_role:'ma',to_active:true}),{code:'CONFLICT'});
  for(const pool of [db.runtimePool,db.checkinPool,db.historyPool,db.retailPool,db.timePool,db.businessPool,db.businessWritePool]){

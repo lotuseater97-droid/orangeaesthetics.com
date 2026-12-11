@@ -30,7 +30,7 @@ try{
  const tls={key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))};
  browser=await chromium.launch({headless:true});
  for(const width of [1280,375]){
-  const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',registeredIv:true}),contexts=[];
+  const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',registeredIv:true,workforceRoster:true}),contexts=[];
   let portal,application,origin,clock;
   const server=createServer({...tls,requestTimeout:15000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
    try{
@@ -50,7 +50,7 @@ try{
   try{
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    origin='https://127.0.0.1:'+server.address().port;
-   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,guestRetail:true,membershipPeriods:true,memberOrders:true,registeredIv:true});
+   const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserWindows:true,publicIntake:true,businessRecords:true,businessDrafts:true,invoiceReview:true,memberCart:true,guestRetail:true,membershipPeriods:true,memberOrders:true,registeredIv:true,workforceRoster:true});
    await db.query("INSERT INTO public.oa_vendors(organization_id,name) VALUES($1,'Demo supplier')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_tasks(organization_id,title) VALUES($1,'Demo review task')",[f.ids.org]);
    await db.query("INSERT INTO public.oa_service_prices(organization_id,code,description,unit_price_cents,active) VALUES($1,'demo-draft','Demo draft service',5000,true)",[f.ids.org]);
@@ -68,7 +68,7 @@ try{
    const layout=async(page)=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Page overflow');
    const snapshot=async(page,name)=>{await layout(page);await page.screenshot({path:join(output,'hosted-'+name+'-'+width+'.png'),fullPage:true});};
    const status=(page,path,options={})=>page.evaluate(async({path,options})=>(await fetch(path,{credentials:'same-origin',...options})).status,{path,options});
-   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','membershipReview','retailStock','customers','overview','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','tasks'],clinician:['staffCheckin','staffTime','paidIv'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin','cart','guestHistory']};
+   const expected={owner:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','workforceRoster','membershipReview','retailStock','customers','overview','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'],manager:['callbacks','schedule','reception','pickups','staffCheckin','staffTime','workforceRoster','tasks'],clinician:['staffCheckin','staffTime','paidIv'],ma:['staffCheckin','staffTime'],member:['membership','benefits','memberVisits','receipts','memberCheckin','cart','guestHistory']};
    for(const [role,jwt] of Object.entries(credentials)){
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900}});contexts.push(context);
     const value=randomBytes(32).toString('base64url');sessions.set(value,jwt);cookies[role]=value;
@@ -544,6 +544,37 @@ try{
    assert.equal((await db.query('SELECT sum(quantity_delta)::int AS n FROM public.oa_inventory_movements')).rows[0].n,2);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.benefit_grants')).rows[0].n,2);
    await snapshot(owner,'registered-retail-refund-release');await snapshot(manager,'registered-retail-released-pickup');
+   // The existing MA is unused by later journeys; use only this invented identity.
+   const rosterPath='/api/staff/roster',rosterChange='/api/owner/roster/change';
+   await go(manager,'workforceRoster');assert.match(await manager.locator('#content').innerText(),/Canonical workforce roster rehearsal/);
+   assert.equal(await manager.getByRole('button',{name:'Save reviewed role change',exact:true}).count(),0);assert.equal(await manager.getByText('Retained workforce transition history',{exact:true}).count(),0);
+   for(const p of [ma,clinician])assert.equal(await status(p,rosterPath),403);
+   assert.equal(await status(member,rosterPath),401);
+   await go(owner,'workforceRoster');
+   const rosterRow=owner.locator('[data-roster-staff="'+f.ids.medicalAssistant+'"]');assert.equal(await rosterRow.count(),1);assert.match(await rosterRow.innerText(),/Current role: ma/);
+   const rosterBody={staff_id:f.ids.medicalAssistant,request_id:randomUUID(),expected_role:'ma',expected_active:true,expected_revision:0,to_role:'manager',to_active:true,review_note:'Invented owner-only role review',reviewed:true};
+   assert.equal(await status(manager,rosterChange,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(rosterBody)}),403);
+   await rosterRow.getByRole('button',{name:'Save reviewed role change',exact:true}).click();await wait(owner,'Review the invented workforce evidence first.');
+   await rosterRow.getByLabel('New synthetic staff role').selectOption('manager');await rosterRow.getByLabel('Synthetic workforce review note').fill('Reviewed invented role change');
+   await rosterRow.getByLabel('I reviewed the exact invented employee and intended access change.').check();await rosterRow.getByRole('button',{name:'Save reviewed role change',exact:true}).click();await wait(owner,'Reviewed synthetic role change saved.');
+   assert.match(await rosterRow.innerText(),/Current role: manager/);assert.match(await rosterRow.innerText(),/Roster revision 1/);
+   assert.equal(await status(owner,rosterChange,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(rosterBody)}),409);
+   await ma.reload();await wait(ma,'Hosted review records loaded.');assert.equal(await ma.locator('#workspace-nav button[data-view="workforceRoster"]').count(),1);
+   await go(ma,'staffTime');await ma.getByRole('button',{name:'Clock in',exact:true}).click();await wait(ma,'Test clock recorded.');
+   await rosterRow.getByLabel('Synthetic workforce review note').fill('Reviewed invented offboarding');await rosterRow.getByLabel('I reviewed the exact invented employee and intended access change.').check();
+   await rosterRow.getByRole('button',{name:'Record reviewed offboarding',exact:true}).click();await wait(owner,'Record changed or request conflicts. Refresh and review.');assert.match(await rosterRow.innerText(),/Fixture access active/);
+   clock+=1000;await ma.getByRole('button',{name:'Clock out',exact:true}).click();await wait(ma,'Test clock recorded.');
+   const rosterTime=(await db.query('SELECT * FROM oa_private.staff_time_states WHERE staff_id=$1',[f.ids.medicalAssistant])).rows;
+   const rosterIdentity=(await db.query('SELECT * FROM oa_private.workforce_identities WHERE id=$1',[f.ids.medicalAssistant])).rows;
+   await rosterRow.getByLabel('Synthetic workforce review note').fill('Reviewed invented offboarding');await rosterRow.getByLabel('I reviewed the exact invented employee and intended access change.').check();
+   await rosterRow.getByRole('button',{name:'Record reviewed offboarding',exact:true}).click();await wait(owner,'Reviewed synthetic offboarding saved.');
+   assert.match(await rosterRow.innerText(),/Fixture access inactive/);assert.match(await rosterRow.innerText(),/Roster revision 2/);assert.equal(await rosterRow.getByRole('button').count(),0);
+   assert.equal((await ma.reload()).status(),401);
+   await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'workforceRoster');assert.match(await rosterRow.innerText(),/Fixture access inactive/);assert.equal(await owner.locator('[data-roster-action]').count(),2);
+   assert.deepEqual((await db.query('SELECT * FROM oa_private.staff_time_states WHERE staff_id=$1',[f.ids.medicalAssistant])).rows,rosterTime);
+   assert.deepEqual((await db.query('SELECT * FROM oa_private.workforce_identities WHERE id=$1',[f.ids.medicalAssistant])).rows,rosterIdentity);
+   await snapshot(owner,'workforce-roster-retained');await go(manager,'workforceRoster');assert.match(await manager.locator('[data-roster-staff="'+f.ids.medicalAssistant+'"]').innerText(),/Fixture access inactive/);
+   await snapshot(manager,'workforce-roster-read-only');
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);
@@ -610,13 +641,13 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,canonicalSyntheticMembershipPeriodAndCancellation:true,canonicalRegisteredMixedOrderHistoryAndRefundReadback:true,canonicalMixedMembershipAllocationAndRetainedRefund:true,canonicalRegisteredRetailHandoffAndReturn:true,canonicalRegisteredRetailPartialRefundHoldAndFullRelease:true,canonicalRegisteredIvIndependentReviewCompletionStaleAndRefundHold:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,canonicalMemberCartPersistence:true,canonicalGuestDraftConsentSuppressionAndProofLink:true,immutableGuestOrderEvidenceAndSeparatePaidHistory:true,canonicalSyntheticMembershipPeriodAndCancellation:true,canonicalRegisteredMixedOrderHistoryAndRefundReadback:true,canonicalMixedMembershipAllocationAndRetainedRefund:true,canonicalRegisteredRetailHandoffAndReturn:true,canonicalRegisteredRetailPartialRefundHoldAndFullRelease:true,canonicalRegisteredIvIndependentReviewCompletionStaleAndRefundHold:true,canonicalWorkforceRosterRoleChangeOffboardingAndRetention:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history, canonical synthetic paid membership period and retained cancellation, registered mixed order history with original line allocations and current retained refund evidence, mixed membership allocation and retained grant after refund, registered mixed retail-only handoff and retained physical return, canonical registered partial-refund hold and full-refund reservation release; canonical registered IV independent review, simulated completion, stale and refund hold, clinician-only permissions.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval; authoritative member draft cart persistence and disabled checkout, guest draft preference, durable suppression and explicit authenticated history link, immutable guest order evidence and separately consented paid history, canonical synthetic paid membership period and retained cancellation, registered mixed order history with original line allocations and current retained refund evidence, mixed membership allocation and retained grant after refund, registered mixed retail-only handoff and retained physical return, canonical registered partial-refund hold and full-refund reservation release; canonical registered IV independent review, simulated completion, stale and refund hold, clinician-only permissions; canonical workforce roster, retained role change, open-clock offboarding hold, inactive session denial and preserved time/identity.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

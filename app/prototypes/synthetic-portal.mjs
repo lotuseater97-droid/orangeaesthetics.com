@@ -6,7 +6,7 @@ let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false,hostedInvoiceRe
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',guestHistory:'Guest skincare drafts',customerRecords:'Registered customers',pickups:'Skincare pickups (test)',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',retailStock:'Skincare inventory and pickup review',team:'Employee administration (test)',vendors:'Suppliers (test)',businessContacts:'Customer contacts',businessCatalog:'Service price register'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',guestHistory:'Guest skincare drafts',customerRecords:'Registered customers',pickups:'Skincare pickups (test)',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',retailStock:'Skincare inventory and pickup review',team:'Employee administration (test)',workforceRoster:'Employee administration (test)',vendors:'Suppliers (test)',businessContacts:'Customer contacts',businessCatalog:'Service price register'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
@@ -1169,6 +1169,42 @@ function renderStaffTime(data,sheets,matches){
   }
  }
 }
+async function rosterWrite(body,message){
+ if(busy||pending)return;const stamp=++epoch;lock(true);setStatus('Saving reviewed synthetic workforce action…');let outcome='';
+ try{await api('/api/owner/roster/change',{method:'POST',body});outcome=message;}
+ catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}outcome=errorText(e);}
+ finally{if(stamp===epoch)lock(false);}
+ if(stamp===epoch)await show('workforceRoster',outcome);
+}
+function renderHostedWorkforceRoster(data){
+ const p=panel('Canonical workforce roster rehearsal');
+ p.append(el('p','Invented mapped staff only. Role changes and offboarding affect only this disposable clinic review. No account creation, actual employee provisioning, payroll or employment classification. Offboarding requires a closed clock and resolved assigned appointments; original records remain.','fine'));
+ if(!data.complete)p.append(el('p','Showing up to 500 roster records.','fine'));
+ for(const r of data.records){
+  const row=el('div','','metric');row.dataset.rosterStaff=r.staff_id;
+  row.append(el('h3',r.role==='owner'?'Owner':staffLabel(r.staff_id)),el('p','Current role: '+human(r.role)),el('p',r.access_active?'Fixture access active':'Fixture access inactive — historical obligations retained'),el('p','Roster revision '+r.revision+' · '+(r.workweek_policy?'Reviewed hourly test profile':'No reviewed hourly test profile')));
+  if(role==='owner'&&r.role!=='owner'&&r.roster_active&&r.mapping_active){
+   const select=timeSelect('New synthetic staff role',[['manager','Manager'],['clinician','Clinician'],['ma','Medical assistant']].filter(([key])=>key!==r.role));
+   const note=timeInput('text','Synthetic workforce review note');note.maxLength=240;
+   const label=el('label','I reviewed the exact invented employee and intended access change. '),reviewed=el('input');reviewed.type='checkbox';label.append(reviewed);
+   const base={staff_id:r.staff_id,expected_role:r.role,expected_active:true,expected_revision:r.revision,reviewed:true};
+   const changeId=crypto.randomUUID(),offboardId=crypto.randomUUID();
+   const submit=(to_role,to_active,request_id,message)=>{if(!reviewed.checked||!note.value.trim()){setStatus('Review the invented workforce evidence first.');return;}rosterWrite({...base,request_id,to_role,to_active,review_note:note.value},message);};
+   row.append(select,note,label,action('Save reviewed role change',()=>submit(select.value,true,changeId,'Reviewed synthetic role change saved.')),action('Record reviewed offboarding',()=>submit(r.role,false,offboardId,'Reviewed synthetic offboarding saved.')));
+  }
+  p.append(row);
+ }
+ if(role==='owner'){
+  const history=panel('Retained workforce transition history');
+  if(!data.history_complete)history.append(el('p','Showing the most recent 100 retained transitions.','fine'));
+  if(!data.history.length)history.append(el('p','No reviewed transitions recorded.'));
+  for(const h of data.history){
+   const item=el('div','','metric');item.dataset.rosterAction=h.request_id;
+   item.append(el('p',staffLabel(h.staff_id)+' · Revision '+h.revision+' · '+human(h.result.previous_role)+' to '+human(h.result.role)+(h.result.roster_active?' · Access active':' · Offboarded')),el('p','Reviewed by '+staffLabel(h.result.actor_id)+' · '+textDate(h.result.recorded_at)),el('p',h.payload.review_note));
+   history.append(item);
+  }
+ }
+}
 function renderHostedRegisteredIv(data){
  const p=panel('Registered IV review rehearsal');
  p.append(el('p','Invented cases only. Financial settlement and arrival are not clinical clearance. No treatment, actual clinical authorization, redemption or payment is enabled.','fine'));
@@ -1629,6 +1665,7 @@ function renderHostedRegister(name,data,options){
  renderHostedDraftForm(name,options);renderHostedOperationalForm(name,options);
 }
 async function showHosted(name){
+ if(name==='workforceRoster'){const data=await api('/api/staff/roster');return {render:()=>renderHostedWorkforceRoster(data)};}
  if(name==='paidIv'){const data=await api('/api/clinician/registered-iv');return {render:()=>renderHostedRegisteredIv(data)};}
  if(name==='customers'){const data=await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset}));return {render:()=>renderCustomers(data)};}
  if(name==='guestHistory'){const {history}=await api('/api/member/guest-retail');return {render:()=>{renderHostedGuestHistory(history);renderGuestPaidHistory(history);}};}
@@ -1726,7 +1763,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','paidIv','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
+ if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','paidIv','workforceRoster','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;procurementEnabled=session.procurementEnabled===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;persistentRegisters=session.persistentRegisters===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+(hostedReview?' · protected review session':' · synthetic session');nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
