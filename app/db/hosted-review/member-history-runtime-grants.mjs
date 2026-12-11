@@ -92,7 +92,7 @@ export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCar
    `GRANT SELECT ON oa_private.member_order_history TO ${role};`
   ]:[]),
   ...(includeMembershipPeriods?[
-   `CREATE VIEW oa_private.membership_paid_periods WITH (security_barrier=true) AS ${membershipPeriodProjectionSql(organizationId)};`,
+   `CREATE VIEW oa_private.membership_paid_periods WITH (security_barrier=true) AS ${membershipPeriodProjectionSql(organizationId,{includeMemberOrders})};`,
    `CREATE VIEW oa_private.membership_invoice_candidates WITH (security_barrier=true) AS ${membershipInvoiceCandidatesSql(organizationId)};`,
    `REVOKE ALL ON oa_private.membership_paid_periods,oa_private.membership_invoice_candidates FROM PUBLIC;`,
    `GRANT SELECT ON oa_private.membership_paid_periods,oa_private.membership_invoice_candidates TO ${role};`,

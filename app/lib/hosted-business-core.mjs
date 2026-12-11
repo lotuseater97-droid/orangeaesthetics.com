@@ -62,7 +62,7 @@ export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePo
  const reviewedWrite=reviewWritePool?createPostgresBusinessWriteStack({pool:reviewWritePool,verifySession:verifyOwner,queryMembership:query,readOnlyCatalogSnapshot:true}):null;
  const registerWrite=reviewWritePool?createHostedBusinessRegisterWrites({pool:reviewWritePool,organizationId}):null;
  const memberOrderReview=allowSyntheticMemberOrders?createHostedMemberOrderEvidence({pool:reviewWritePool,organizationId}):null;
- const membershipPeriodReview=allowSyntheticMembershipPeriods?createHostedMembershipPeriods({pool:reviewWritePool,organizationId,now}):null;
+ const membershipPeriodReview=allowSyntheticMembershipPeriods?createHostedMembershipPeriods({pool:reviewWritePool,organizationId,now,allowMixed:allowSyntheticMemberOrders}):null;
  const guestOrderReview=allowSyntheticGuestOrders?createHostedGuestOrderEvidence({pool:reviewWritePool,organizationId}):null;
  const invoiceReview=allowSyntheticInvoiceReview?createHostedManualInvoiceReview({pool:reviewWritePool,organizationId}):null;
  const receiptRecognition=allowSyntheticInvoiceReview?createHostedManualRecognition({pool:reviewWritePool,organizationId}):null;

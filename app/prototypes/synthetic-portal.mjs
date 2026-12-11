@@ -712,7 +712,11 @@ function renderSyntheticMembershipPeriods(parent,data,{member=false}={}){
  const periods=data.synthetic_membership_periods;
  parent.append(el('h3','Reviewed synthetic membership periods'),el('p','Retained invoice-backed period history. Provider billing, redemption, clinical clearance and forfeiture remain disabled.','fine'));
  if(!periods.length)parent.append(el('p','No reviewed paid membership periods.','fine'));
- table(parent,['Plan','Period start','Period end','Original amount','Recorded credits','Current settlement'],periods.map(p=>[human(p.plan_code),textDate(p.period_start),textDate(p.period_end),money(p.total_cents),p.quantity,p.current_settlement_verified?'Verified synthetic settlement':'Refund or settlement review required']));
+ table(parent,['Plan','Source','Period start','Period end','Original amount','Recorded credits','Current settlement'],periods.map(p=>[human(p.plan_code),p.order_evidence_id?'Mixed order membership line':'Membership-only invoice',textDate(p.period_start),textDate(p.period_end),money(p.total_cents),p.quantity,p.current_settlement_verified?'Verified synthetic settlement':'Refund or settlement review required']));
+ for(const period of periods.filter(p=>p.order_evidence_id)){
+  const detail=el('details');detail.append(el('summary','Mixed membership allocation · '+period.order_evidence_id.slice(-8)),el('p','Only the membership line receives a recorded grant; original gross receipts remain unchanged. Any unresolved returned funds hold settlement review.','fine'));
+  table(detail,['Receipt','Original gross receipt','Membership allocation'],period.receipts.map(r=>[r.payment_id.slice(-8),money(r.original_amount_cents),money(r.amount_cents)]));parent.append(detail);
+ }
  if(!data.synthetic_membership_periods_complete)parent.append(el('p','First 50 retained periods shown.','fine'));
  const latest=periods[0];
  if(latest?.cancellation_requested_at)parent.append(el('p','Future renewal cancellation retained, effective '+textDate(latest.cancellation_effective_at)+'. Historical credits remain recorded.','fine'));
@@ -731,6 +735,7 @@ function renderRegisteredOrderHistory(parent,data){
   detail.append(el('p',order.current_settlement_verified?'Original registered settlement remains verified':'Original registered settlement requires review','fine'));
   detail.append(el('p','Current invoice: '+human(order.current_invoice_status)+' · Balance '+money(order.current_balance_cents),'fine'));
   detail.append(el('p',order.current_reconciled?'Current net receipt evidence '+money(order.current_net_cents)+' · Retained returned funds '+money(order.current_refunded_cents):'Current receipt and refund evidence requires reconciliation.','fine'));
+  if(order.retained_membership_period_id)detail.append(el('p','Retained membership period: '+human(order.retained_membership_period_status)+' · '+order.retained_membership_period_id.slice(-8)+'. Historical grant is not treatment authorization.','fine'));
   if(order.current_refunded_cents>0)detail.append(el('p','Refund line attribution not reviewed; original paid amounts are not current line balances.','fine'));
   table(detail,['Line','Item','Kind','Quantity','Original unit','Original total'],order.lines.map(l=>[l.line_id.slice(-8),l.description,human(l.kind),l.quantity,money(l.unit_price_cents),money(l.total_cents)]));
   table(detail,['Original receipt','Method','Amount','Recorded'],order.receipts.map(r=>[r.payment_id.slice(-8),human(r.method),money(r.amount_cents),textDate(r.recorded_at)]));
@@ -779,6 +784,12 @@ function renderRecordedMembershipReview(data){
    const note=timeInput('text','Membership period review note'),check=el('input'),label=el('label','I reviewed the fictional membership invoice and original receipt evidence. ');note.maxLength=240;check.type='checkbox';label.append(check);
    controls.append(invoice,note,label,action('Save reviewed membership period',()=>{if(!invoice.value||!note.value.trim()||!check.checked){setStatus('Review the existing membership settlement evidence first.');return;}beginWrite('/api/business/members/'+r.member_id+'/paid-period',{invoice_id:invoice.value,review_note:note.value,reviewed:true});}));details.append(controls);
    if(!r.membership_invoice_candidates_complete)details.append(el('p','First 20 invoice candidates shown.','fine'));
+  }
+  if(r.active&&r.status==='active'&&r.mixed_membership_candidates?.length){
+   const controls=el('details');controls.append(el('summary','Review mixed membership paid period'),el('p','Select the original registered order. Only its explicitly allocated membership line is eligible. The server checks prior periods, cancellation and any returned funds. No funds move.','fine'));
+   const selected=timeSelect('Mixed membership order',[['','Choose retained mixed order'],...r.mixed_membership_candidates.map(v=>[v.order_evidence_id,human(v.plan)+' · '+money(v.total_cents)+' · '+v.order_evidence_id.slice(-8)])]);
+   const note=timeInput('text','Mixed membership review note'),check=el('input'),label=el('label','I reviewed the fictional mixed order membership allocation and receipt evidence. ');note.maxLength=240;check.type='checkbox';label.append(check);
+   controls.append(selected,note,label,action('Save reviewed mixed membership period',()=>{const candidate=r.mixed_membership_candidates.find(v=>v.order_evidence_id===selected.value);if(!candidate||!note.value.trim()||!check.checked){setStatus('Review the retained mixed order allocation first.');return;}beginWrite('/api/business/members/'+r.member_id+'/paid-period',{invoice_id:candidate.invoice_id,order_evidence_id:candidate.order_evidence_id,review_note:note.value,reviewed:true});}));details.append(controls);
   }
   return [r.username,human(r.status),r.subscriptions.map(s=>human(s.plan)).join(', ')||'None',r.recorded_unused_quantity===null?'Review required':r.recorded_unused_quantity,r.payment_review?'Review required':'No pending flag',details];
  }));

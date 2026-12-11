@@ -86,7 +86,8 @@ export function hostedBusinessDraftGrantPlan({roleName,organizationId,includeInv
  `CREATE VIEW oa_private.membership_period_source WITH (security_barrier=true) AS ${membershipSourceSql(organizationId)};`,
  `REVOKE ALL ON oa_private.membership_period_source FROM PUBLIC;`,
  `GRANT SELECT ON oa_private.membership_period_source,oa_private.membership_paid_periods TO ${role};`,
- applyMembershipPeriodSql(organizationId,roleName),
+ ...(includeMemberOrders?[`GRANT SELECT ON oa_private.member_order_history TO ${role};`]:[]),
+ applyMembershipPeriodSql(organizationId,roleName,{includeMemberOrders}),
  `REVOKE ALL ON FUNCTION oa_private.apply_synthetic_membership_period(uuid) FROM PUBLIC,anon,authenticated;`,
  `GRANT EXECUTE ON FUNCTION oa_private.apply_synthetic_membership_period(uuid) TO ${role};`
  ]:[]),

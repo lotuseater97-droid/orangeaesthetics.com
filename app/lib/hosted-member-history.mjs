@@ -46,7 +46,7 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
   const review=membershipOverview({member_id:id,subscriptions:valid,grants:[],redemptions:[],now:at,expirationApproved:false});
   const byId=new Map(review.subscriptions.map(s=>[s.id,s]));
   const subscriptions=subs.map(s=>({id:s.id,plan:s.plan_code,state:s.state,period_start:s.period_start,period_end:s.period_end,payment_verified:false,period_review:!byId.has(s.id),eligible:false}));
-  const periodRows=allowSyntheticMembershipPeriods?(await q('SELECT evidence_id,membership_id,grant_id,invoice_id,plan_code,period_start,period_end,total_cents,quantity,line,receipts,recorded_at,current_invoice_status,current_balance_cents,current_settlement_verified,cancellation_requested_at,cancellation_effective_at FROM oa_private.membership_paid_periods WHERE organization_id=$1 AND member_id=$2 ORDER BY period_end DESC,evidence_id LIMIT 51',[org,id])).rows:[];
+  const periodRows=allowSyntheticMembershipPeriods?(await q('SELECT evidence_id,membership_id,grant_id,invoice_id,plan_code,period_start,period_end,total_cents,quantity,line,receipts,order_evidence_id,recorded_at,current_invoice_status,current_balance_cents,current_settlement_verified,cancellation_requested_at,cancellation_effective_at FROM oa_private.membership_paid_periods WHERE organization_id=$1 AND member_id=$2 ORDER BY period_end DESC,evidence_id LIMIT 51',[org,id])).rows:[];
   const periods=periodRows.slice(0,50).map(p=>({...p,period_start:iso(p.period_start),period_end:iso(p.period_end),total_cents:cents(p.total_cents),current_balance_cents:cents(p.current_balance_cents),cancellation_requested_at:iso(p.cancellation_requested_at),cancellation_effective_at:iso(p.cancellation_effective_at),synthetic:true,billing:'disabled',redemption:'disabled'}));
   const byGrant=new Map(periods.map(p=>[p.grant_id,p]));
   const grants=records.grants.map(g=>{
@@ -62,9 +62,14 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
   const result={registered_order_history_enabled:allowSyntheticMemberOrders,registered_order_history:orderRows.slice(0,50).map(projectMemberOrderHistory),registered_order_history_complete:orderRows.length<=50,subscriptions,grants,synthetic_membership_periods_enabled:allowSyntheticMembershipPeriods,synthetic_membership_periods:periods,synthetic_membership_periods_complete:periodRows.length<=50,recorded_unused_quantity:total,recorded_paid_order_unused_quantity:paid,available_credits:0,
    payment_review:review.requires_payment_review||subscriptions.some(s=>s.period_review||s.state==='active')||grants.some(g=>g.source_review||g.payment_state!=='paid_order_recorded'),
    history_complete:Object.values(complete).every(Boolean),complete_sections:complete,history_limit:50};
+  if(allowSyntheticMembershipPeriods&&allowSyntheticMemberOrders){
+   const byOrder=new Map(periods.filter(p=>p.order_evidence_id).map(p=>[p.order_evidence_id,p]));
+   for(const order of result.registered_order_history){const period=byOrder.get(order.evidence_id);order.retained_membership_period_id=period?.evidence_id??null;order.retained_membership_period_status=period?(period.current_settlement_verified?'recorded':'refund_or_settlement_review'):'not_recorded_in_displayed_history';}
+  }
   if(allowSyntheticMembershipPeriods&&!full){
    const candidates=(await q('SELECT invoice_id,plan,total_cents,created_at FROM oa_private.membership_invoice_candidates WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,invoice_id LIMIT 21',[org,id])).rows;
    result.membership_invoice_candidates=candidates.slice(0,20).map(v=>({...v,total_cents:cents(v.total_cents),created_at:iso(v.created_at)}));result.membership_invoice_candidates_complete=candidates.length<=20;
+   if(allowSyntheticMemberOrders)result.mixed_membership_candidates=result.synthetic_membership_periods_complete&&result.registered_order_history_complete?result.registered_order_history.filter(o=>o.current_settlement_verified&&!o.retained_membership_period_id&&o.lines.filter(l=>l.kind==='membership').length===1).map(o=>({order_evidence_id:o.evidence_id,invoice_id:o.invoice_id,plan:o.lines.find(l=>l.kind==='membership').sku,total_cents:o.lines.find(l=>l.kind==='membership').total_cents})).slice(0,20):[];
   }
   if(full)Object.assign(result,{
    redemptions:records.redemptions.map(r=>({...r,redeemed_at:iso(r.redeemed_at)})),
