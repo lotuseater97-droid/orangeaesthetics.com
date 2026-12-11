@@ -25,3 +25,10 @@ test("financial terms in independent competing requests remain ambiguous",()=>{
  for(const prior of ["Quisiera saber los gastos y pedir una cita","Necesito conocer el desembolso y además solicitar una consulta","Quiero saber la cuantía y también reservar un turno"])assert.equal(competingOrWithdrawn("es",prior),true);
  assert.equal(competingOrWithdrawn("es","Quisiera saber el gasto de una visita"),false)
 });
+
+test("first-person Spanish reporting does not create a contextual price request",()=>{
+ const reports=["Solo relato lo que gastó una compañera","Simplemente narro cómo pagó mi vecino","Yo describo lo que abonó otra persona","Nada más relato que mi amiga pagó una tarifa","Yo solamente narro lo que costó la visita"];
+ for(const prior of reports){assert.equal(reportedContext("es",prior),true);const p=proposeContext(w,forced,{...req,lang:"es",prior,text:"Botox"});assert.notEqual(p.action,"proposal");assert.equal(p.canExecute,false);assert.equal(p.requiresPhysicalKeypad,true)}
+ for(const prior of ["Quisiera saber cuánto gastaría","Me interesa conocer el importe","Quiero que me expliquen cómo se paga"])assert.equal(reportedContext("es",prior),false)
+ assert.equal(proposeContext(w,forced,{...req,lang:"es",prior:"Solo relato lo que gastó una compañera",text:"dificultad para respirar"}).canExecute,false)
+});
