@@ -2,7 +2,25 @@
 
 Purpose: retain exact independently trained model/data lineage and avoid recreating successful work. Current baseline evidence: [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md), detailed internal hashes in [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md). All are synthetic-only training/development artifacts. No release-ready bundle, actual patient data, or approval to redistribute source voices. All listed current artifacts confirmed available and unexpired in GitHub Actions at audit. **Original artifacts expire on 2026-12-24 UTC, newer artifacts on 2026-12-24–25 UTC (14-day CI retention); Git commits retain code and recorded hashes, NOT these large files.** No permanent external archive or paid storage was verified/created. Copy critical archives before expiry to an already authorized local backup or other existing approved no-paid storage. Do not commit large binaries, publish a release or create paid infrastructure just for retention.
 
-## Current completed training recovery — 2026-12-10 Pacific
+## Second continuation verified recovery
+
+All eight original new archives downloaded, outer SHA256 and ZIP CRC verified. Internal listener weights/optimizer/split, contextual weights/optimizer and voice training/export hashes checked. Challenge artifacts are held evidence, never training.
+
+| Run | Artifact ID | Role | SHA256 |
+|---|---:|---|---|
+|48698803740|16482613789|Complete bilingual AR/CTC weights/optimizer|daf6576789d1fb9f687e58f858296792c1b0e821132a64eb338de05d4bdafc4f|
+|48739301486|16498017557|Context protected replay weights/optimizer, strict gate false|d96d364681c069a543f152012e619082bd358b1fd2761ab4ca955edddad27df3|
+|48739225709|16497429411|Held fresh EN challenge|a2b0a6ec1ba2d22eee038ab3e2672a468062f634c603965335686a52c3252034|
+|48739225709|16497578997|Held fresh ES challenge|1225555e3cb8587cbb4949f451cae1965ce7945c704293bb921d38ecafaa29cf|
+|48738856609|16498661125|Voice v3 timing/detail weights and optimizer|22d57a4d077b291e6c9f7d105994a8bacecefe1f26e7800ac321cf4a42a96f3c|
+|48738856609|16498800614|Voice v3 ONNX bundle|b26e3fe0faab15ff1c6e689211532d87d470cedc803de864237e8188edc6e953|
+|48738856609|16498381211|Voice earlier held and 53 approved WAV regression|9639f7fafc76da32df66e9b51d87e42fffda4817132742958fbcf2716e04df21|
+|48738856609|16498620583|Voice new held comparisons|86c0de196a6b906240e17f5108ef33fde43d958bfbfa4eb54e3db96a71330994|
+|48738687975|16496998740|Verified Windows private lab outer artifact|7bb00a09f60afee79a14e8d61767068ccb7e4edee80f65308f86a58c464811bd|
+
+Recovery supplement Orange-Aesthetics-Receptionist-Recovery-20261211.zip 108391310 bytes SHA256 b88a0eb6d29c494162308dcd5cf995a1f7f922b330e8da0bf7ed5c32b5f3158c (eight training/evidence archives plus recovery manifest). Save alongside prior archives. Exact extracted-test Windows owner ZIP Orange-Aesthetics-Voice-Lab-Windows.zip 17377213 bytes SHA256 fbad9ba98068fd30a1e86597e4ba39560131e7774572fdb6177ea117b934d9a2, all 299 listed file hashes verified; v2/earlier voice comparison only, not v3. Original CI archives expire Dec25 UTC. No permanent owner storage/restore verified. 48738450290 and 48739225709 expansion outputs not yet final/verified.
+
+## Previous completed training recovery — 2026-12-10 Pacific
 
 All following original archives actually downloaded and ZIP SHA256/CRC verified. Relevant model/checkpoint/split, context optimizer, native manifest/plan and voice WAV hashes verified. All expire Dec 25 UTC in Actions. No permanent external backup or redistribution approval implied.
 

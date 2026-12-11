@@ -6,7 +6,20 @@
 
 **Independent development: continue. Custom-only product release: NOT READY.** Existing synthetic foundations are well tested. Three own model families have actual trained artifacts, but there is no validated full speech-to-understanding-to-approved-response-to-speech conversation, and model quality is not accepted. A successful training or export run is not proof of caller accuracy. The current own-model/resource decisions supersede historical Vosk/Piper/Whisper design and fixed component allocations. Do not replace the current safe prototype with unready learned components.
 
-## Current evidence reconciliation — 2026-12-10 Pacific
+## Second continuation evidence reconciliation — 2026-12-10 Pacific
+
+No repeat general audit. Updated exact evidence supersedes older interim statuses.
+
+| Area | Verified evidence | Remaining gap |
+|---|---|---|
+| Hearing | 48698803740 success, original PER44.70%,141/1008 exact, 123/696 actual proposals; combined439/3012 exact,396/2206 correct, two false. CTC original38.51% zero exact. | 48738450290 executing actual CTC path-supervised training; no promotion or representative/V9 acceptance. |
+| Novel speech | Fresh authored challenge 33 EN+33 ES, two dev-only sources,132 conditions, zero render failures, CTC PER51–55%, zero exact. | Synthetic development only, not independent real speakers; v3 expansion generate (es, expand) completed/success; generate (en, expand) in_progress. |
+| Voice | 48738856609 768 steps, all507 targets, all53 approved non-silent, new ES timing .2883->.1842s / .9658->.7258s, EN also improved. | Mixed earlier duration/spectra, human listening acceptance not met. |
+| Context | 48739301486 24 epochs,1323/1692 exact, ES old270/270, zero/5484 false. | Comparative gate false next-held unchanged; preferred previous model retained. |
+| Private lab | 48738687975 exact Windows extracted setup, 2 hybrid hearing +2 voice models, both languages, four actual generated WAV comparisons; 299 file hashes verified. | Owner microphone/browser not independently tested; v3 voice not packaged; no operational release. |
+| Retention | Eight new original ZIPs SHA/CRC verified, model/optimizer and voice hashes verified; downloadable recovery supplement. | Active experiments and permanent independent owner save/restore outstanding. |
+
+## Previous evidence reconciliation — 2026-12-10 Pacific
 
 No repeat comprehensive audit. Subsequent exact workflow evidence supersedes historical active statuses below. Custom-only release and actual live conversation acceptance remain NOT READY.
 
