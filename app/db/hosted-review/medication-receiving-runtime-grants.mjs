@@ -44,6 +44,23 @@ export function medicationReceivingGrantPlan({roleName,organizationId,allowSynth
  FROM oa_private.medication_containers c JOIN oa_private.medication_receipts r ON r.organization_id=c.organization_id AND r.receipt_id=c.receipt_id
  JOIN oa_private.medication_catalog_revisions h ON h.organization_id=r.organization_id AND h.item_id=r.item_id AND h.revision=r.catalog_revision
  WHERE c.organization_id=${org};`,
+ `CREATE VIEW oa_private.medication_container_status WITH(security_barrier=true) AS
+ SELECT v.organization_id,v.vial_id,0::integer AS revision,'received_unopened'::text AS state,v.quantity_units AS remaining_units,
+ 0::integer AS used_units,0::integer AS wasted_units,NULL::timestamptz AS opened_at,NULL::timestamptz AS discard_at,NULL::text AS policy_ref,NULL::text AS session_ref,
+ CASE WHEN v.acquisition_cost_cents IS NULL THEN NULL::integer ELSE 0 END AS used_cost_cents,
+ CASE WHEN v.acquisition_cost_cents IS NULL THEN NULL::integer ELSE 0 END AS wasted_cost_cents,
+ LEAST(v.bud_at,v.expires_on::timestamp AT TIME ZONE 'America/Los_Angeles') AS hold_at
+ FROM oa_private.medication_received_containers v;`,
+ `CREATE FUNCTION oa_private.medication_item_ledger_matches(p_org uuid,p_item uuid) RETURNS boolean
+ LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $ledger$
+ WITH expected AS (SELECT r.movement_id,r.quantity AS delta,'medication_receipt'::text AS reason FROM oa_private.medication_receipts r WHERE r.organization_id=p_org AND r.item_id=p_item), actual AS (SELECT m.id,m.quantity_delta,m.reason FROM public.oa_inventory_movements m WHERE m.organization_id=p_org AND m.item_id=p_item)
+ SELECT NOT EXISTS(SELECT 1 FROM expected e FULL JOIN actual a ON a.id=e.movement_id WHERE e.movement_id IS NULL OR a.id IS NULL OR e.delta IS DISTINCT FROM a.quantity_delta OR e.reason IS DISTINCT FROM a.reason)
+ AND NOT EXISTS(SELECT 1 FROM oa_private.medication_receipts r WHERE r.organization_id=p_org AND r.item_id=p_item AND
+ ((SELECT count(*) FROM oa_private.medication_containers c WHERE c.organization_id=p_org AND c.receipt_id=r.receipt_id)<>r.quantity
+ OR EXISTS(SELECT 1 FROM oa_private.medication_containers c WHERE c.organization_id=p_org AND c.receipt_id=r.receipt_id AND (c.acquisition_cost_cents IS NULL) IS DISTINCT FROM (r.total_cost_cents IS NULL))
+ OR (SELECT sum(c.acquisition_cost_cents) FROM oa_private.medication_containers c WHERE c.organization_id=p_org AND c.receipt_id=r.receipt_id) IS DISTINCT FROM r.total_cost_cents::bigint))
+ $ledger$;`,
+ `REVOKE ALL ON FUNCTION oa_private.medication_item_ledger_matches(uuid,uuid) FROM PUBLIC,anon,authenticated;`,
  `CREATE FUNCTION oa_private.receive_medication_containers(p_actor uuid,p_item uuid,p_request uuid,p_revision integer,p_receipt_ref text,p_lot text,p_expiry date,p_bud timestamptz,p_storage_ref text,p_serials jsonb,p_total integer,p_expense uuid,p_at timestamptz)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $med$
  DECLARE clinic constant uuid:=${org}; prior record; catalog record; vendor uuid; move_id uuid; vial uuid; qty integer; units integer; unit_name text; n integer; serial_text text; cents integer; body jsonb; containers jsonb:='[]'::jsonb; output jsonb;
@@ -81,13 +98,8 @@ export function medicationReceivingGrantPlan({roleName,organizationId,allowSynth
  IF EXISTS(SELECT 1 FROM oa_private.medication_receipts r WHERE r.organization_id=clinic AND ((r.vendor_id=vendor AND r.receipt_ref=p_receipt_ref) OR (p_expense IS NOT NULL AND r.expense_id=p_expense)))
  OR EXISTS(SELECT 1 FROM oa_private.medication_containers c WHERE c.organization_id=clinic AND c.item_id=p_item AND c.serial IN (SELECT x.value FROM jsonb_array_elements_text(p_serials) x(value)))
  THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
- -- Reject unlinked or inconsistent movements, not a second stock ledger.
- IF EXISTS(SELECT 1 FROM public.oa_inventory_movements m LEFT JOIN oa_private.medication_receipts r ON r.organization_id=m.organization_id AND r.movement_id=m.id
- WHERE m.organization_id=clinic AND m.item_id=p_item AND (r.receipt_id IS NULL OR r.item_id<>m.item_id OR m.quantity_delta<>r.quantity OR m.reason<>'medication_receipt'))
- OR EXISTS(SELECT 1 FROM oa_private.medication_receipts r WHERE r.organization_id=clinic AND r.item_id=p_item AND
- ((SELECT count(*) FROM oa_private.medication_containers c WHERE c.organization_id=clinic AND c.receipt_id=r.receipt_id)<>r.quantity
- OR NOT EXISTS(SELECT 1 FROM public.oa_inventory_movements m WHERE m.organization_id=clinic AND m.id=r.movement_id AND m.item_id=r.item_id AND m.quantity_delta=r.quantity AND m.reason='medication_receipt')))
- THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
+ -- Retained receipt and, when installed, terminal container movements must reconcile.
+ IF NOT oa_private.medication_item_ledger_matches(clinic,p_item) THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  IF p_expense IS NOT NULL THEN
   -- Explicit reference only. No payment, approval, classification or implied completed reconciliation.
   PERFORM 1 FROM public.oa_expenses e WHERE e.organization_id=clinic AND e.id=p_expense AND e.vendor_id=vendor AND e.category='iv_inventory' AND e.status IN ('approved','paid') AND e.amount_cents=p_total FOR SHARE;
@@ -109,11 +121,11 @@ export function medicationReceivingGrantPlan({roleName,organizationId,allowSynth
  END $med$;`,
  `ALTER TABLE oa_private.medication_receipts ENABLE ROW LEVEL SECURITY;`,
  `ALTER TABLE oa_private.medication_containers ENABLE ROW LEVEL SECURITY;`,
- `REVOKE ALL ON oa_private.medication_receipts,oa_private.medication_containers,oa_private.medication_received_containers FROM PUBLIC,anon,authenticated;`,
+ `REVOKE ALL ON oa_private.medication_receipts,oa_private.medication_containers,oa_private.medication_received_containers,oa_private.medication_container_status FROM PUBLIC,anon,authenticated;`,
  `REVOKE ALL ON FUNCTION oa_private.receive_medication_containers(uuid,uuid,uuid,integer,text,text,date,timestamptz,text,jsonb,integer,uuid,timestamptz) FROM PUBLIC,anon,authenticated;`,
  `CREATE POLICY medication_receipts_read ON oa_private.medication_receipts FOR SELECT TO ${role} USING(organization_id=${org});`,
  `CREATE POLICY medication_containers_read ON oa_private.medication_containers FOR SELECT TO ${role} USING(organization_id=${org});`,
- `GRANT SELECT ON oa_private.medication_receipts,oa_private.medication_containers,oa_private.medication_received_containers TO ${role};`,
+ `GRANT SELECT ON oa_private.medication_receipts,oa_private.medication_containers,oa_private.medication_received_containers,oa_private.medication_container_status TO ${role};`,
  `GRANT EXECUTE ON FUNCTION oa_private.receive_medication_containers(uuid,uuid,uuid,integer,text,text,date,timestamptz,text,jsonb,integer,uuid,timestamptz) TO ${role};`
  ];
 }
