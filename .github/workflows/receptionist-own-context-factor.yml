@@ -1,0 +1,120 @@
+name: Receptionist own factorized context intent
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_context_factor_*'
+      - 'app/receptionist/tests/own-context-factor.test.mjs'
+      - '.github/workflows/receptionist-own-context-factor.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test app/receptionist/tests/own-dialogue-v4.test.mjs app/receptionist/tests/own-dialogue-v3.test.mjs app/receptionist/tests/own-dialogue-contracts.test.mjs app/receptionist/tests/own-context-factor.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-data
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-data
+          run-id: 48679083090
+          github-token: ${{ github.token }}
+          path: /tmp/oa-context-old
+      - name: Generate factorized prior intent corpus with preserved and fresh held pairs
+        run: node app/receptionist/oa_context_factor_data.mjs --synthetic /tmp/oa-v4-data /tmp/oa-v4-model /tmp/oa-context-old /tmp/oa-context-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-context-factor-data
+          path: /tmp/oa-context-data
+          retention-days: 14
+      - name: Install CPU numeric training libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Train separate context model from exact V4 weights
+        run: python app/receptionist/oa_context_factor_train.py --synthetic --initial /tmp/oa-v4-model/model.json --data /tmp/oa-context-data --out /tmp/oa-context-model
+      - name: Compare held contextual pairs with V4 and unchanged hard safeguards
+        run: node app/receptionist/oa_context_factor_eval.mjs --synthetic /tmp/oa-v4-model /tmp/oa-context-data /tmp/oa-context-model
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-context-factor-model
+          path: /tmp/oa-context-model
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Require held context improvement before integrated selected PCM diagnostic
+        id: gate
+        run: |
+          node -e "const r=require('/tmp/oa-context-model/context-comparison.json');console.log('passed='+r.gate)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.passed == 'true'
+        with:
+          name: oa-numeric-slot-export
+          run-id: 48526948483
+          github-token: ${{ github.token }}
+          path: /tmp/oa-numeric
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.passed == 'true'
+        with:
+          name: oa-voice-continued-export
+          run-id: 48521627754
+          github-token: ${{ github.token }}
+          path: /tmp/oa-voice
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.passed == 'true'
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrases
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.passed == 'true'
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.passed == 'true'
+        with:
+          name: oa-custom-v8-paired-controller-pcm
+          run-id: 48501230386
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v8-pcm
+      - name: Run selected PCM and unchanged full-question fixtures through all three own models
+        if: steps.gate.outputs.passed == 'true'
+        run: |
+          python -m pip install 'onnxruntime==1.21.0'
+          node app/receptionist/oa-sequence-cases.mjs > /tmp/oa-cases.json
+          python app/receptionist/oa_three_model_fixtures.py --synthetic --phrase /tmp/oa-phrases --plan /tmp/oa-plan --out /tmp/oa-fixtures
+          python app/receptionist/oa_numeric_slot_pair.py --synthetic --pcm /tmp/oa-v8-pcm --cases /tmp/oa-cases.json --out /tmp/oa-pair
+          node app/receptionist/oa_context_factor_probe.mjs --synthetic /tmp/oa-numeric /tmp/oa-voice /tmp/oa-plan /tmp/oa-v4-model/model.json /tmp/oa-fixtures /tmp/oa-context-conversations /tmp/oa-pair /tmp/oa-context-model/model.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-context-factor-conversation-evidence
+          path: /tmp/oa-context-conversations/
+          retention-days: 14
+          if-no-files-found: warn
