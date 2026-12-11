@@ -1,0 +1,71 @@
+name: Receptionist frozen clinic-question public-human model comparison
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_public_clinic_compare.py'
+      - '.github/workflows/receptionist-public-clinic-compare.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-public-clinic-compare
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  human-asr:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU training, public corpus decoding and training-only phonetic frontend
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install 'numpy==2.2.6' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-joint-final
+          run-id: 48771502445
+          github-token: ${{ github.token }}
+          path: /tmp/oa-joint
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-expanded-joint
+          run-id: 48776254403
+          github-token: ${{ github.token }}
+          path: /tmp/oa-expanded
+      - name: Compare exact 1856 and 2368 step models on the identical retained clinic PCM
+        run: python app/receptionist/oa_public_clinic_compare.py --synthetic --prior /tmp/oa-human-prior --joint /tmp/oa-joint --expanded /tmp/oa-expanded --en /tmp/oa-human-challenge-en --es /tmp/oa-human-challenge-es --out /tmp/oa-clinic-comparison
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-clinic-comparison
+          path: /tmp/oa-clinic-comparison/
+          retention-days: 14
+          if-no-files-found: warn
