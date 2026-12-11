@@ -61,12 +61,12 @@ export function applyMembershipPeriodSql(organizationId,roleName){
  if(!/^oa_fixture_businesswrite_[a-f0-9]{24}$/.test(roleName))throw TypeError('Dedicated disposable membership writer required');
  return `CREATE FUNCTION oa_private.apply_synthetic_membership_period(p_evidence uuid)
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' AS $period$
- DECLARE v jsonb; v_member uuid; v_invoice uuid; v_sub uuid; v_plan text; v_start timestamptz; v_end timestamptz; v_qty int; v_price bigint; prior record; source record;
+ DECLARE v jsonb; v_member uuid; v_invoice uuid; v_sub uuid; v_plan text; v_start timestamptz; v_end timestamptz; v_qty int; v_price bigint; prior record; source record; previous_invoice uuid;
  BEGIN
  IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' OR session_user<>'${roleName}' THEN RAISE EXCEPTION 'Disposable membership review required' USING ERRCODE='42501'; END IF;
  SELECT k.result_json INTO v FROM public.oa_idempotency_keys k JOIN public.oa_audit_events a ON a.organization_id=k.organization_id AND a.id::text=k.result_json->>'audit_id' AND a.entity_type='invoice' AND a.action='reviewed_membership_period' AND a.entity_id::text=k.result_json->>'invoice_id' AND a.actor_id::text=k.result_json->>'actor_id'
  JOIN public.oa_team_members t ON t.organization_id=k.organization_id AND t.user_id=a.actor_id AND t.active AND t.role='owner'
- WHERE k.organization_id=${org} AND k.id=p_evidence AND k.status='committed' AND k.result_ref=k.id::text AND k.result_json->>'id'=k.id::text AND k.result_json->>'evidence_kind'='membership_paid_period' AND k.result_json->>'synthetic'='true';
+ WHERE k.organization_id=${org} AND k.id=p_evidence AND k.status='committed' AND k.result_ref=k.id::text AND k.result_json->>'id'=k.id::text AND k.result_json->>'evidence_kind'='membership_paid_period' AND k.result_json->>'synthetic'='true' AND k.result_json->>'grant_id'=k.id::text AND k.result_json->>'status'='paid_at_review' AND k.result_json->>'currency'='USD' AND k.result_json->>'billing'='disabled' AND k.result_json->>'redemption'='disabled';
  IF NOT FOUND THEN RAISE EXCEPTION 'Exact committed period evidence required' USING ERRCODE='42501'; END IF;
  v_member=(v->>'member_id')::uuid;v_invoice=(v->>'invoice_id')::uuid;v_sub=(v->>'membership_id')::uuid;v_plan=v->>'plan';v_start=(v->>'period_start')::timestamptz;v_end=(v->>'period_end')::timestamptz;
  SELECT p.price,p.credits INTO v_price,v_qty FROM (VALUES ${planValues}) p(code,price,credits) WHERE p.code=v_plan;
@@ -77,6 +77,9 @@ export function applyMembershipPeriodSql(organizationId,roleName){
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.oa_invoices i JOIN public.oa_invoice_lines il ON il.organization_id=i.organization_id AND il.invoice_id=i.id WHERE i.organization_id=${org} AND i.id=v_invoice AND i.contact_id=source.contact_id AND i.total_cents=v_price AND il.service_code='membership_'||v_plan AND il.quantity=1 AND il.unit_price_cents=v_price AND il.total_cents=v_price AND (SELECT count(*) FROM public.oa_invoice_lines x WHERE x.organization_id=i.organization_id AND x.invoice_id=i.id)=1 AND ${creationProof} AND ${settlementProof}) THEN RAISE EXCEPTION 'Exact membership settlement required' USING ERRCODE='23514'; END IF;
  IF EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id=${org} AND k.status='committed' AND k.id<>p_evidence AND k.result_json->>'invoice_id'=v_invoice::text AND k.result_json->>'evidence_kind' IN ('membership_paid_period','guest_order_evidence')) THEN RAISE EXCEPTION 'Invoice already attributed' USING ERRCODE='23514'; END IF;
  IF EXISTS(SELECT 1 FROM orange_app.benefit_grants WHERE id=p_evidence) THEN RAISE EXCEPTION 'Period already applied' USING ERRCODE='23514'; END IF;
+ FOR previous_invoice IN SELECT x.invoice_id FROM oa_private.membership_paid_periods x WHERE x.organization_id=${org} AND x.member_id=v_member ORDER BY x.invoice_id LOOP
+  PERFORM pg_advisory_xact_lock(hashtextextended('oa-manual-invoice-review:'||${org}::text||':'||previous_invoice::text,0));
+ END LOOP;
  SELECT * INTO prior FROM oa_private.membership_paid_periods x WHERE x.organization_id=${org} AND x.member_id=v_member ORDER BY x.period_end DESC,x.evidence_id LIMIT 1;
  IF FOUND THEN
  IF source.membership_count<>1 OR prior.membership_id<>v_sub OR prior.plan_code<>v_plan OR prior.period_end>v_start OR EXISTS(SELECT 1 FROM oa_private.member_period_cancellations c WHERE c.organization_id=${org} AND c.membership_id=v_sub) OR EXISTS(SELECT 1 FROM oa_private.membership_paid_periods x WHERE x.organization_id=${org} AND x.member_id=v_member AND NOT x.current_settlement_verified) THEN RAISE EXCEPTION 'Prior period requires review' USING ERRCODE='23514'; END IF;
@@ -118,6 +121,9 @@ export function createHostedMembershipPeriods({pool,organizationId:org,now=Date.
  const receipts=(await q("SELECT p.id,p.amount_cents,p.method,p.created_at,"+manualReceiptProofSql()+" AS proven FROM public.oa_payments p WHERE p.organization_id=$1 AND p.invoice_id=$2 ORDER BY p.id LIMIT 101",[org,invoice])).rows;
  if(!receipts.length||receipts.length>100||receipts.some(p=>p.proven!==true)||sum(receipts.map(p=>p.amount_cents))!==plan.price_cents)fail('CONFLICT','Unproved or incomplete receipt evidence');
  const at=now();if(!Number.isSafeInteger(at)||!Number.isFinite(new Date(at).getTime()))fail('INTERNAL','Invalid review clock');
+ const previousInvoices=(await q('SELECT invoice_id FROM oa_private.membership_paid_periods WHERE organization_id=$1 AND member_id=$2 ORDER BY invoice_id LIMIT 501',[org,id])).rows;
+ if(previousInvoices.length>500)fail('CONFLICT','Complete membership history review required');
+ for(const previous of previousInvoices)await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[manualInvoiceReviewLockKey(org,previous.invoice_id)]);
  const periods=(await q('SELECT * FROM oa_private.membership_paid_periods WHERE organization_id=$1 AND member_id=$2 ORDER BY period_end DESC,evidence_id LIMIT 501',[org,id])).rows,prior=periods[0];
  if(periods.length>500||source.membership_count!==(prior?1:0)||prior&&(prior.plan_code!==plan.code||+prior.period_end>at||prior.cancellation_requested_at!==null||periods.some(p=>p.current_settlement_verified!==true)))fail('CONFLICT','Prior membership, refund or cancellation requires review');
  const identity=(await q("SELECT id,clock_timestamp() AS recorded_at FROM public.oa_idempotency_keys WHERE organization_id=$1 AND key=$2 AND status='pending'",[org,key])).rows[0];
