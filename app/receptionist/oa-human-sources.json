@@ -1,0 +1,109 @@
+{
+  "schema": "oa-human-source-v1",
+  "purpose": "ASR only; no identity inference, speaker cloning, patient records, or live use",
+  "license": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": {
+    "en": "LibriSpeech ASR corpus, Vassil Panayotov et al., OpenSLR SLR12; https://www.openslr.org/12/; https://huggingface.co/datasets/openslr/librispeech_asr",
+    "es": "Multilingual LibriSpeech, Vineel Pratap et al., OpenSLR SLR94; https://www.openslr.org/94/; https://huggingface.co/datasets/facebook/multilingual_librispeech"
+  },
+  "sources": [
+    {
+      "lang": "en",
+      "partition": "train",
+      "repository": "openslr/librispeech_asr",
+      "path": "clean/train.100/0000.parquet",
+      "url": "https://huggingface.co/datasets/openslr/librispeech_asr/resolve/main/clean/train.100/0000.parquet",
+      "sha256": "3098c6e44d1d49f8c62bd123775f1c492bda2cabd80f3ee70fe7800572371401"
+    },
+    {
+      "lang": "en",
+      "partition": "train",
+      "repository": "openslr/librispeech_asr",
+      "path": "clean/train.100/0001.parquet",
+      "url": "https://huggingface.co/datasets/openslr/librispeech_asr/resolve/main/clean/train.100/0001.parquet",
+      "sha256": "011cb76e296b2650bab3ea54044c57d10293dadb05e9e96605b37c88e4bc89bd"
+    },
+    {
+      "lang": "en",
+      "partition": "train",
+      "repository": "openslr/librispeech_asr",
+      "path": "clean/train.100/0005.parquet",
+      "url": "https://huggingface.co/datasets/openslr/librispeech_asr/resolve/main/clean/train.100/0005.parquet",
+      "sha256": "fbc85ec6ddd6a0caced0e9978586f6b174392e68d09adc64a10a89679ecb713a"
+    },
+    {
+      "lang": "en",
+      "partition": "validation",
+      "repository": "openslr/librispeech_asr",
+      "path": "clean/validation/0000.parquet",
+      "url": "https://huggingface.co/datasets/openslr/librispeech_asr/resolve/main/clean/validation/0000.parquet",
+      "sha256": "c816e936fed8b83d5e3de28795bff1bcd3b46b3f1a5815bad4395d20186a9770"
+    },
+    {
+      "lang": "en",
+      "partition": "test",
+      "repository": "openslr/librispeech_asr",
+      "path": "clean/test/0000.parquet",
+      "url": "https://huggingface.co/datasets/openslr/librispeech_asr/resolve/main/clean/test/0000.parquet",
+      "sha256": "7113aa4c3cf963fb54697145719a7725f984c8836d1c494a554cbb9f1a017df0"
+    },
+    {
+      "lang": "es",
+      "partition": "train",
+      "repository": "facebook/multilingual_librispeech",
+      "path": "spanish/1_hours-00000-of-00001.parquet",
+      "url": "https://huggingface.co/datasets/facebook/multilingual_librispeech/resolve/main/spanish/1_hours-00000-of-00001.parquet",
+      "sha256": "d0a15a694ec72effa51c9679e5f53a758617d1098eafd81c6e3dc32bc09cc2a9"
+    },
+    {
+      "lang": "es",
+      "partition": "train",
+      "repository": "facebook/multilingual_librispeech",
+      "path": "spanish/9_hours-00000-of-00001.parquet",
+      "url": "https://huggingface.co/datasets/facebook/multilingual_librispeech/resolve/main/spanish/9_hours-00000-of-00001.parquet",
+      "sha256": "c3a527bcaef277f1ba783d77c84a19af66c6eee1d986a27398a32100bd68f930"
+    },
+    {
+      "lang": "es",
+      "partition": "train",
+      "repository": "facebook/multilingual_librispeech",
+      "path": "spanish/train-00009-of-00030.parquet",
+      "url": "https://huggingface.co/datasets/facebook/multilingual_librispeech/resolve/main/spanish/train-00009-of-00030.parquet",
+      "sha256": "b3e7eeb3bfc7b446a64fdcabe9a5e85670ace8f3ebcb285cdd1aa9ca261aaac8"
+    },
+    {
+      "lang": "es",
+      "partition": "train",
+      "repository": "facebook/multilingual_librispeech",
+      "path": "spanish/train-00027-of-00030.parquet",
+      "url": "https://huggingface.co/datasets/facebook/multilingual_librispeech/resolve/main/spanish/train-00027-of-00030.parquet",
+      "sha256": "8eef444ba9ffb96669b3af069e119b206e7a46fa85543c6bde2242164ed0aed1"
+    },
+    {
+      "lang": "es",
+      "partition": "validation",
+      "repository": "facebook/multilingual_librispeech",
+      "path": "spanish/dev-00000-of-00001.parquet",
+      "url": "https://huggingface.co/datasets/facebook/multilingual_librispeech/resolve/main/spanish/dev-00000-of-00001.parquet",
+      "sha256": "f0ae1ca05f1c5cf40b57177c50c72683b6069705a7fa598e9d5fcc4fbab576c8"
+    },
+    {
+      "lang": "es",
+      "partition": "test",
+      "repository": "facebook/multilingual_librispeech",
+      "path": "spanish/test-00000-of-00001.parquet",
+      "url": "https://huggingface.co/datasets/facebook/multilingual_librispeech/resolve/main/spanish/test-00000-of-00001.parquet",
+      "sha256": "ffc32cb4a2d015c9b812a3c1dab3b60d4ea3fd01e3c3f8c9631fd51b730c99f3"
+    }
+  ],
+  "policy": {
+    "trainTargetHoursPerLanguage": 12,
+    "trainMaxSecondsPerSpeaker": 3600,
+    "validationMaxSecondsPerSpeaker": 90,
+    "validationTargetSecondsPerLanguage": 1800,
+    "officialTest": "metadata only; do not decode, train, evaluate or tune during pilot",
+    "licenseReviewDate": "2026-12-11",
+    "modifications": "Selected complete short utterances, normalized transcript, extracted 8 kHz bounded log-mel features; optional deterministic telephone degradation. No raw audio distribution. Source filenames and checksums enable reconstruction."
+  }
+}
