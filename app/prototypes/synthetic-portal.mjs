@@ -8,7 +8,7 @@ let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false,hostedInvoiceRe
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',guestHistory:'Guest skincare drafts',customerRecords:'Registered customers',pickups:'Skincare pickups (test)',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',retailStock:'Skincare inventory and pickup review',team:'Employee administration (test)',workforceRoster:'Employee administration (test)',vendors:'Suppliers (test)',businessContacts:'Customer contacts',businessCatalog:'Service price register'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',guestHistory:'Guest skincare drafts',customerRecords:'Registered customers',pickups:'Skincare pickups (test)',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',retailStock:'Skincare inventory and pickup review',team:'Employee administration (test)',workforceRoster:'Employee administration (test)',workforceCalendar:'Workforce calendar',vendors:'Suppliers (test)',businessContacts:'Customer contacts',businessCatalog:'Service price register'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
@@ -16,6 +16,7 @@ let checkoutIntent=['#checkout','#checkout-login'].includes(location.hash)||!!pl
 let cartMode='edit',checkoutSimulation=false,commerceReview=false,retailOperations=false,procurementEnabled=false,paidIvFulfillment=false,staffTimekeeping=false,persistentExpenses=false,persistentRegisters=false;
 let guestRetailEnabled=false,staffCheckinEnabled=false,scheduleEnabled=false,memberTimeSelection=false,scheduleDate='',checkinScanner=null;
 let guestSearch='',guestOffset=0,accountSearch='',accountOffset=0,pickupOrder='',pickupOffset=0,callbackFilter='all',callbackSearch='',callbackOffset=0;
+let workforceDate='',workforceView='week';
 let receptionGeneration=0,receptionTimer=null,receptionController=null,arrivalSnapshot=null;
 function stopCheckinCamera(message){if(checkinScanner){checkinScanner.stop(message);checkinScanner=null;}}
 window.addEventListener('pagehide',()=>{stopCheckinCamera();stopReceptionPolling();});
@@ -46,7 +47,7 @@ function lock(value){busy=value;for(const b of nav.querySelectorAll('button'))b.
 function signout(message='Signed out.'){
  stopCheckinCamera();stopReceptionPolling();$('reception-requests').hidden=true;$('reception-requests-text').textContent='Checking callback queue…';
  if(registeredMember){planIntent=null;cartMode='edit';}checkoutSimulation=false;commerceReview=false;retailOperations=false;procurementEnabled=false;paidIvFulfillment=false;staffTimekeeping=false;persistentExpenses=false;persistentRegisters=false;
- guestSearch=accountSearch=pickupOrder=callbackSearch=businessContactSearch='';guestOffset=accountOffset=pickupOffset=callbackOffset=0;callbackFilter='all';guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=hostedReview;hostedViews=[];hostedDrafts=false;hostedRegisterWrites=false;hostedInvoiceReview=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
+ guestSearch=accountSearch=pickupOrder=callbackSearch=businessContactSearch='';guestOffset=accountOffset=pickupOffset=callbackOffset=0;callbackFilter='all';guestRetailEnabled=false;staffCheckinEnabled=false;scheduleEnabled=false;memberTimeSelection=false;scheduleDate='';workforceDate='';workforceView='week';epoch++;token='';registeredMember=false;role='';view='';pending=null;busy=false;nav.replaceChildren();nav.hidden=true;content.replaceChildren();workspace.hidden=true;login.hidden=hostedReview;hostedViews=[];hostedDrafts=false;hostedRegisterWrites=false;hostedInvoiceReview=false;$('sign-out').hidden=true;$('role-label').textContent='Private workspace preview';$('fixture-token').value='';$('sign-in').disabled=false;retry.hidden=true;for(const id of ['member-login-password','member-signup-password'])$(id).value='';memberLock(false);setStatus(message);
 }
 // Read-only, foreground polling. Never refresh the entire workspace or submit a write.
 function stopReceptionPolling(){
@@ -1207,6 +1208,133 @@ function renderHostedWorkforceRoster(data){
   }
  }
 }
+
+const workforcePath='/api/staff/workforce-calendar';
+function pacificDateTime(value){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));
+ return parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute;
+}
+function calendarField(parent,label,input){const wrap=el('label',label+' ');wrap.className='workforce-field';wrap.append(input);parent.append(wrap);return input;}
+function calendarReview(parent){
+ const note=calendarField(parent,'Review note',timeInput('text','Calendar review note'));note.maxLength=240;
+ const label=el('label','I reviewed the exact invented scheduling or planning evidence. ','guest-optin'),check=el('input');check.type='checkbox';label.prepend(check);parent.append(label);
+ return ()=>{if(!check.checked||!note.value.trim()){setStatus('Review the invented calendar evidence first.');return null;}return {review_note:note.value.trim(),reviewed:true};};
+}
+function calendarWrite(endpoint,body,review){
+ const evidence=review();if(!evidence)return;
+ const payload={...body,request_id:crypto.randomUUID(),...evidence};
+ if(new TextEncoder().encode(JSON.stringify(payload)).length>4096){setStatus('Planning request exceeds the reviewed transport limit. Reduce the number of rules.');return;}
+ beginWrite(workforcePath+endpoint,payload);
+}
+async function calendarHistory(target,path){
+ if(busy||pending)return;const stamp=epoch;lock(true);
+ try{const data=await api(workforcePath+path);if(stamp!==epoch)return;
+  target.replaceChildren(el('h4','Retained revision history'));
+  for(const row of data.records){
+   const result=row.result??{},payload=row.payload??{},state=result.state??payload.state;
+   const item=el('div','','metric');item.append(el('p','Revision '+row.revision+' · '+human(result.status??state?.status??payload.action)),el('p',payload.review_note??result.review_note??'Retained reviewed evidence'));
+   if(result.actor_id)item.append(el('p','Reviewed by '+staffLabel(result.actor_id)));
+   if(result.recorded_at)item.append(el('p',textDate(result.recorded_at)));
+   if(state?.rules)item.append(el('p',state.rules.map(r=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][r.weekday]+' '+r.start+'–'+r.end).join('; ')||'No recurring restrictions'));
+   if(state?.start)item.append(el('p',state.start+' through '+state.end));
+   if(result.starts_at&&result.ends_at)item.append(el('p',pacificDateTime(result.starts_at)+' – '+pacificDateTime(result.ends_at)));
+   target.append(item);
+  }
+  setStatus('Retained calendar history loaded.');
+ }catch(e){if(stamp===epoch){if(e.status===401){signout(errorText(e));return;}setStatus(errorText(e));}}
+ finally{if(stamp===epoch)lock(false);}
+}
+function renderHostedWorkforceCalendar(data){
+ const admin=['owner','manager'].includes(role),staff=data.staff??[],self=data.self_id;
+ const staffName=id=>{const s=staff.find(r=>r.staff_id===id);return (s?.role==='owner'?'Owner':human(s?.role??'staff')+' · '+staffLabel(id))+(id===self?' (you)':'');};
+ const targets=staff.filter(s=>s.active&&s.role!=='owner'&&(admin||s.staff_id===self));
+ const local=(date)=>pacificDateTime(date).replace('T',' ');
+ workforceDate=workforceDate||data.calendar.flat().find(d=>d.date===data.today)?.date||pacificDateTime(new Date()).slice(0,10);
+ const p=panel('Planned workforce calendar');
+ p.append(el('p','Pacific time · Invented staff only. Planned shifts are not worked time, payroll, clinical clearance or actual employee actions. Approved leave is shown separately; cancelled shifts remain in retained records.','fine'));
+ const controls=el('div','','workforce-controls');
+ const date=calendarField(controls,'Calendar date',timeInput('date','Calendar date',workforceDate));
+ const mode=calendarField(controls,'Calendar view',timeSelect('Calendar view',[['week','Weekly'],['month','Monthly']]));mode.value=workforceView;
+ controls.append(action('Show calendar',()=>{if(!date.value)return;workforceDate=date.value;workforceView=mode.value;show('workforceCalendar');}),action('Today',()=>{workforceDate=data.today;workforceView=mode.value;show('workforceCalendar');}));
+ const move=delta=>{const d=new Date(workforceDate+'T00:00:00Z');if(workforceView==='month'){d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+delta);}else d.setUTCDate(d.getUTCDate()+7*delta);workforceDate=d.toISOString().slice(0,10);show('workforceCalendar');};
+ controls.append(action('Previous period',()=>move(-1)),action('Next period',()=>move(1)));p.append(controls);
+ const grid=el('div','','workforce-grid');grid.dataset.calendarView=workforceView;
+ for(const day of data.calendar.flat()){
+  const cell=el('section','','workforce-day');cell.dataset.calendarDay=day.date;if(day.inMonth===false)cell.classList.add('workforce-outside');
+  const heading=new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(day.date+'T00:00:00Z'));
+  cell.append(el('h3',heading));if(!day.shifts.length&&!day.absentStaff.length)cell.append(el('p','No planned shifts','fine'));
+  for(const s of day.shifts)cell.append(el('p',staffName(s.staff_id)+' · '+s.localStart.replace('T',' ')+' – '+s.localEnd.replace('T',' '),'workforce-shift'));
+  for(const id of day.absentStaff)cell.append(el('p',staffName(id)+' · Approved leave','workforce-absence'));
+  grid.append(cell);
+ }
+ p.append(grid);
+ if(admin&&targets.length){
+  const create=panel('Create reviewed shift'),form=el('div','','workforce-form');create.append(form);
+  const target=calendarField(form,'Staff member',timeSelect('Shift staff',targets.map(s=>[s.staff_id,staffName(s.staff_id)])));
+  const start=calendarField(form,'Pacific start',timeInput('datetime-local','Shift start',workforceDate+'T09:00')),end=calendarField(form,'Pacific end',timeInput('datetime-local','Shift end',workforceDate+'T17:00'));
+  const review=calendarReview(form);
+  form.append(action('Create reviewed shift',()=>{if(!start.value||!end.value){setStatus('Enter Pacific shift start and end.');return;}calendarWrite('/shift',{staff_id:target.value,shift_id:crypto.randomUUID(),expected_revision:0,action:'create',local_start:start.value,local_end:end.value},review);}));
+ }
+ const records=panel('Planned shifts and retained cancellations');
+ if(!data.records.length)records.append(el('p','No shift records in this period.'));
+ for(const s of data.records){
+  const row=el('section','','metric workforce-record');row.dataset.calendarShift=s.id;
+  row.append(el('h3',staffName(s.staff_id)),el('p',human(s.status)+' · Revision '+s.revision),el('p',local(s.clock_in)+' – '+local(s.clock_out)));
+  if(admin){
+   const history=el('div');row.append(action('View shift history',()=>calendarHistory(history,'/shift-history?'+new URLSearchParams({shift_id:s.id}))),history);
+   if(s.status==='scheduled'&&pacificDateTime(s.clock_out).slice(0,10)>=data.today&&targets.some(x=>x.staff_id===s.staff_id)){
+    const form=el('div','','workforce-form');row.append(form);
+    const start=calendarField(form,'Pacific start',timeInput('datetime-local','Edited shift start',pacificDateTime(s.clock_in))),end=calendarField(form,'Pacific end',timeInput('datetime-local','Edited shift end',pacificDateTime(s.clock_out))),review=calendarReview(form);
+    const common={staff_id:s.staff_id,shift_id:s.id,expected_revision:s.revision};
+    form.append(action('Save reviewed shift edit',()=>{if(start.value&&end.value)calendarWrite('/shift',{...common,action:'edit',local_start:start.value,local_end:end.value},review);else setStatus('Enter Pacific shift start and end.');}),action('Cancel reviewed shift',()=>calendarWrite('/shift',{...common,action:'cancel',local_start:null,local_end:null},review)));
+   }
+  }
+  records.append(row);
+ }
+ const availability=panel('Recurring availability');
+ availability.append(el('p','No rules means no recurring restriction, not proof of clinical capacity. Saving replaces the complete reviewed rule set; prior revisions remain.','fine'));
+ for(const s of staff.filter(s=>s.role!=='owner'&&(admin||s.staff_id===self))){
+  const current=data.availability.find(r=>r.staff_id===s.staff_id),row=el('section','','metric workforce-record');row.dataset.calendarAvailability=s.staff_id;
+  row.append(el('h3',staffName(s.staff_id)),el('p','Revision '+(current?.revision??0)+(s.active?'':' · Inactive (history only)')));
+  const history=el('div');
+  if(current)row.append(action('View availability history',()=>calendarHistory(history,'/planning-history?'+new URLSearchParams({kind:'availability',record_id:current.id}))),history);
+  if(!s.active){row.append(el('p',(current?.rules??[]).map(r=>r.weekday+': '+r.start+'–'+r.end).join('; ')||'No rules'));availability.append(row);continue;}
+  const form=el('div','','workforce-form'),list=el('div');row.append(form);form.append(list);
+  const addRule=(r={weekday:1,start:'09:00',end:'17:00'})=>{
+   if(list.children.length>=100){setStatus('Maximum 100 recurring rules.');return;}
+   const line=el('div','','workforce-rule'),weekday=calendarField(line,'Weekday',timeSelect('Availability weekday',[['0','Sunday'],['1','Monday'],['2','Tuesday'],['3','Wednesday'],['4','Thursday'],['5','Friday'],['6','Saturday']]));weekday.value=String(r.weekday);
+   calendarField(line,'Start (HH:MM)',timeInput('time','Availability start',r.start));const end=calendarField(line,'End (HH:MM or 24:00)',timeInput('text','Availability end',r.end));end.maxLength=5;
+   line.append(action('Remove availability rule',()=>line.remove()));list.append(line);
+  };
+  for(const r of current?.rules??[])addRule(r);
+  form.append(action('Add availability rule',()=>addRule()));const review=calendarReview(form);
+  form.append(action('Save reviewed availability',()=>{
+   const rules=[...list.children].map(line=>{const [weekday,start,end]=line.querySelectorAll('select,input');return {staff_id:s.staff_id,weekday:Number(weekday.value),start:start.value,end:end.value};});
+   calendarWrite('/planning',{staff_id:s.staff_id,record_id:s.staff_id,expected_revision:current?.revision??0,action:'availability_replace',state:{rules}},review);
+  }));availability.append(row);
+ }
+ const leave=panel('Leave requests and independent review');
+ if(role!=='owner'&&targets.some(s=>s.staff_id===self)){
+  const form=el('div','','workforce-form');leave.append(form);
+  const start=calendarField(form,'First day',timeInput('date','Leave start',data.today)),end=calendarField(form,'Last day (inclusive)',timeInput('date','Leave end',data.today)),review=calendarReview(form);
+  form.append(action('Submit reviewed leave request',()=>{if(!start.value||!end.value){setStatus('Enter both leave dates.');return;}calendarWrite('/planning',{staff_id:self,record_id:crypto.randomUUID(),expected_revision:0,action:'leave_request',state:{start:start.value,end:end.value}},review);}));
+ }
+ if(!data.leave.length)leave.append(el('p','No retained leave requests.'));
+ for(const r of data.leave){
+  const row=el('section','','metric workforce-record');row.dataset.calendarLeave=r.id;
+  row.append(el('h3',staffName(r.staff_id)),el('p',r.start+' through '+r.end+' · '+human(r.status)+' · Revision '+r.revision));
+  const history=el('div');row.append(action('View leave history',()=>calendarHistory(history,'/planning-history?'+new URLSearchParams({kind:'leave',record_id:r.id}))),history);
+  const target=staff.find(s=>s.staff_id===r.staff_id);
+  if(admin&&r.staff_id!==self&&target?.active&&(role==='owner'||target.role!=='manager')&&r.status==='pending'&&r.end>=data.today){
+   const form=el('div','','workforce-form'),review=calendarReview(form);row.append(form);
+   const decide=status=>calendarWrite('/planning',{staff_id:r.staff_id,record_id:r.id,expected_revision:r.revision,action:'leave_decide',state:{status}},review);
+   if(r.start>=data.today)form.append(action('Approve reviewed leave',()=>decide('approved')));
+   form.append(action('Reject reviewed leave',()=>decide('rejected')));
+  }
+  leave.append(row);
+ }
+}
+
 function renderHostedRegisteredIv(data){
  const p=panel('Registered IV review rehearsal');
  p.append(el('p','Invented cases only. Financial settlement and arrival are not clinical clearance. No treatment, actual clinical authorization, redemption or payment is enabled.','fine'));
@@ -1691,6 +1819,7 @@ function renderMedicationScan(){
 async function showHosted(name){
  if(name==='medicationScan')return {render:renderMedicationScan};
  if(name==='workforceRoster'){const data=await api('/api/staff/roster');return {render:()=>renderHostedWorkforceRoster(data)};}
+ if(name==='workforceCalendar'){const data=await api(workforcePath+'?'+new URLSearchParams({date:workforceDate||pacificDateTime(new Date()).slice(0,10),view:workforceView}));return {render:()=>renderHostedWorkforceCalendar(data)};}
  if(name==='paidIv'){const data=await api('/api/clinician/registered-iv');return {render:()=>renderHostedRegisteredIv(data)};}
  if(name==='customers'){const data=await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset}));return {render:()=>renderCustomers(data)};}
  if(name==='guestHistory'){const {history}=await api('/api/member/guest-retail');return {render:()=>{renderHostedGuestHistory(history);renderGuestPaidHistory(history);}};}
@@ -1763,7 +1892,7 @@ async function show(name,message=''){
  }catch(e){if(stamp!==epoch)return;if(e.status===401){signout(errorText(e));return;}content.replaceChildren();setStatus(errorText(e));}
  finally{if(stamp===epoch)lock(false);}
 }
-const canSubmitWrite=path=>role==='owner'||hostedReview&&role==='member'&&path==='/api/member/membership/cancel-period'||hostedReview&&role==='manager'&&hostedRegisterWrites&&typeof path==='string'&&/^\/api\/business\/tasks(?:\/[0-9a-f-]+\/(?:transition|reassign))?$/.test(path);
+const canSubmitWrite=path=>hostedReview&&hostedViews.includes('workforceCalendar')&&['owner','manager','clinician','ma'].includes(role)&&view==='workforceCalendar'&&['/api/staff/workforce-calendar/shift','/api/staff/workforce-calendar/planning'].includes(path)||role==='owner'||hostedReview&&role==='member'&&path==='/api/member/membership/cancel-period'||hostedReview&&role==='manager'&&hostedRegisterWrites&&typeof path==='string'&&/^\/api\/business\/tasks(?:\/[0-9a-f-]+\/(?:transition|reassign))?$/.test(path);
 function beginWrite(path,body){if(!canSubmitWrite(path)||busy||pending)return;pending={path,body,key:crypto.randomUUID()};submitWrite();}
 async function submitWrite(){
  if(busy||!pending||!canSubmitWrite(pending.path))return;
@@ -1788,7 +1917,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','paidIv','workforceRoster','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
+ if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','paidIv','workforceRoster','workforceCalendar','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;procurementEnabled=session.procurementEnabled===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;persistentRegisters=session.persistentRegisters===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+(hostedReview?' · protected review session':' · synthetic session');nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}
