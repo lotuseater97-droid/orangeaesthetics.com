@@ -1,0 +1,76 @@
+// Actual disposable PostgreSQL valuation: distinguish used, physical waste, shortage and remaining value.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {startDisposablePostgres} from '../../db/local-postgres-fixture.mjs';
+import {medicationCatalogGrantPlan} from '../../db/hosted-review/medication-catalog-runtime-grants.mjs';
+import {medicationReceivingGrantPlan} from '../../db/hosted-review/medication-receiving-runtime-grants.mjs';
+import {medicationLifecycleGrantPlan} from '../../db/hosted-review/medication-lifecycle-runtime-grants.mjs';
+import {medicationLotRecallGrantPlan} from '../../db/hosted-review/medication-lot-recall-runtime-grants.mjs';
+import {medicationCorrectionGrantPlan} from '../../db/hosted-review/medication-correction-runtime-grants.mjs';
+import {medicationPhysicalCountGrantPlan} from '../../db/hosted-review/medication-physical-count-runtime-grants.mjs';
+import {medicationValuationGrantPlan} from '../../db/hosted-review/medication-valuation-runtime-grants.mjs';
+import {createHostedMedicationCatalog} from '../../lib/hosted-medication-catalog.mjs';
+import {createHostedMedicationReceiving} from '../../lib/hosted-medication-receiving.mjs';
+import {createHostedMedicationLifecycle} from '../../lib/hosted-medication-lifecycle.mjs';
+import {createHostedMedicationLotRecall} from '../../lib/hosted-medication-lot-recall.mjs';
+import {createHostedMedicationCorrection} from '../../lib/hosted-medication-correction.mjs';
+import {createHostedMedicationPhysicalCount} from '../../lib/hosted-medication-physical-count.mjs';
+import {createHostedMedicationValuation} from '../../lib/hosted-medication-valuation.mjs';
+import {createPostgresTransactionRunner} from '../../lib/postgres-transaction-runner.mjs';
+import {seedHostedOperationalFixture} from './hosted-operational-fixture.mjs';
+test('medication valuation separates physical waste and shortages and retains conservative stock alerts without financial postings',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',medicationCatalog:true});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid'}),q=db.query,org=f.ids.org;let now=Date.now();const config={db,organizationId:org,now:()=>now};
+ assert.throws(()=>createHostedMedicationValuation(config),TypeError);
+ assert.throws(()=>medicationValuationGrantPlan({roleName:db.medicationCatalogRole,organizationId:org}),TypeError);
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{
+  for(const [plan,flag] of [[medicationCatalogGrantPlan,'allowSyntheticMedicationCatalog'],[medicationReceivingGrantPlan,'allowSyntheticMedicationReceiving'],[medicationLifecycleGrantPlan,'allowSyntheticMedicationLifecycle'],[medicationLotRecallGrantPlan,'allowSyntheticMedicationLotRecall'],[medicationCorrectionGrantPlan,'allowSyntheticMedicationCorrection'],[medicationPhysicalCountGrantPlan,'allowSyntheticMedicationPhysicalCount'],[medicationValuationGrantPlan,'allowSyntheticMedicationValuation']])
+   for(const sql of plan({roleName:db.medicationCatalogRole,organizationId:org,[flag]:true}))await query(sql);
+ });
+ const owner={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true},manager={...owner,user_id:f.ids.ma,role:'manager'},clinician={...owner,user_id:f.ids.clinician,role:'clinician'},employee={...owner,user_id:f.ids.medicalAssistant,role:'ma'};
+ const item=randomUUID(),vendor=randomUUID();
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Invented valuation vendor')",[vendor,org]);
+ await q("INSERT INTO public.oa_inventory_items(id,organization_id,sku,description,reorder_threshold) VALUES($1,$2,'FIXTURE-MED-VALUE','Invented valuation item',1)",[item,org]);
+ const catalog=createHostedMedicationCatalog({...config,allowSyntheticMedicationCatalog:true}),receiving=createHostedMedicationReceiving({...config,allowSyntheticMedicationReceiving:true}),life=createHostedMedicationLifecycle({...config,allowSyntheticMedicationLifecycle:true}),recall=createHostedMedicationLotRecall({...config,allowSyntheticMedicationLotRecall:true}),correction=createHostedMedicationCorrection({...config,allowSyntheticMedicationCorrection:true}),physical=createHostedMedicationPhysicalCount({...config,allowSyntheticMedicationPhysicalCount:true}),valuation=createHostedMedicationValuation({...config,allowSyntheticMedicationValuation:true});
+ const approveCatalog=(actor,action,revision,evidence={})=>catalog.change(actor,{item_id:item,request_id:randomUUID(),expected_revision:revision,action,evidence,reviewed:true});
+ await approveCatalog(owner,'propose',0,{vendor_id:vendor,label_ref:'fixture-label-valuation',supplier_code:'FIXTURE-MED-VALUE',gtin:null,container_type:'mdv',unit:'microliter',quantity_units:10000});await approveCatalog(manager,'approve',1);
+ const receipt=(lot,total,days)=>receiving.receive(owner,{item_id:item,request_id:randomUUID(),catalog_revision:2,receipt_ref:'fixture-receipt-'+randomUUID(),lot,expires_on:new Date(now+90*86400000).toISOString().slice(0,10),bud_at:new Date(now+days*86400000).toISOString(),storage_ref:'fixture-storage-a',serials:[null],total_cost_cents:total,expense_id:null,reviewed:true});
+ const a=(await receipt('FIXTURE-LOT-A',1001,5)).containers[0].qr,b=(await receipt('FIXTURE-LOT-B',500,60)).containers[0].qr,c=(await receipt('FIXTURE-LOT-C',null,60)).containers[0].qr,d=(await receipt('FIXTURE-LOT-D',0,60)).containers[0].qr;
+ const ev=(qr,action,expected_revision,patch={})=>({qr,action,expected_revision,request_id:randomUUID(),quantity_units:null,unit:null,discard_at:null,policy_ref:null,session_ref:null,reason_ref:'fixture-event-valuation',reviewed:true,...patch});
+ const open=qr=>ev(qr,'open',0,{discard_at:new Date(now+60000).toISOString(),policy_ref:'fixture-policy-invented',session_ref:'fixture-session-invented'});
+ await life.change(clinician,open(a));await life.change(clinician,ev(a,'use',1,{quantity_units:2500,unit:'microliter',session_ref:'fixture-session-invented'}));await life.change(clinician,ev(a,'waste',2,{quantity_units:1000,unit:'microliter'}));await life.change(owner,ev(a,'quarantine',3));
+ const shortage=(qr,rev,observed_remaining)=>({qr,count_id:randomUUID(),request_id:randomUUID(),expected_container_revision:rev,action:'propose',observed_remaining,unit:'microliter',source_ref:'fixture-count-valuation',reviewed:true});
+ const decision=p=>({...p,request_id:randomUUID(),action:'approve'});
+ const first=shortage(a,4,4000);await physical.change(owner,first);await physical.change(manager,decision(first));
+ await life.change(owner,ev(b,'discard',0));await recall.record(owner,{item_id:item,request_id:randomUUID(),catalog_revision:2,lot:'FIXTURE-LOT-C',source_ref:'fixture-recall-valuation',reviewed:true});
+ const before=await valuation.read(owner,item);
+ assert.equal(before.integrity_ok,true);assert.equal(before.canonical_stock_count,3);assert.equal(before.physical_remaining_count,3);assert.equal(before.unheld_unopened_count,1);assert.equal(before.held_count,2);
+ assert.equal(before.alerts.reorder_review_needed,true);assert.equal(before.alerts.recalled_physical_count,1);assert.equal(before.alerts.expiry_review_count,1);assert.equal(before.alerts.automatic_purchase,false);
+ assert.deepEqual(before.quantity_groups,[{catalog_revision:2,unit:'microliter',received_units:40000,remaining_units:24000,used_units:2500,physical_waste_units:11000,shortage_units:2500}]);
+ assert.equal(before.valuation.known_acquisition_cents,1501);assert.equal(before.valuation.known_used_cents,250);assert.equal(before.valuation.known_physical_waste_cents,600);assert.equal(before.valuation.known_shortage_cents,250);assert.equal(before.valuation.known_remaining_cents,401);
+ assert.equal(before.valuation.acquisition_cents,null);assert.equal(before.valuation.remaining_cents,null);assert.equal(before.valuation.physical_waste_cents,600);
+ assert.equal(Object.hasOwn(await valuation.read(employee,item),'valuation'),false);assert.equal((await valuation.read(clinician,item)).clinical_use_enabled,false);
+ for(const actor of [{...owner,mfaVerified:false},{...owner,organization_id:f.ids.other},{...employee,role:'owner'}])await assert.rejects(()=>valuation.read(actor,item),{code:'FORBIDDEN'});
+ await assert.rejects(()=>valuation.read(owner,randomUUID()),{code:'NOT_FOUND'});
+ // A correction reclassifies used/waste, not physical loss; retained shortage cost stays fixed.
+ const p={qr:a,correction_id:randomUUID(),request_id:randomUUID(),target_revision:2,expected_container_revision:5,action:'propose',corrected_used:2000,corrected_wasted:500,unit:'microliter',reason_ref:'fixture-correction-valuation',reviewed:true};
+ await correction.change(owner,p);assert.equal((await valuation.read(owner,item)).alerts.pending_review_count,1);
+ await correction.change(manager,decision(p));
+ let report=await valuation.read(owner,item);assert.equal(report.valuation.known_used_cents,200);assert.equal(report.valuation.known_physical_waste_cents,650);assert.equal(report.valuation.known_shortage_cents,250);assert.equal(report.valuation.known_remaining_cents,401);
+ const last=shortage(a,6,0);await physical.change(owner,last);await physical.change(manager,decision(last));report=await valuation.read(owner,item);
+ assert.equal(report.counts.missing_containers,1);assert.equal(report.valuation.known_shortage_cents,651);assert.equal(report.valuation.known_remaining_cents,0);assert.equal(report.canonical_stock_count,2);
+ // Unknown loss remains unknown, not a fabricated zero-dollar cost.
+ await life.change(owner,ev(c,'quarantine',0));const unknown=shortage(c,1,9000);await physical.change(owner,unknown);await physical.change(manager,decision(unknown));
+ report=await valuation.read(owner,item);assert.equal(report.valuation.shortage_cents,null);assert.equal(report.valuation.known_shortage_cents,651);assert.equal(report.valuation.known_remaining_cents,0);
+ now+=61*86400000;report=await valuation.read(owner,item);assert.equal(report.alerts.deadline_passed_count,2);assert.equal(report.unheld_unopened_count,0);
+ await approveCatalog(owner,'retire',2);report=await valuation.read(owner,item);assert.equal(report.alerts.catalog_review_needed,true);assert.equal(report.alerts.reorder_review_needed,false);
+ const stock=(await q('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n;
+ await valuation.read(owner,item);assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,stock);
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,0);assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+ await q("INSERT INTO public.oa_inventory_movements(organization_id,item_id,quantity_delta,reason) VALUES($1,$2,1,'fixture-unlinked')",[org,item]);report=await valuation.read(owner,item);assert.equal(report.integrity_ok,false);assert.equal(report.valuation,null);assert.equal(report.alerts.inventory_discrepancy,true);assert.equal(report.alerts.reorder_review_needed,false);
+ const fn='oa_private.read_medication_valuation(uuid,uuid,timestamptz)',oid=(await q("SELECT $1::regprocedure::oid AS f",[fn])).rows[0].f;
+ for(const pool of [db.runtimePool,db.checkinPool,db.historyPool,db.retailPool,db.timePool,db.businessPool,db.businessWritePool])assert.equal((await pool.query("SELECT has_function_privilege(current_user,$1::oid,'EXECUTE') AS w",[oid])).rows[0].w,false);
+ for(const role of ['anon','authenticated'])await assert.rejects(()=>db.asBrowserRole(role,run=>run('SELECT oa_private.read_medication_valuation($1,$2,$3)',[owner.user_id,item,new Date(now)])),{code:'42501'});
+ await q("UPDATE public.oa_team_members SET active=false WHERE organization_id=$1 AND user_id=$2",[org,manager.user_id]);await assert.rejects(()=>valuation.read(manager,item),{code:'FORBIDDEN'});
+});
