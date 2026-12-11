@@ -1,0 +1,101 @@
+name: Receptionist full-symbol CTC and expanded utterance learning
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_full_hybrid_*.py'
+      - '.github/workflows/receptionist-own-full-hybrid.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install CPU-only training utilities
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_full_hybrid_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-more-shards
+          run-id: 48511275792
+          github-token: ${{ github.token }}
+          path: /tmp/oa-extension
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrase
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-en
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-es
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-alignment-training
+          run-id: 48690860971
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-en
+          run-id: 48691023802
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v2
+      - name: Learn full-symbol CTC alongside retained AR, complete English v2 and bilingual replay
+        timeout-minutes: 55
+        run: python app/receptionist/oa_full_hybrid_train.py --synthetic --base /tmp/oa-base --extension /tmp/oa-extension --phrase /tmp/oa-phrase --plan /tmp/oa-plan --en_expansion /tmp/oa-en-expanded --es_expansion /tmp/oa-es-expanded --en_v2 /tmp/oa-en-v2 --prior /tmp/oa-prior --guided /tmp/oa-guided --out /tmp/oa-hybrid
+      - name: Evaluate complete decoded questions through unchanged V4
+        run: node app/receptionist/oa_question_dialogue_eval.mjs --synthetic /tmp/oa-v4/model.json /tmp/oa-hybrid/before.json /tmp/oa-hybrid/after.json /tmp/oa-hybrid/question-dialogue.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-full-hybrid-training
+          path: /tmp/oa-hybrid/
+          retention-days: 14
+          if-no-files-found: warn
