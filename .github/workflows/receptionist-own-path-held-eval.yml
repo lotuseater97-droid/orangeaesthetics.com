@@ -1,0 +1,50 @@
+name: Receptionist path model frozen novel acoustic evaluation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_path_held_eval.py'
+      - '.github/workflows/receptionist-own-path-held-eval.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evaluate:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-ctc-path-training
+          run-id: 48738450290
+          github-token: ${{ github.token }}
+          path: /tmp/oa-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es
+      - run: python app/receptionist/oa_path_held_eval.py --synthetic --model /tmp/oa-model --en /tmp/oa-en --es /tmp/oa-es --out /tmp/oa-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-path-frozen-challenge
+          path: /tmp/oa-eval/
+          retention-days: 14
+          if-no-files-found: warn
