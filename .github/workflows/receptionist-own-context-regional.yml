@@ -3,9 +3,12 @@ on:
   push:
     branches: ['feature/receptionist']
     paths:
-      - 'app/receptionist/oa_context_regional_*'
+      - 'app/receptionist/oa_context_regional_model.mjs'
+      - 'app/receptionist/oa_context_regional_data.mjs'
+      - 'app/receptionist/oa_context_regional_train.py'
+      - 'app/receptionist/oa_context_regional_eval.mjs'
+      - 'app/receptionist/oa_context_regional_probe.mjs'
       - 'app/receptionist/tests/own-context-regional.test.mjs'
-      - '.github/workflows/receptionist-own-context-regional.yml'
   workflow_dispatch:
 permissions:
   contents: read
