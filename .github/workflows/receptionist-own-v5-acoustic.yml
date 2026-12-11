@@ -1,0 +1,182 @@
+name: Receptionist hierarchical v5 native-channel and termination learning
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_v5_acoustic_*.py'
+      - '.github/workflows/receptionist-own-v5-acoustic.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-v5-hierarchical-learning
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require exact successful v5 corpus and hierarchical acoustic sources
+        timeout-minutes: 75
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,os,time,urllib.request
+          sources={48748604393:"7eceb41cb5e767bc243a2091761b8493c6a8b8be",48743385671:"30776d3b16e661a9c1c63c0e92552757cb8ebe56"}
+          for _ in range(140):
+              pending=False
+              for run,sha in sources.items():
+                  url="https://api.github.com/repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+str(run)
+                  req=urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json"})
+                  with urllib.request.urlopen(req,timeout=20) as f:r=json.load(f)
+                  if r["head_sha"]!=sha or r["head_branch"]!="feature/receptionist":raise ValueError("Changed exact source")
+                  if r["status"]=="completed":
+                      if r["conclusion"]!="success":raise ValueError("Source failed; retain partial separately")
+                  else:pending=True
+              if not pending:break
+              time.sleep(30)
+          else:raise TimeoutError("Sources not completed within bounded dependency window")
+          PY
+      - name: Install CPU-only training utilities
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - run: python app/receptionist/oa_v4_acoustic_tests.py && python app/receptionist/oa_context_listener_tests.py && python app/receptionist/oa_v5_acoustic_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-native-corpus
+          run-id: 48519902774
+          github-token: ${{ github.token }}
+          path: /tmp/oa-phrase
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: /tmp/oa-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-en
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-es
+          run-id: 48688514241
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-en
+          run-id: 48691023802
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-full-question-expansion-v2-es-recovered
+          run-id: 48695288872
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-expand-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-expand-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-challenge-es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-training-shards
+          run-id: 48508647415
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sequence-more-shards
+          run-id: 48511275792
+          github-token: ${{ github.token }}
+          path: /tmp/oa-extension
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-en
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-en-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-es
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-es-v5
+      - name: Train hierarchical listener on all v4 and v5 train conditions
+        timeout-minutes: 205
+        run: python app/receptionist/oa_v5_acoustic_train.py --synthetic --base /tmp/oa-base --extension /tmp/oa-extension --phrase /tmp/oa-phrase --plan /tmp/oa-plan --en_expansion /tmp/oa-en-expanded --es_expansion /tmp/oa-es-expanded --en_v2 /tmp/oa-en-v2 --es_v2 /tmp/oa-es-v2 --en_v3 /tmp/oa-en-v3 --es_v3 /tmp/oa-es-v3 --en_v4 /tmp/oa-en-v4 --es_v4 /tmp/oa-es-v4 --en_v5 /tmp/oa-en-v5 --es_v5 /tmp/oa-es-v5 --challenge_en /tmp/oa-challenge-en --challenge_es /tmp/oa-challenge-es --prior /tmp/oa-prior --guided /tmp/oa-guided --out /tmp/oa-v5-acoustic
+      - name: Compare decoded questions through unchanged V4 text model
+        run: node app/receptionist/oa_question_dialogue_eval.mjs --synthetic /tmp/oa-v4/model.json /tmp/oa-v5-acoustic/before.json /tmp/oa-v5-acoustic/after.json /tmp/oa-v5-acoustic/question-dialogue.json
+      - name: Compare frozen unfamiliar PCM after actual learning
+        run: python app/receptionist/oa_context_listener_eval.py --synthetic --prior /tmp/oa-prior --candidate /tmp/oa-v5-acoustic --en /tmp/oa-challenge-en --es /tmp/oa-challenge-es --out /tmp/oa-v5-acoustic/frozen-challenge.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-v5-acoustic-training
+          path: /tmp/oa-v5-acoustic/
+          retention-days: 14
+          if-no-files-found: warn
