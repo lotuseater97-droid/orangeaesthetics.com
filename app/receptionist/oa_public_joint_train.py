@@ -2,7 +2,7 @@
 import argparse,copy,json,math,time
 from pathlib import Path
 from oa_human_asr_train import (Adapter,load_base,torch,nn,np,digest,BASE,CHECK,GUIDED,SEED,LANGS,ALPHABET,CHALLENGE_PIN,V4_PIN,V5_PIN,prior_exclusions,write)
-from oa_public_selected_corpus import build_selected,store_identity,PILOT_CORPUS
+from oa_public_selected_corpus import build_selected,store_identity,PILOT_CORPUS,verify_derived_report
 from oa_public_feature_store import Reader
 from oa_public_resume_state import init,draw,restore
 from oa_public_joint_model import Joint,Pieces,pieces_from_train,objective,evaluate_joint
@@ -31,7 +31,10 @@ def main():
         link=json.loads((a.phase1/"feature-store-link.json").read_text(encoding="utf8"))
         reader=Reader(a.store,store_identity(a.sources,m["tokens"],blocked),m["tokens"],link["indexSha256"])
     else:reader=build_selected(a.pilot,a.sources,a.cache,a.store,m["tokens"],blocked)
-    if digest(a.store/"corpus-manifest.json")!=PILOT_CORPUS:raise ValueError("Changed selected dataset")
+    old_report=json.loads((a.pilot/"corpus-manifest.json").read_text(encoding="utf8"))
+    differences=verify_derived_report(reader.report,old_report)
+    derived_sha=digest(a.store/"corpus-manifest.json")
+    (a.out/"pilot-corpus-manifest.json").write_bytes((a.pilot/"corpus-manifest.json").read_bytes())
     groups=reader.groups;store_hash=digest(a.store/"index.json")
     write(a.out/"feature-store-link.json",{"indexSha256":store_hash,"identity":reader.index["identity"]})
     # Preserve the complete provenance and checksum index. Multi-GB features
@@ -51,7 +54,7 @@ def main():
     net=Joint(adapter,pieces)
     opt.param_groups[0]["lr"]=.00020
     opt.add_param_group({"params":net.new_parameters(),"lr":.00035})
-    expected.update({"initialPilotWeightsSha256":PILOT_WEIGHT,"initialPilotCheckpointSha256":PILOT_CHECKPOINT,"subwordsSha256":vocabulary,"storeIndexSha256":store_hash,"trainingPhase":"joint-grapheme-subword-raw-residual-v1"})
+    expected.update({"corpusManifestSha256":derived_sha,"pilotCorpusManifestSha256":PILOT_CORPUS,"initialPilotWeightsSha256":PILOT_WEIGHT,"initialPilotCheckpointSha256":PILOT_CHECKPOINT,"subwordsSha256":vocabulary,"storeIndexSha256":store_hash,"trainingPhase":"joint-grapheme-subword-raw-residual-v1"})
     if a.phase1:
         first,rng,decks,seen=restore(a.phase1/"adapter-checkpoint.pt",net,opt,expected,sizes,SEED,END2,store_hash)
         if first!=END1 or digest(a.phase1/"subwords.json")!=vocabulary:raise ValueError("Changed phase1 state")
@@ -80,7 +83,7 @@ def main():
     save(end);torch.save(net.state_dict(),a.out/"joint-weights.pt")
     after=evaluate_joint(base,net,pieces,groups)
     write(a.out/"after.json",after)
-    result={**expected,"synthetic":False,"promotionAllowed":False,"resumedAt":first,"step":end,"additionalSteps":end-first,"totalAdditionalFromPilot":end-PILOT_STEP,"jointWeightsSha256":digest(a.out/"joint-weights.pt"),"adapterCheckpointSha256":digest(a.out/"adapter-checkpoint.pt"),"parameters":sum(p.numel() for p in net.parameters()),"originalCorpusHours":{l:reader.report["selected"][l+":train"]["hours"] for l in LANGS},"stageDistinctRows":{l:len(used[l]) for l in LANGS},"stageDistinctHours":{l:sum(groups[(l,"train")][i][4]["seconds"] for i in used[l])/3600 for l in LANGS},"before":before,"after":after,"testReserved":True,"elapsedSeconds":round(time.perf_counter()-start,2),"limitation":"Same verified public audiobook corpus; no additional distinct hours. Separate grapheme/subword greedy outputs; no held/test learning or clinic-call acceptance. Feature payload reused within job; exact reconstruction receipts retained, not multi-GB durable cache."}
+    result={**expected,"synthetic":False,"promotionAllowed":False,"resumedAt":first,"step":end,"additionalSteps":end-first,"totalAdditionalFromPilot":end-PILOT_STEP,"jointWeightsSha256":digest(a.out/"joint-weights.pt"),"adapterCheckpointSha256":digest(a.out/"adapter-checkpoint.pt"),"parameters":sum(p.numel() for p in net.parameters()),"featureHashDifferences":differences,"bitwisePilotFeatureReplay":not any(differences.values()),"originalCorpusHours":{l:reader.report["selected"][l+":train"]["hours"] for l in LANGS},"stageDistinctRows":{l:len(used[l]) for l in LANGS},"stageDistinctHours":{l:sum(groups[(l,"train")][i][4]["seconds"] for i in used[l])/3600 for l in LANGS},"before":before,"after":after,"testReserved":True,"elapsedSeconds":round(time.perf_counter()-start,2),"limitation":"Same verified original recordings/transcripts, newly sealed feature derivation. Exact pilot optimizer restoration, not bitwise pilot feature replay if hashes differ; phase2 must use identical sealed phase1 store. No additional distinct hours. Separate grapheme/subword greedy outputs; no held/test learning or clinic-call acceptance. Feature payload reused within job; exact reconstruction receipts retained, not multi-GB durable cache."}
     write(a.out/"manifest.json",result)
     print("OA_PUBLIC_JOINT_RESULT "+json.dumps(result),flush=True)
 if __name__=="__main__":main()

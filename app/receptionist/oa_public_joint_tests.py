@@ -2,8 +2,20 @@ import unittest
 from oa_public_joint_model import Joint,Pieces,pieces_from_train,torch,nn,ctc
 from oa_human_asr_train import Adapter,WIDTH,BANDS
 from oa_human_corpus import ALPHABET,ids
+from oa_public_selected_corpus import derived_record,verify_derived_report,PILOT_CORPUS
+from oa_sequence import np
 
 class Tests(unittest.TestCase):
+    def test_immutable_original_feature_receipts(self):
+        r={"featureSha256":"old-clean","telephoneFeatureSha256":None,"weakPhoneAvailable":False,"pcmSha256":"exact-pcm","id":"exact-row"}
+        f=np.zeros((40,40),dtype="<f4")
+        n=derived_record(r,f,None,ids("hi"),[])
+        old={"records":[r],"sourceManifestSha256":"fixed"}
+        d={**old,"records":[n],"pilotCorpusManifestSha256":PILOT_CORPUS,"featureDerivation":"same-source-recomputed-v2","recomputedHashDifferences":{"clean":1,"telephone":0}}
+        self.assertEqual(verify_derived_report(d,old),{"clean":1,"telephone":0})
+        self.assertEqual(r["featureSha256"],"old-clean")
+        d["records"][0]["pcmSha256"]="changed"
+        with self.assertRaises(ValueError):verify_derived_report(d,old)
     def test_train_only_pieces_and_roundtrip(self):
         groups={("en","train"):[(None,None,ids("the green tree"),[],{})],("es","train"):[(None,None,ids("la niña mañana"),[],{})],("en","validation"):[(None,None,ids("zzzzzz"),[],{})]}
         table=pieces_from_train(groups);p=Pieces(table)
