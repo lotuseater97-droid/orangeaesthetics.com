@@ -277,6 +277,35 @@ try{
    await owner.getByText('Review supplier receipt matching',{exact:true}).click();const releaseMatch=owner.locator('details').filter({has:owner.getByText('Release supplier match '+supplierExpense.slice(-8)+' · $20.00',{exact:true})}).last();
    await releaseMatch.locator('summary').click();await releaseMatch.getByLabel('Invented accounting review note').fill('Reviewed invented supplier release');await releaseMatch.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
    await releaseMatch.getByRole('button',{name:'Release reviewed supplier match',exact:true}).click();await wait(owner,'Synthetic action saved.');assert.match(await owner.locator('#content').innerText(),/Matched supplier expenses\s*\$0\.00/);
+   // Complete a prior invented workweek through the same protected session transport.
+   const priorClock=clock,week='2026-11-30',staffId=f.ids.ma,sheetId=randomUUID();
+   const postOptions=body=>({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+   assert.equal(await status(owner,'/api/owner/time/rate',postOptions({staff_id:staffId,request_id:randomUUID(),effective_date:week,hourly_cents:2000,reason:'Reviewed invented hourly rate'})),200);
+   clock=Date.parse('2026-12-01T16:00:00Z');
+   assert.equal(await status(manager,'/api/staff/time/clock',postOptions({action:'in',request_id:randomUUID(),off_duty_reviewed:false})),200);
+   clock+=3600000;
+   assert.equal(await status(manager,'/api/staff/time/clock',postOptions({action:'out',request_id:randomUUID(),off_duty_reviewed:false})),200);
+   clock=Date.parse('2026-12-07T16:00:00Z');
+   assert.equal(await status(manager,'/api/staff/time/submit',postOptions({week_start:week,request_id:sheetId})),200);
+   assert.equal(await status(owner,'/api/owner/time/decide',postOptions({id:sheetId,request_id:randomUUID(),decision:'approved',note:'Reviewed invented weekly wage evidence',meal_premium_days:0,rest_premium_days:0,reviewed:true})),200);
+   clock=priorClock;
+   const payrollExpense=(await db.query("INSERT INTO public.oa_expenses(organization_id,category,amount_cents,incurred_on,status) VALUES($1,'gross_payroll',2000,'2026-12-07','approved') RETURNING id",[f.ids.org])).rows[0].id;
+   await go(owner,'overview');await owner.getByText('Review payroll expense matching',{exact:true}).click();
+   const payrollControls=owner.locator('details').filter({has:owner.getByText('Review payroll expense matching',{exact:true})}).first();
+   await payrollControls.getByLabel('Payroll match week beginning Monday').fill(week);
+   await payrollControls.getByLabel('Gross payroll expense to match').selectOption(payrollExpense);
+   await payrollControls.getByRole('button',{name:'Load reviewed weekly gross',exact:true}).click();await wait(owner,'Weekly gross loaded.');
+   assert.match(await payrollControls.innerText(),/Current approved gross: \$20\.00/);
+   await payrollControls.getByLabel('Invented accounting review note').fill('Reviewed invented payroll expense match');
+   await payrollControls.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
+   await payrollControls.getByRole('button',{name:'Save reviewed payroll match',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   assert.match(await owner.locator('#content').innerText(),/Matched gross payroll expenses\s*\$20\.00/);
+   await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'overview');
+   assert.match(await owner.locator('#content').innerText(),/Matched gross payroll expenses\s*\$20\.00/);
+   assert.equal(await status(owner,'/api/owner/time/reopen',postOptions({id:sheetId,request_id:randomUUID(),note:'Reviewed invented premium correction',reviewed:true})),200);
+   await go(owner,'overview');assert.match(await owner.locator('#content').innerText(),/Matched gross payroll expenses\s*\$0\.00/);
+   assert.match(await owner.locator('#content').innerText(),/Unmatched gross payroll expenses\s*\$20\.00/);
+   await layout(owner);
    await owner.locator('#sign-out').click();await wait(owner,'Signed out. Protected session ended.');assert.equal(await owner.locator('#workspace').isVisible(),false);
    assert.equal((await owner.reload()).status(),401);
    await qRevokeMember(db,f);
@@ -334,13 +363,13 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,retainedSupplierMatching:true,retainedPayrollMatchingAndStaleApproval:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation, retained supplier match/release and retained payroll match/stale approval.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}
