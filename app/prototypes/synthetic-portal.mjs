@@ -1349,12 +1349,33 @@ function renderHostedDraftForm(name,options){
   p.append(action('Save reviewed invoice draft',()=>{const n=Number(quantity.value);if(!check.checked||!customer.value||!item.value||!Number.isSafeInteger(n)||n<1||n>100){setStatus('Choose a customer and service, validate quantity and review evidence.');return;}beginWrite('/api/business/invoices',{customer_id:customer.value,currency:'USD',line_items:[{code:item.value,quantity:n}],...(date.value?{due_on:date.value}:{}),reviewed:true});}));
  }
 }
-function hostedExpenseReview(record){
+function hostedExpenseReview(record,options){
  if(!hostedDrafts)return '—';
  const next=record.status==='draft'?[['Submit for review','submitted'],['Reject draft','rejected']]:record.status==='submitted'?[['Approve draft','approved'],['Reject draft','rejected']]:record.status==='rejected'?[['Reopen draft','draft']]:[];
- if(!next.length)return '—';
+ if(!next.length)return hostedExpenseReconciliation(record,options);
  const p=el('div'),check=hostedReviewCheck(p,'I reviewed this expense record.');
  for(const [label,to] of next)p.append(action(label,()=>{if(!check.checked){setStatus('Review the expense evidence before changing status.');return;}beginWrite('/api/business/expenses/'+record.id+'/transition',{to,reviewed:true});}));
+ return p;
+}
+function hostedExpenseReconciliation(record,options){
+ const r=options?.reconciliation?.find(x=>x.id===record.id);
+ if(!hostedInvoiceReview||!r)return '—';
+ const p=el('details');p.append(el('summary','Review expense reconciliation'),el('p','Record invented already-paid evidence or review existing dates and ordinary expense categories. This does not pay an expense or process payroll.','fine'));
+ const f=financialReviewFields(p),base='/api/business/expenses/'+r.id;
+ const ready=()=>{if(!f.check.checked||!f.note.value.trim()){setStatus('Review the invented expense evidence first.');return false;}return true;};
+ if(r.status==='paid')p.append(el('p','Reviewed paid date: '+(r.paid_on??'Unknown')+' · Original paid date: '+(r.original_paid_on??'Unknown'),'fine'));
+ if(r.can_record_paid||r.status==='paid'){
+  const date=timeInput('date','Reviewed expense payment date',r.paid_on??'');date.min=r.incurred_on;p.append(date);
+  if(r.can_record_paid){
+   const paid=hostedReviewCheck(p,'I confirm this invented expense has already been paid.');
+   p.append(action('Save already-paid expense evidence',()=>{if(!ready()||!paid.checked||!date.value){setStatus('Confirm already-paid evidence and choose its historical date.');return;}beginWrite(base+'/paid-evidence',{expected_amount_cents:r.amount_cents,paid_on:date.value,already_paid:true,review_note:f.note.value,reviewed:true});}));
+  }else p.append(action('Save reviewed expense date',()=>{if(!ready()||!date.value||date.value===r.paid_on){setStatus('Review a different historical payment date.');return;}beginWrite(base+'/date-review',{expected_amount_cents:r.amount_cents,expected_evidence_id:r.payment_evidence_id,paid_on:date.value,review_note:f.note.value,reviewed:true});}));
+ }
+ if(['other','equipment'].includes(r.original_category)){
+  p.append(el('p','Original category: '+human(r.original_category)+' · Reviewed category: '+human(r.category),'fine'));
+  const category=timeSelect('Reviewed ordinary expense category',['supplies','rent','utilities','marketing','insurance','professional_services','software','other','equipment'].map(x=>[x,human(x)]));category.value=r.category;p.append(category);
+  p.append(action('Save reviewed expense classification',()=>{if(!ready()||category.value===r.category){setStatus('Review a different ordinary classification.');return;}beginWrite(base+'/classification-review',{expected_amount_cents:r.amount_cents,expected_review_id:r.classification_review_id,category:category.value,review_note:f.note.value,reviewed:true});}));
+ }
  return p;
 }
 function hostedAssigneeOptions(options){return [['','Unassigned'],...(options?.assignees??[]).map(x=>[x.id,human(x.role)+' · '+x.id.slice(-8)])];}
@@ -1426,7 +1447,7 @@ function renderHostedRegister(name,data,options){
  else if(name==='payments'){
   p.append(el('p','Recorded payment evidence only. Status and deposit date are not independent proof of settlement or dated refund allocation. No aggregate revenue is calculated here.','fine'));
   table(p,['Payment reference','Invoice reference','Method','Status','Amount','Recorded date','Deposit date',...(hostedInvoiceReview?['Recognition']:[])],r.map(x=>[x.id,x.invoice_id,human(x.method),chip(x.status),recordedMoney(x.amount_cents),textDate(x.created_at),textDate(x.deposited_at),...(hostedInvoiceReview?[hostedReceiptRecognitionControls(x,options)]:[])]));
- }else if(name==='expenses')table(p,['Expense reference','Incurred date','Category','Amount','Status','Review'],r.map(x=>[x.id,textDate(x.incurred_on),human(x.category),recordedMoney(x.amount_cents),chip(x.status),hostedExpenseReview(x)]));
+ }else if(name==='expenses')table(p,['Expense reference','Incurred date','Category','Amount','Status',...(hostedInvoiceReview?['Reviewed paid date']:[]),'Review'],r.map(x=>{const e=options?.reconciliation?.find(z=>z.id===x.id);return [x.id,textDate(x.incurred_on),human(e?.category??x.category),recordedMoney(x.amount_cents),chip(x.status),...(hostedInvoiceReview?[e?.paid_on??'—']:[]),hostedExpenseReview(x,options)];}));
  else if(name==='vendors')table(p,['Supplier reference','Name','Created'],r.map(x=>[x.id,x.name,textDate(x.created_at)]));
  else if(name==='tasks')table(p,['Task','Assignee','Due','Status','Review'],r.map(x=>[x.title,x.assigned_to?(options?.assignees??[]).find(a=>a.id===x.assigned_to)?.role??staffLabel(x.assigned_to):'Unassigned',textDate(x.due_at),chip(x.status),hostedTaskReview(x,options)]));
  renderHostedDraftForm(name,options);renderHostedOperationalForm(name,options);
@@ -1435,7 +1456,10 @@ async function showHosted(name){
  if(Object.hasOwn(hostedBusinessCollections,name)){
   const params=new URLSearchParams({collection:hostedBusinessCollections[name],limit:'100'});if(name==='businessContacts'&&businessContactSearch)params.set('search',businessContactSearch);
   const data=await api('/api/owner/records?'+params);let options=null;
-  if(hostedDrafts&&name==='expenses')options={vendors:(await api('/api/owner/records?collection=vendors&limit=100')).records};
+  if(hostedDrafts&&name==='expenses'){
+   options={vendors:(await api('/api/owner/records?collection=vendors&limit=100')).records};
+   if(hostedInvoiceReview)options.reconciliation=(await api('/api/owner/records?collection=expenseReconciliation&limit=100')).records;
+  }
   if(hostedDrafts&&name==='invoices'){const [contacts,catalog]=await Promise.all([api('/api/owner/records?collection=contacts&limit=100'),api('/api/owner/records?collection=catalog&limit=100')]);options={contacts:contacts.records,catalog:catalog.records};}
   if(hostedRegisterWrites&&name==='tasks')options={assignees:(await api('/api/owner/records?collection=taskAssignees&limit=100')).records};
   if(hostedInvoiceReview&&name==='payments')options={recognition:(await api('/api/owner/records?collection=manualReceiptRecognition&limit=100')).records};

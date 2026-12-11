@@ -1249,3 +1249,75 @@ test('retained manual refund evidence reopens only reconciled receivables and pr
  assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_audit_events WHERE action='reviewed_manual_refund'")).rows[0].n,2);
  assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
 });
+
+test('canonical ordinary expense evidence reconciles paid dates and classifications without double recording or actual payment',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate'});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',businessRecords:true,businessDrafts:true,invoiceReview:true});
+ const q=db.query,org=f.ids.org,other=f.ids.other,origin=f.configuration.allowedOrigin;
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Demo expense supplier'),($3,$4,'Other expense supplier')",[i.vendor,org,i.otherVendor,other]);
+ const app=await createHostedOperationalApplication(f.configuration),owner=await f.issue('owner'),manager=await f.issue('manager'),clinician=await f.issue('clinician'),ma=await f.issue('ma'),member=await f.issue('member','member',false,'session-a');
+ const base='/api/business/expenses',collection='/api/owner/records?collection=expenseReconciliation';
+ async function post(path,body,key=randomUUID(),token=owner,target=app,extra={}){
+  const r=await target.handle(new Request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json','idempotency-key':key,...(token?{authorization:'Bearer '+token}:{}),...extra},body:JSON.stringify(body)}));return {status:r.status,json:await r.json()};
+ }
+ async function read(token=owner,target=app){
+  const r=await target.handle(new Request(origin+collection,{headers:token?{authorization:'Bearer '+token}:{}}));return {status:r.status,json:await r.json()};
+ }
+ const {businessWrite,...reader}=f.databases,disabled=await createHostedOperationalApplication({...f.configuration,databases:reader,allowSyntheticInvoiceReview:false});
+ const create=async(category,amount=1234)=>{const r=await post(base,{vendor_id:i.vendor,category,amount_cents:amount,incurred_on:'2026-12-01',reviewed:true});assert.equal(r.status,200);return r.json.record.id;};
+ const approve=async id=>{for(const to of ['submitted','approved'])assert.equal((await post(base+'/'+id+'/transition',{to,reviewed:true})).status,200);};
+ const id=await create('other'),path=base+'/'+id,paid={expected_amount_cents:1234,paid_on:'2026-12-03',already_paid:true,review_note:'Invented evidence already paid',reviewed:true};
+ assert.equal((await read(owner,disabled)).status,404);assert.equal((await post(path+'/paid-evidence',paid,randomUUID(),owner,disabled)).status,404);
+ assert.equal((await post(path+'/paid-evidence',paid)).status,409);
+ await approve(id);
+ assert.equal((await post(path+'/transition',{to:'paid',reviewed:true})).status,400);
+ assert.equal((await db.businessWritePool.query("UPDATE public.oa_expenses SET status='paid' WHERE organization_id=$1 AND id=$2 RETURNING id",[org,id])).rowCount,0);
+ for(const token of [manager,clinician,ma]){assert.equal((await post(path+'/paid-evidence',paid,randomUUID(),token)).status,403);assert.equal((await read(token)).status,403);}
+ for(const token of [member,null]){assert.equal((await post(path+'/paid-evidence',paid,randomUUID(),token)).status,401);assert.equal((await read(token)).status,401);}
+ assert.equal((await post(path+'/paid-evidence',paid,randomUUID(),owner,app,{origin:'https://other.example.invalid'})).status,403);
+ assert.equal((await post(path+'/paid-evidence',{...paid,already_paid:false})).status,400);
+ assert.equal((await post(path+'/paid-evidence',{...paid,paid_on:'2026-02-30'})).status,400);
+ assert.equal((await post(path+'/paid-evidence',{...paid,paid_on:'2026-11-30'})).status,409);
+ assert.equal((await post(path+'/paid-evidence',{...paid,paid_on:'9999-12-31'})).status,409);
+ assert.equal((await post(path+'/paid-evidence',{...paid,expected_amount_cents:1235})).status,409);
+ const before=(await read()).json.records.find(r=>r.id===id);assert.equal(before.can_record_paid,true);assert.equal(before.paid_on,null);
+ const grant='UPDATE (status) ON public.oa_expenses';
+ await q('REVOKE '+grant+' FROM "'+db.businessWriteRole+'"');
+ try{assert.equal((await post(path+'/paid-evidence',paid)).status,500);}finally{await q('GRANT '+grant+' TO "'+db.businessWriteRole+'"');}
+ assert.equal((await q("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind'='expense_payment_evidence'")).rows[0].n,0);
+ assert.equal((await q('SELECT status FROM public.oa_expenses WHERE id=$1',[id])).rows[0].status,'approved');
+ const key=randomUUID(),same=await Promise.all([post(path+'/paid-evidence',paid,key),post(path+'/paid-evidence',paid,key)]);assert.equal(same[0].status,200);assert.deepEqual(same[0],same[1]);
+ const p1=same[0].json.record;assert.equal(p1.status,'paid');assert.equal(p1.paid_on,'2026-12-03');assert.ok(!Object.hasOwn(p1,'review_note'));
+ assert.equal((await post(path+'/paid-evidence',paid)).status,409);assert.equal((await post(path+'/paid-evidence',{...paid,paid_on:'2026-12-04'},key)).status,409);
+ assert.equal((await db.businessWritePool.query("UPDATE public.oa_expenses SET status='draft' WHERE organization_id=$1 AND id=$2 RETURNING id",[org,id])).rowCount,0);
+ const date={expected_amount_cents:1234,expected_evidence_id:p1.review_id,paid_on:'2026-12-04',review_note:'Invented corrected payment date',reviewed:true};
+ const competing=await Promise.all([post(path+'/date-review',date),post(path+'/date-review',{...date,paid_on:'2026-12-05'})]);assert.deepEqual(competing.map(r=>r.status).sort(),[200,409]);
+ const d1=competing.find(r=>r.status===200).json.record;assert.equal(d1.prior_paid_on,'2026-12-03');assert.equal(d1.prior_evidence_id,p1.review_id);
+ const d2=await post(path+'/date-review',{...date,expected_evidence_id:d1.review_id,paid_on:'2026-12-06'});assert.equal(d2.status,200);assert.equal(d2.json.record.revision,2);assert.equal(d2.json.record.supersedes_id,d1.review_id);
+ const category={expected_amount_cents:1234,expected_review_id:null,category:'supplies',review_note:'Invented ordinary expense classification',reviewed:true};
+ for(const c of ['gross_payroll','skincare_inventory','processing_fee','iv_inventory','employer_payroll_cost'])assert.equal((await post(path+'/classification-review',{...category,category:c})).status,400);
+ const c1=await post(path+'/classification-review',category);assert.equal(c1.status,200);assert.equal(c1.json.record.original_category,'other');
+ const c2=await post(path+'/classification-review',{...category,expected_review_id:c1.json.record.review_id,category:'utilities'});assert.equal(c2.status,200);assert.equal(c2.json.record.revision,2);assert.equal(c2.json.record.prior_category,'supplies');
+ assert.equal((await post(path+'/classification-review',category)).status,409);
+ const listing=(await read()).json.records,r=listing.find(x=>x.id===id);assert.equal(r.status,'paid');assert.equal(r.amount_cents,1234);assert.equal(r.original_category,'other');assert.equal(r.category,'utilities');assert.equal(r.incurred_on,'2026-12-01');assert.equal(r.original_paid_on,'2026-12-03');assert.equal(r.paid_on,'2026-12-06');assert.equal(r.payment_evidence_id,d2.json.record.review_id);assert.ok(!Object.hasOwn(r,'review_note'));
+ const {summarizeExpenseCategories}=await import('../lib/owner-expense-report.mjs');
+ assert.equal(summarizeExpenseCategories({start:'2026-12-03',end:'2026-12-03',expenses:[r]}).total_cents,0);
+ const report=summarizeExpenseCategories({start:'2026-12-06',end:'2026-12-06',expenses:[r]});assert.equal(report.total_cents,1234);assert.equal(report.categories[0].category,'utilities');
+ const original=(await q('SELECT status,amount_cents,category,incurred_on::text AS incurred_on FROM public.oa_expenses WHERE id=$1',[id])).rows[0];assert.equal(original.status,'paid');assert.equal(Number(original.amount_cents),1234);assert.equal(original.category,'other');assert.equal(original.incurred_on,'2026-12-01');
+ const retained=(await q("SELECT result_json FROM public.oa_idempotency_keys WHERE organization_id=$1 AND result_ref=$2 AND result_json->>'evidence_kind' IN ('expense_payment_evidence','expense_date_review','expense_classification_review')",[org,id])).rows.map(x=>x.result_json);
+ assert.equal(retained.length,5);assert.ok(retained.every(x=>x.audit_id&&x.review_note));assert.equal(retained.find(x=>x.review_id===p1.review_id).paid_on,'2026-12-03');
+ const historic=randomUUID(),special=randomUUID(),foreign=randomUUID(),unsupported=randomUUID(),ordinary=await create('rent',4321);
+ await approve(ordinary);
+ assert.equal((await post(base+'/'+ordinary+'/classification-review',{...category,expected_amount_cents:4321})).status,409);
+ await q("INSERT INTO public.oa_expenses(id,organization_id,vendor_id,category,amount_cents,incurred_on,status) VALUES($1,$2,$3,'equipment',1234,'2026-12-01','paid'),($4,$2,$3,'gross_payroll',1234,'2026-12-01','paid'),($5,$6,$7,'other',1234,'2026-12-01','paid'),($8,$2,$3,'other',1234,'2026-12-01','approved')",[historic,org,i.vendor,special,foreign,other,i.otherVendor,unsupported]);
+ assert.equal((await post(base+'/'+unsupported+'/paid-evidence',paid)).status,409);
+ assert.equal((await post(base+'/'+special+'/date-review',{...date,expected_evidence_id:null})).status,409);
+ assert.equal((await post(base+'/'+foreign+'/date-review',{...date,expected_evidence_id:null})).status,404);
+ const unknown=(await read()).json.records.find(x=>x.id===historic);assert.equal(unknown.paid_on,null);assert.equal(unknown.payment_evidence_id,null);
+ assert.equal((await post(base+'/'+historic+'/date-review',{...date,expected_evidence_id:null})).status,200);
+ assert.equal((await post(base+'/'+historic+'/classification-review',category)).status,200);
+ const final=(await read()).json.records;assert.equal(final.find(x=>x.id===historic).original_paid_on,null);assert.equal(final.find(x=>x.id===historic).paid_on,'2026-12-04');assert.ok(!final.some(x=>[special,foreign].includes(x.id)));
+ for(const sql of ["UPDATE public.oa_expenses SET amount_cents=1","UPDATE public.oa_expenses SET category='supplies'","DELETE FROM public.oa_expenses","UPDATE public.oa_payments SET status='refunded'"])await assert.rejects(()=>db.businessWritePool.query(sql),e=>e.code==='42501');
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);assert.equal((await q('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
+ await q('UPDATE oa_private.workforce_identities SET active=false WHERE id=$1',[f.ids.owner]);assert.equal((await read()).status,401);assert.equal((await post(path+'/date-review',date)).status,401);
+});

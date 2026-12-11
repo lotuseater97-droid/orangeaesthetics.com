@@ -1,6 +1,6 @@
 // Persistent disposable operational registers and reviewed non-merchant accounting actions.
 import {createHash} from 'node:crypto';
-import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed,manualInvoiceTransitionAllowed,manualReceiptMethods,manualReceiptAllocation,manualReceiptRefundAllocation} from '../lib/business-register-policy.mjs';
+import {isDemoTaskTitle,isDemoVendorName,isReviewNote,taskTransitionAllowed,manualInvoiceTransitionAllowed,manualReceiptMethods,manualReceiptAllocation,manualReceiptRefundAllocation,ordinaryExpenseCategories,expenseClassificationAllowed} from '../lib/business-register-policy.mjs';
 import {cashDepositEvidence} from './local-cash-deposit-evidence.mjs';
 import {merchantEvidence} from './local-merchant-evidence.mjs';
 import {localSupplierCoverage} from './local-supplier-coverage.mjs';
@@ -25,7 +25,6 @@ const note=isReviewNote;
 const number=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<0)fail('INTERNAL','Invalid recorded quantity or money');return n;};
 const dueDate=v=>{if(v===null)return null;try{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))throw Error();return parseBusinessLocalTime(v+'T23:59');}catch{fail('VALIDATION','Valid Pacific due date required');}};
 const paymentMethods=manualReceiptMethods;
-const ordinaryExpenseCategories=['supplies','rent','utilities','marketing','insurance','professional_services','software','other','equipment'];
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const skincare=new Map(referenceCartCatalog.filter(x=>x.kind==='retail').map(x=>[x.sku,x]));
 const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
@@ -242,7 +241,7 @@ export function createLocalBusinessRegisters({db,now=()=>Date.now(),retailOperat
   if(!uuid.test(p.expense_id??'')||!validExpected(p.expected_review_id)||!ordinaryExpenseCategories.includes(p.category)||!note(p.review_note)||p.reviewed!==true)fail('VALIDATION','Reviewed ordinary expense classification required');
   return action(actor,'expense_classification_review',p,['owner'],async(q,at)=>{
    const e=(await q('SELECT category,status FROM public.oa_expenses WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,p.expense_id])).rows[0];
-   if(!e||!['other','equipment'].includes(e.category)||!['approved','paid'].includes(e.status))fail('CONFLICT','Only approved or paid originally unclassified/equipment expenses supported');
+   if(!e||!expenseClassificationAllowed(e.category,p.category)||!['approved','paid'].includes(e.status))fail('CONFLICT','Only approved or paid originally unclassified/equipment expenses supported');
    const prior=await latestReview(q,'expense_classification_review',p.expense_id),effective=prior?.result.category??e.category;
    if((prior?.request_id??null)!==p.expected_review_id||effective===p.category||prior&&Date.parse(prior.recorded_at)>Date.parse(at))fail('CONFLICT','Classification changed or is unchanged');
    return {id:p.expense_id,revision:(prior?.result.revision??0)+1,supersedes_id:prior?.request_id??null,original_category:e.category,prior_category:effective,category:p.category,mode:'synthetic_test'};

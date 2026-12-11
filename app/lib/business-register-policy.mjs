@@ -23,3 +23,10 @@ export function manualReceiptRefundAllocation({gross,refunded,earned,amount,earn
  if(!next)return null;
  return {refund_amount_cents:amount,earned_refund_cents:earnedRefund,deferred_refund_cents:deferredRefund,refunded_cents:refunded+amount,...next};
 }
+
+// Ordinary operating and unresolved equipment/other costs only. Specialist inventory, fee,
+// and payroll evidence remains separate and cannot be reclassified through this review.
+export const ordinaryExpenseCategories=Object.freeze(['supplies','rent','utilities','marketing','insurance','professional_services','software','other','equipment']);
+export const isBusinessDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+export const expensePaymentDateAllowed=({paidOn,incurredOn,today})=>[paidOn,incurredOn,today].every(isBusinessDate)&&paidOn>=incurredOn&&paidOn<=today;
+export const expenseClassificationAllowed=(original,category)=>['other','equipment'].includes(original)&&ordinaryExpenseCategories.includes(category);

@@ -177,6 +177,31 @@ try{
    await expenseRow.getByRole('button',{name:'Approve draft',exact:true}).click();await wait(owner,'Synthetic action saved.');
    assert.match(await expenseRow.innerText(),/approved/);
    assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_expenses WHERE status='approved' AND amount_cents=1234")).rows[0].n,1);
+   await expenseRow.getByText('Review expense reconciliation',{exact:true}).click();
+   await expenseRow.getByLabel('Reviewed expense payment date').fill('2026-12-10');
+   await expenseRow.getByLabel('Invented accounting review note').fill('Invented already-paid expense evidence');
+   await expenseRow.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
+   await expenseRow.getByLabel('I confirm this invented expense has already been paid.').check();
+   await expenseRow.getByRole('button',{name:'Save already-paid expense evidence',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   assert.match(await expenseRow.innerText(),/paid/);assert.match(await expenseRow.innerText(),/2026-12-10/);
+   const historic=(await db.query("INSERT INTO public.oa_expenses(organization_id,category,amount_cents,incurred_on,status) VALUES($1,'equipment',2345,'2026-12-01','paid') RETURNING id",[f.ids.org])).rows[0].id;
+   await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'expenses');
+   const historicalExpense=owner.locator('tbody tr').filter({hasText:historic});assert.equal(await historicalExpense.count(),1);
+   await historicalExpense.getByText('Review expense reconciliation',{exact:true}).click();assert.match(await historicalExpense.innerText(),/Reviewed paid date: Unknown/);
+   await historicalExpense.getByLabel('Reviewed expense payment date').fill('2026-12-02');
+   await historicalExpense.getByLabel('Invented accounting review note').fill('Invented historical payment evidence');
+   await historicalExpense.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
+   await historicalExpense.getByRole('button',{name:'Save reviewed expense date',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   await historicalExpense.getByText('Review expense reconciliation',{exact:true}).click();
+   await historicalExpense.getByLabel('Reviewed ordinary expense category').selectOption('supplies');
+   await historicalExpense.getByLabel('Invented accounting review note').fill('Invented ordinary classification');
+   await historicalExpense.getByLabel('I reviewed the supporting synthetic accounting evidence.').check();
+   await historicalExpense.getByRole('button',{name:'Save reviewed expense classification',exact:true}).click();await wait(owner,'Synthetic action saved.');
+   await owner.reload();await wait(owner,'Hosted review records loaded.');await go(owner,'expenses');
+   assert.match(await historicalExpense.innerText(),/supplies/i);assert.match(await historicalExpense.innerText(),/2026-12-02/);
+   assert.equal(await status(manager,'/api/owner/records?collection=expenseReconciliation'),403);
+   assert.equal((await db.query("SELECT count(*)::int AS n FROM public.oa_idempotency_keys WHERE result_json->>'evidence_kind' IN ('expense_payment_evidence','expense_date_review','expense_classification_review')")).rows[0].n,3);
+   assert.equal((await db.query("SELECT category FROM public.oa_expenses WHERE id=$1",[historic])).rows[0].category,'equipment');
    await go(owner,'invoices');await owner.getByLabel('Draft invoice customer').selectOption(f.ids.contact);
    await owner.getByLabel('Draft invoice service').selectOption('demo-draft');await owner.getByLabel('Draft invoice quantity').fill('2');
    await owner.getByLabel('I reviewed the invented customer and service evidence.').check();
@@ -279,13 +304,13 @@ try{
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.redemptions')).rows[0].n,0);
    assert.equal((await db.query('SELECT count(*)::int AS n FROM orange_app.payment_events')).rows[0].n,0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,noProviderPaymentEventsOrRedemptions:true});
+   results.push({width,roles:Object.keys(expected),allOfferedWorkspaces:true,callbackBooking:true,qrCanvasAndManualScan:true,receptionArrival:true,stockReceipt:true,clockPersistence:true,sessionAndRoleDenials:true,publicFormCanonicalGuestBookingAndArrival:true,heldNotificationDeduplication:true,reviewedManualReceiptEvidence:true,manualReceiptRecognition:true,retainedManualRefundEvidence:true,ordinaryExpenseReconciliation:true,noProviderPaymentEventsOrRedemptions:true});
   }finally{
    await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
    server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();
   }
  }
  await writeFile(join(output,'hosted-browser-results.json'),JSON.stringify({mode:'synthetic_hosted_review',results,errors:errors.length,external:external.length},null,2));
- console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence.');
+ console.log('Combined hosted portal browser passed: five roles, desktop/mobile, actual protected HTTPS transport and restricted PostgreSQL, callback booking, QR/reception, inventory, time persistence, role and session denial; real public contact form, canonical guest booking/arrival, held notification, reviewed synthetic invoice/receipt evidence and earned/deferred receipt recognition and retained already-returned funds evidence and ordinary expense reconciliation.');
 }finally{await browser?.close();await rm(temp,{recursive:true,force:true});}
 async function qRevokeMember(db,f){await db.query('UPDATE oa_private.checkin_sessions SET revoked_at=$3 WHERE organization_id=$1 AND member_id=$2',[f.ids.org,f.memberId,new Date(f.at)]);}

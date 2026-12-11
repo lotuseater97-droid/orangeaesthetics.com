@@ -8,6 +8,7 @@ import {prepareCreate,prepareTransition,BusinessError} from '../lib/business-api
 import {requireIdempotencyKey} from '../lib/workflow-rules.mjs';
 import {summarizeExpenseCategories} from '../lib/owner-expense-report.mjs';
 import {businessLocalTime} from '../lib/business-local-time.mjs';
+import {isBusinessDate,expensePaymentDateAllowed} from '../lib/business-register-policy.mjs';
 import {syntheticIds as ids} from '../lib/synthetic-business-store.mjs';
 const org=ids.org,uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
@@ -15,7 +16,7 @@ const owner=a=>{if(a?.role!=='owner'||a.user_id!==ids.owner||a.organization_id!=
 export const expenseCategories=Object.freeze(['supplies','rent','utilities','marketing','insurance','equipment','professional_services','software','other','skincare_inventory','iv_inventory','gross_payroll','employer_payroll_cost','processing_fee']);
 const treatments=new Map(Object.entries({skincare_inventory:'inventory',iv_inventory:'inventory',gross_payroll:'wages',employer_payroll_cost:'employer_cost',processing_fee:'fee',equipment:'capital_review',other:'unclassified'}));
 export const expenseTreatment=category=>treatments.get(category)??(expenseCategories.includes(category)?'operating':'unclassified');
-const date=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+const date=isBusinessDate;
 const number=n=>{const v=Number(n);if(!Number.isSafeInteger(v)||v<0)fail('INTERNAL','Invalid expense amount');return v;};
 export function createLocalExpenseOperations({db,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Disposable expense register required');
@@ -63,7 +64,7 @@ export function createLocalExpenseOperations({db,now=()=>Date.now()}={}){
    if(!row)fail('NOT_FOUND','Expense unavailable');
    const prior=(await q('SELECT expense_id,request_id,paid_on::text AS paid_on,review_note FROM oa_private.fixture_expense_payment_evidence WHERE request_id=$1 OR expense_id=$2',[request_id,id])).rows;
    if(prior.length){const p=prior[0];if(prior.length!==1||p.expense_id!==id||p.request_id!==request_id||p.paid_on!==paid_on||p.review_note!==review_note||row.status!=='paid')fail('CONFLICT','Expense payment evidence already exists or differs');return {id,status:'paid',paid_on,mode:'synthetic_test'};}
-   if(paid_on<row.incurred_on||row.status!=='approved')fail('CONFLICT','Approved expense and valid payment date required');
+   if(!expensePaymentDateAllowed({paidOn:paid_on,incurredOn:row.incurred_on,today:today()})||row.status!=='approved')fail('CONFLICT','Approved expense and valid payment date required');
    const trans=createPostgresTransitionAdapter({query:q});
    await trans.transition(prepareTransition({actor,kind:'expense',record:row,to:'paid',idempotency_key:request_id}));
    await q('INSERT INTO oa_private.fixture_expense_payment_evidence(expense_id,organization_id,request_id,paid_on,review_note,actor_id,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,org,request_id,paid_on,review_note,actor.user_id,stamp()]);

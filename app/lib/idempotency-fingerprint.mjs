@@ -12,7 +12,7 @@ function canonical(value){
  throw new TypeError("Unsupported canonical value");
 }
 export function fingerprintOperation({organization_id,operation,kind,record_id=null,payload=null,to=null}){
- const registerReview=operation==="review"&&["vendor","task","invoice"].includes(kind);
+ const registerReview=operation==="review"&&["vendor","task","invoice","expense"].includes(kind);
  if(!id(organization_id)||!registerReview&&(!["create","transition"].includes(operation)||!["invoice","expense"].includes(kind)))throw new TypeError("Invalid operation identity");
  if(registerReview&&(record_id!==null||to!==null||!payload||typeof payload!=="object"||Array.isArray(payload)))throw new TypeError("Invalid register review identity");
  if(operation==="create"&&(record_id!==null||to!==null||!payload||typeof payload!=="object"))throw new TypeError("Invalid create request");
