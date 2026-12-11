@@ -1,4 +1,5 @@
 // Explicit disposable-only canonical planned shifts. Not clock events, payroll or appointment authority.
+import {workforcePlanningGrantPlan} from './workforce-planning-runtime-grants.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function workforceCalendarGrantPlan({roleName,organizationId,allowSyntheticWorkforceCalendar=false}={}){
  if(allowSyntheticWorkforceCalendar!==true||!/^oa_fixture_calendar_[a-f0-9]{24}$/.test(roleName??'')||!uuid.test(organizationId??''))throw TypeError('Explicit disposable workforce calendar login and clinic required');
@@ -29,6 +30,7 @@ export function workforceCalendarGrantPlan({roleName,organizationId,allowSynthet
  `CREATE VIEW oa_private.workforce_current_shifts WITH (security_barrier=true) AS
  SELECT DISTINCT ON (organization_id,shift_id) organization_id,shift_id,staff_id,revision,starts_at,ends_at,status
  FROM oa_private.workforce_shift_revisions WHERE organization_id=${org} ORDER BY organization_id,shift_id,revision DESC;`,
+ ...workforcePlanningGrantPlan({roleName,organizationId,allowSyntheticWorkforceCalendar}),
  `CREATE FUNCTION oa_private.apply_workforce_shift(p_actor uuid,p_staff uuid,p_shift uuid,p_request uuid,p_expected integer,p_action text,p_start timestamptz,p_end timestamptz,p_note text,p_at timestamptz)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $cal$
  DECLARE clinic constant uuid:=${org}; prior record; target record; replay record; body jsonb; output jsonb; v_start timestamptz; v_end timestamptz; v_status text;
@@ -70,6 +72,7 @@ export function workforceCalendarGrantPlan({roleName,organizationId,allowSynthet
  ELSE
   v_start:=p_start;v_end:=p_end;v_status:='scheduled';
   IF v_start<p_at THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
+  IF NOT oa_private.workforce_interval_compatible(p_staff,v_start,v_end) THEN RETURN jsonb_build_object('error','COVERAGE_HOLD'); END IF;
   IF EXISTS(SELECT 1 FROM oa_private.workforce_current_shifts s WHERE s.organization_id=clinic AND s.staff_id=p_staff AND s.shift_id<>p_shift AND s.status='scheduled' AND s.starts_at<v_end AND s.ends_at>v_start)
   THEN RETURN jsonb_build_object('error','OVERLAP'); END IF;
   IF p_action='edit' AND prior.starts_at=v_start AND prior.ends_at=v_end THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
