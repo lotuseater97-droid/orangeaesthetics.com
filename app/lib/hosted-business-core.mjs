@@ -65,10 +65,10 @@ export function createHostedBusinessCore({pool,reviewWritePool,retailPool,timePo
  const membershipPeriodReview=allowSyntheticMembershipPeriods?createHostedMembershipPeriods({pool:reviewWritePool,organizationId,now,allowMixed:allowSyntheticMemberOrders}):null;
  const guestOrderReview=allowSyntheticGuestOrders?createHostedGuestOrderEvidence({pool:reviewWritePool,organizationId}):null;
  const invoiceReview=allowSyntheticInvoiceReview?createHostedManualInvoiceReview({pool:reviewWritePool,organizationId}):null;
- const receiptRecognition=allowSyntheticInvoiceReview?createHostedManualRecognition({pool:reviewWritePool,organizationId}):null;
+ const receiptRecognition=allowSyntheticInvoiceReview?createHostedManualRecognition({pool:reviewWritePool,organizationId,allowMemberOrders:allowSyntheticMemberOrders}):null;
  const expenseReview=allowSyntheticInvoiceReview?createHostedExpenseReview({pool:reviewWritePool,organizationId}):null;
  const specialistMatches=allowSyntheticInvoiceReview&&retailPool&&timePool?createHostedSpecialistMatches({pool:reviewWritePool,organizationId,retailPool,timePool,now}):null;
- const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId,retailPool,timePool,specialistMatches,now}):null;
+ const financialReport=allowSyntheticInvoiceReview?createHostedFinancialReport({pool:reviewWritePool,organizationId,retailPool,timePool,specialistMatches,now,allowMemberOrders:allowSyntheticMemberOrders}):null;
  async function handleFinancialReport(request){
   const reply=(status,error)=>registerResponse(status,{error});
   if(!financialReport)return reply(404,'NOT_FOUND');

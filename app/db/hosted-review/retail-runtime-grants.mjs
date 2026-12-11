@@ -1,4 +1,5 @@
 // Dedicated retail runtime for one clinic. Generates review SQL; does not connect or create roles.
+import {manualRefundTotalSql} from '../../lib/hosted-manual-refund-evidence.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function hostedRetailGrantPlan({roleName,organizationId,includeMemberOrders=false}={}){
  if(typeof includeMemberOrders!=='boolean'||includeMemberOrders&&!/^oa_fixture_retail_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Disposable registered retail review required');
@@ -21,15 +22,19 @@ export function hostedRetailGrantPlan({roleName,organizationId,includeMemberOrde
  `DO $registered$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' THEN RAISE EXCEPTION 'Disposable registered retail review required'; END IF; END $registered$;`,
  // The underlying projection is intentionally NOT granted to any runtime role.
  `CREATE VIEW oa_private.registered_retail_source WITH (security_barrier=true) AS
- SELECT o.organization_id,o.invoice_id,o.evidence_id AS order_evidence_id,o.member_id,i.contact_id,items.lines AS items
+ SELECT o.organization_id,o.invoice_id,o.evidence_id AS order_evidence_id,o.member_id,i.contact_id,items.lines AS items,
+ (l.active AND m.status='active' AND o.current_invoice_status='paid' AND o.current_balance_cents=0 AND o.current_refunded_cents=0 AND o.current_net_cents=o.total_cents
+ AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(o.lines) x WHERE x->>'kind'='retail' AND NOT EXISTS(SELECT 1 FROM oa_private.retail_catalog c WHERE c.sku=x->>'sku'))) AS settlement_recorded,
+ (o.current_invoice_status='issued' AND o.current_balance_cents=o.total_cents AND o.current_refunded_cents=o.total_cents AND o.current_net_cents=0
+ AND NOT EXISTS(SELECT 1 FROM public.oa_payments p WHERE p.organization_id=i.organization_id AND p.invoice_id=i.id AND ${manualRefundTotalSql('i','p')}<>p.amount_cents)) AS full_refund_recorded
  FROM oa_private.member_order_history o JOIN public.oa_invoices i ON i.organization_id=o.organization_id AND i.id=o.invoice_id
  JOIN oa_private.member_business_links l ON l.organization_id=o.organization_id AND l.member_id=o.member_id AND l.contact_id=i.contact_id
  JOIN orange_app.members m ON m.id=l.member_id
  CROSS JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('sku',x->>'sku','quantity',(x->>'quantity')::int) ORDER BY x->>'sku') AS lines FROM jsonb_array_elements(o.lines) x WHERE x->>'kind'='retail') items
- WHERE o.organization_id=${org} AND l.active AND m.status='active' AND o.current_reconciled AND o.original_receipts_match AND o.current_invoice_status='paid' AND o.current_balance_cents=0 AND o.current_refunded_cents=0 AND o.current_net_cents=o.total_cents
+ WHERE o.organization_id=${org} AND o.current_reconciled AND o.original_receipts_match
  AND items.lines IS NOT NULL AND jsonb_array_length(o.lines) BETWEEN 1 AND 15
  AND jsonb_array_length(o.lines)=(SELECT count(DISTINCT x->>'sku') FROM jsonb_array_elements(o.lines) x)
- AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(o.lines) x WHERE x->>'kind'='retail' AND ((x->>'quantity')::int NOT BETWEEN 1 AND 100 OR NOT EXISTS(SELECT 1 FROM oa_private.retail_catalog c WHERE c.sku=x->>'sku')))
+ AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(o.lines) x WHERE x->>'kind'='retail' AND ((x->>'quantity')::int NOT BETWEEN 1 AND 100 OR NOT EXISTS(SELECT 1 FROM orange_app.catalog_items c WHERE c.sku=x->>'sku' AND c.kind='retail')))
  AND jsonb_array_length(o.lines)=(SELECT count(*) FROM public.oa_invoice_lines x WHERE x.organization_id=o.organization_id AND x.invoice_id=o.invoice_id)
  AND jsonb_array_length(o.lines)=(SELECT count(DISTINCT x->>'line_id') FROM jsonb_array_elements(o.lines) x)
  AND (SELECT COALESCE(sum((x->>'total_cents')::bigint),0) FROM jsonb_array_elements(o.lines) x)=o.total_cents
@@ -49,7 +54,7 @@ export function hostedRetailGrantPlan({roleName,organizationId,includeMemberOrde
  IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' OR session_user<>'${roleName}' THEN RAISE EXCEPTION 'Disposable registered retail review required' USING ERRCODE='42501'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('oa-manual-invoice-review:'||${org}::text||':'||p_invoice::text,0));
  PERFORM 1 FROM public.oa_invoices WHERE organization_id=${org} AND id=p_invoice FOR UPDATE;
- SELECT * INTO e FROM oa_private.registered_retail_source WHERE organization_id=${org} AND invoice_id=p_invoice AND order_evidence_id=p_evidence;
+ SELECT * INTO e FROM oa_private.registered_retail_source WHERE organization_id=${org} AND invoice_id=p_invoice AND order_evidence_id=p_evidence AND settlement_recorded;
  IF NOT FOUND THEN RETURN NULL; END IF;
  PERFORM 1 FROM oa_private.member_business_links l JOIN orange_app.members m ON m.id=l.member_id WHERE l.organization_id=${org} AND l.member_id=e.member_id AND l.contact_id=e.contact_id AND l.active AND m.status='active' FOR SHARE OF l,m;
  IF NOT FOUND THEN RETURN NULL; END IF;
@@ -59,7 +64,7 @@ export function hostedRetailGrantPlan({roleName,organizationId,includeMemberOrde
  `GRANT EXECUTE ON FUNCTION oa_private.lock_retail_member_order(uuid,uuid) TO ${role};`
  ]:[]),
  `CREATE VIEW oa_private.retail_pickup_status WITH (security_barrier=true) AS SELECT p.organization_id,p.invoice_id,p.order_id,p.member_id,${includeMemberOrders?'p.order_evidence_id':'NULL::uuid AS order_evidence_id'},p.admitted_at,c.display_name AS customer_label,h.fulfilled_at,z.released_at,
-  ${includeMemberOrders?'CASE WHEN p.order_evidence_id IS NOT NULL THEN re.order_evidence_id IS NOT NULL ELSE ':''}(i.status='paid' AND i.balance_cents=0 AND i.total_cents>0 AND
+  ${includeMemberOrders?'CASE WHEN p.order_evidence_id IS NOT NULL THEN COALESCE(re.settlement_recorded,false) ELSE ':''}(i.status='paid' AND i.balance_cents=0 AND i.total_cents>0 AND
    (SELECT COALESCE(sum(y.amount_cents),0) FROM public.oa_payments y WHERE y.organization_id=p.organization_id AND y.invoice_id=p.invoice_id AND y.status='succeeded')=i.total_cents
    AND NOT EXISTS(SELECT 1 FROM public.oa_payments y WHERE y.organization_id=p.organization_id AND y.invoice_id=p.invoice_id AND y.status IN ('pending','refunded'))
    AND (p.order_id IS NULL OR (o.status='paid' AND EXISTS(SELECT 1 FROM orange_app.payment_events e WHERE e.order_id=o.id AND e.processor='stripe' AND e.event_type='checkout.session.completed'))))${includeMemberOrders?' END':''} AS settlement_recorded
@@ -121,7 +126,14 @@ export function hostedRetailGrantPlan({roleName,organizationId,includeMemberOrde
  BEGIN
   SELECT * INTO p FROM oa_private.retail_pickups WHERE organization_id=v_org AND invoice_id=p_invoice;
   IF NOT FOUND THEN RETURN false; END IF;
-  ${includeMemberOrders?'IF p.order_evidence_id IS NOT NULL THEN RETURN false; END IF;':''}
+  ${includeMemberOrders?`IF p.order_evidence_id IS NOT NULL THEN
+   IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' OR session_user<>'${roleName}' THEN RAISE EXCEPTION 'Disposable registered refund review required' USING ERRCODE='42501'; END IF;
+   PERFORM pg_advisory_xact_lock(hashtextextended('oa-manual-invoice-review:'||v_org::text||':'||p_invoice::text,0));
+   PERFORM 1 FROM public.oa_invoices WHERE organization_id=v_org AND id=p_invoice FOR UPDATE;
+   RETURN EXISTS(SELECT 1 FROM oa_private.registered_retail_source e WHERE e.organization_id=v_org AND e.invoice_id=p_invoice AND e.order_evidence_id=p.order_evidence_id AND e.member_id=p.member_id AND e.contact_id=p.contact_id AND e.full_refund_recorded
+    AND NOT EXISTS(SELECT 1 FROM oa_private.retail_handoffs h WHERE h.organization_id=v_org AND h.invoice_id=p_invoice)
+    AND e.items=(SELECT jsonb_agg(jsonb_build_object('sku',ri.sku,'quantity',r.quantity) ORDER BY ri.sku) FROM oa_private.retail_reserved_items r JOIN public.oa_inventory_items ri ON ri.organization_id=r.organization_id AND ri.id=r.item_id WHERE r.organization_id=v_org AND r.invoice_id=p_invoice));
+  END IF;`:''}
   SELECT * INTO inv FROM public.oa_invoices WHERE organization_id=v_org AND id=p_invoice FOR UPDATE;
   IF NOT FOUND OR inv.status<>'refunded' OR inv.contact_id<>p.contact_id OR inv.balance_cents<>0 OR inv.total_cents<=0 THEN RETURN false; END IF;
   PERFORM 1 FROM public.oa_payments WHERE organization_id=v_org AND invoice_id=p_invoice FOR UPDATE;

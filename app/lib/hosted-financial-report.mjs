@@ -27,7 +27,7 @@ function balance(history,include){
  if(result.gross-result.refunds!==result.earned+result.deferred+result.unreviewed)fail('INTERNAL','Recognition balance mismatch');
  return result;
 }
-export function createHostedFinancialReport({pool,organizationId,retailPool,timePool,specialistMatches,now=Date.now}){
+export function createHostedFinancialReport({pool,organizationId,retailPool,timePool,specialistMatches,now=Date.now,allowMemberOrders=false}){
  const run=createPostgresTransactionRunner({pool,repeatableRead:true});
  if((retailPool===undefined)!==(timePool===undefined)||retailPool&&[pool,timePool].includes(retailPool)||timePool===pool)throw TypeError('Separate existing cost domains required');
  const retail=retailPool?createHostedRetailOperations({pool:retailPool,organizationId}):null;
@@ -41,7 +41,7 @@ export function createHostedFinancialReport({pool,organizationId,retailPool,time
   if(owner?.role!=='owner'||owner.active!==true)fail('FORBIDDEN','Owner membership changed');
   const at=new Date((await query('SELECT CURRENT_TIMESTAMP AS at')).rows[0].at).getTime();
   let range;try{range=financialReportPeriod(options,at);}catch(e){fail('VALIDATION',e.message);}
-  const history=await hostedManualReceiptHistory(query,organizationId);
+  const history=await hostedManualReceiptHistory(query,organizationId,{allowMemberOrders});
   const opening=balance(history,t=>t<=at&&date(t)<range.start);
   const closing=balance(history,t=>t<=at&&date(t)<=range.end);
   const movement=Object.fromEntries(keys.map(k=>[k,cents(closing[k]-opening[k])]));

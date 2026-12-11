@@ -12,7 +12,23 @@ const exact=(p,keys)=>p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).
 // Original receipt provenance requires both its immutable result and original audit event.
 const proof=p=>"("+p+".status='succeeded' AND "+p+".method IN ('cash','check','other') AND EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id="+p+".organization_id AND k.status='committed' AND k.result_json->>'evidence_kind'='invoice_receipt' AND k.result_json->>'payment_id'="+p+".id::text AND k.result_json->>'id'="+p+".invoice_id::text AND k.result_json->>'amount_cents'="+p+".amount_cents::text AND k.result_json->>'method'="+p+".method) AND EXISTS(SELECT 1 FROM public.oa_audit_events a WHERE a.organization_id="+p+".organization_id AND a.entity_id="+p+".id AND a.entity_type='payment' AND a.action='recorded_manual_receipt'))";
 export const manualReceiptProofSql=()=>proof('p');
-const eligible="SELECT p.id,p.invoice_id,p.amount_cents,p.created_at,"+manualRefundTotalSql('i','p')+" AS refunded_cents,v.id AS review_id,v.result_json AS review FROM public.oa_payments p JOIN public.oa_invoices i ON i.organization_id=p.organization_id AND i.id=p.invoice_id LEFT JOIN LATERAL (SELECT k.id,k.result_json FROM public.oa_idempotency_keys k WHERE k.organization_id=p.organization_id AND k.status='committed' AND k.result_ref=p.id::text AND k.result_json->>'evidence_kind' IN ('manual_receipt_review','manual_receipt_refund') AND k.result_json->>'invoice_id'=p.invoice_id::text ORDER BY (k.result_json->>'revision')::int DESC,k.id DESC LIMIT 1) v ON true WHERE p.organization_id=$1 AND "+proof('p')+" AND p.created_at<=CURRENT_TIMESTAMP AND i.status IN ('issued','partially_paid','paid') AND i.status=CASE WHEN i.balance_cents=i.total_cents THEN 'issued' WHEN i.balance_cents=0 THEN 'paid' ELSE 'partially_paid' END AND i.total_cents-i.balance_cents="+manualInvoiceNetSql('i')+" AND NOT EXISTS(SELECT 1 FROM public.oa_payments z WHERE z.organization_id=i.organization_id AND z.invoice_id=i.id AND NOT "+proof('z')+") AND EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id=i.organization_id AND k.status='committed' AND k.result_ref=i.id::text AND k.result_json->>'status'='draft' AND k.result_json->>'currency'='USD') AND EXISTS(SELECT 1 FROM public.oa_audit_events a WHERE a.organization_id=i.organization_id AND a.entity_id=i.id AND a.entity_type='invoice' AND a.action='create') AND NOT EXISTS(SELECT 1 FROM oa_private.retail_pickups r WHERE r.organization_id=i.organization_id AND r.invoice_id=i.id)";
+// Registered evidence pickups retain the canonical manual ledger. Every other pickup
+// remains excluded. This exception never authorizes a new receipt or transition.
+export function manualPickupExclusionSql(invoiceAlias,allowMemberOrders=false){
+ if(!['i','oa_invoices'].includes(invoiceAlias)||typeof allowMemberOrders!=='boolean')throw TypeError('Static canonical pickup scope required');
+ const i=invoiceAlias;
+ const registeredProof=`r.order_evidence_id IS NOT NULL AND EXISTS(
+ SELECT 1 FROM public.oa_idempotency_keys k JOIN public.oa_audit_events a
+ ON a.organization_id=k.organization_id AND a.id::text=k.result_json->>'audit_id' AND a.entity_type='invoice' AND a.entity_id=r.invoice_id AND a.action='reviewed_member_order' AND a.actor_id::text=k.result_json->>'actor_id'
+ WHERE k.organization_id=r.organization_id AND k.id=r.order_evidence_id AND k.status='committed' AND k.result_ref=k.id::text
+ AND k.result_json->>'id'=k.id::text AND k.result_json->>'evidence_kind'='member_order_evidence' AND k.result_json->>'invoice_id'=r.invoice_id::text AND k.result_json->>'member_id'=r.member_id::text
+ AND r.contact_id=${i}.contact_id AND r.order_id IS NULL AND k.result_json->>'synthetic'='true' AND k.result_json->>'status'='paid_at_review' AND k.result_json->>'currency'='USD' AND k.result_json->>'total_cents'=${i}.total_cents::text
+ AND jsonb_array_length(k.result_json->'receipts')=(SELECT count(*) FROM public.oa_payments z WHERE z.organization_id=r.organization_id AND z.invoice_id=r.invoice_id)
+ AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(k.result_json->'receipts') v WHERE NOT EXISTS(SELECT 1 FROM public.oa_payments z WHERE z.organization_id=r.organization_id AND z.invoice_id=r.invoice_id AND z.id::text=v->>'payment_id' AND z.amount_cents::text=v->>'amount_cents' AND z.method=v->>'method' AND date_trunc('milliseconds',z.created_at)=(v->>'recorded_at')::timestamptz AND ${proof('z')}))
+ )`;
+ return 'NOT EXISTS(SELECT 1 FROM oa_private.retail_pickups r WHERE r.organization_id='+i+'.organization_id AND r.invoice_id='+i+'.id'+(allowMemberOrders?' AND NOT COALESCE(('+registeredProof+'),false)':'')+')';
+}
+const eligible=allowMemberOrders=>"SELECT p.id,p.invoice_id,p.amount_cents,p.created_at,"+manualRefundTotalSql('i','p')+" AS refunded_cents,v.id AS review_id,v.result_json AS review FROM public.oa_payments p JOIN public.oa_invoices i ON i.organization_id=p.organization_id AND i.id=p.invoice_id LEFT JOIN LATERAL (SELECT k.id,k.result_json FROM public.oa_idempotency_keys k WHERE k.organization_id=p.organization_id AND k.status='committed' AND k.result_ref=p.id::text AND k.result_json->>'evidence_kind' IN ('manual_receipt_review','manual_receipt_refund') AND k.result_json->>'invoice_id'=p.invoice_id::text ORDER BY (k.result_json->>'revision')::int DESC,k.id DESC LIMIT 1) v ON true WHERE p.organization_id=$1 AND "+proof('p')+" AND p.created_at<=CURRENT_TIMESTAMP AND i.status IN ('issued','partially_paid','paid') AND i.status=CASE WHEN i.balance_cents=i.total_cents THEN 'issued' WHEN i.balance_cents=0 THEN 'paid' ELSE 'partially_paid' END AND i.total_cents-i.balance_cents="+manualInvoiceNetSql('i')+" AND NOT EXISTS(SELECT 1 FROM public.oa_payments z WHERE z.organization_id=i.organization_id AND z.invoice_id=i.id AND NOT "+proof('z')+") AND EXISTS(SELECT 1 FROM public.oa_idempotency_keys k WHERE k.organization_id=i.organization_id AND k.status='committed' AND k.result_ref=i.id::text AND k.result_json->>'status'='draft' AND k.result_json->>'currency'='USD') AND EXISTS(SELECT 1 FROM public.oa_audit_events a WHERE a.organization_id=i.organization_id AND a.entity_id=i.id AND a.entity_type='invoice' AND a.action='create') AND "+manualPickupExclusionSql('i',allowMemberOrders);
 function project(row){
  const amount=Number(row.amount_cents),refunded=Number(row.refunded_cents);
  if(!uuid.test(row.id??'')||!uuid.test(row.invoice_id??'')||!Number.isSafeInteger(amount)||amount<1||!Number.isSafeInteger(refunded)||refunded<0||refunded>amount)fail('INTERNAL','Invalid receipt evidence');
@@ -22,14 +38,15 @@ function project(row){
  if(!uuid.test(row.review_id??'')||v.review_id!==row.review_id||v.id!==row.id||v.invoice_id!==row.invoice_id||v.expected_amount_cents!==amount||v.refunded_cents!==refunded||!Number.isSafeInteger(v.revision)||v.revision<1||!allocation||v.deferred_cents!==allocation.deferred_cents||typeof v.recorded_at!=='string'||!Number.isFinite(Date.parse(v.recorded_at)))fail('INTERNAL','Invalid retained recognition revision');
  return {...base,...allocation,review_id:row.review_id,revision:v.revision,unreviewed_cents:0,reviewed_at:v.recorded_at};
 }
-export function createHostedManualRecognition({pool,organizationId}={}){
+export function createHostedManualRecognition({pool,organizationId,allowMemberOrders=false}={}){
+ if(typeof allowMemberOrders!=='boolean')throw TypeError('Explicit registered evidence review required');
  if(!uuid.test(organizationId??''))throw TypeError('Canonical organization required');
  const org=organizationId,run=createPostgresTransactionRunner({pool});
  const guard=actor=>{if(actor?.active!==true||actor.organization_id!==org||actor.role!=='owner'||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Verified owner required');};
  const safe=record=>{const {review_note,actor_id,evidence_kind,audit_id,...result}=record;return result;};
  async function read({actor,limit=50}){
   guard(actor);if(!Number.isSafeInteger(limit)||limit<1||limit>100)fail('VALIDATION','Invalid limit');
-  const {rows}=await pool.query(eligible+' ORDER BY p.created_at DESC,p.id DESC LIMIT $2',[org,limit]);
+  const {rows}=await pool.query(eligible(allowMemberOrders)+' ORDER BY p.created_at DESC,p.id DESC LIMIT $2',[org,limit]);
   return rows.map(project);
  }
  async function review({actor,id,payload,key,action='manual_receipt_review'}){
@@ -49,7 +66,7 @@ export function createHostedManualRecognition({pool,organizationId}={}){
    const reference=(await q('SELECT invoice_id FROM public.oa_payments WHERE organization_id=$1 AND id=$2',[org,id])).rows[0];
    if(!reference)fail('NOT_FOUND','Receipt unavailable');
    await q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[manualInvoiceReviewLockKey(org,reference.invoice_id)]);
-   const receipt=(await q(eligible+' AND p.id=$2',[org,id])).rows[0];
+   const receipt=(await q(eligible(allowMemberOrders)+' AND p.id=$2',[org,id])).rows[0];
    if(!receipt)fail('CONFLICT','Receipt lacks reconciled original manual evidence');
    const current=project(receipt);
    const reconciliation=await inspectHostedManualInvoice({query:q,organization_id:org,invoice_id:current.invoice_id});
@@ -89,8 +106,8 @@ export function createHostedManualRecognition({pool,organizationId}={}){
 }
 
 // Report-only evidence projection; reuse the exact canonical receipt eligibility and validation.
-export async function hostedManualReceiptHistory(query,organizationId){
- const {rows}=await query(eligible+' ORDER BY p.id LIMIT 10001',[organizationId]);
+export async function hostedManualReceiptHistory(query,organizationId,{allowMemberOrders=false}={}){
+ const {rows}=await query(eligible(allowMemberOrders)+' ORDER BY p.id LIMIT 10001',[organizationId]);
  if(rows.length>10000)fail('INTERNAL','Report evidence exceeds review capacity');
  const ids=rows.map(r=>r.id);
  const history=ids.length?(await query(`SELECT k.id,k.result_ref,k.result_json,
