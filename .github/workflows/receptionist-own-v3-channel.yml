@@ -4,8 +4,12 @@ on:
     branches: ['feature/receptionist']
     paths:
       - 'app/receptionist/oa_v3_channel_*.py'
+      - 'app/receptionist/oa_v3_corpus_ingest.py'
       - '.github/workflows/receptionist-own-v3-channel.yml'
   workflow_dispatch:
+concurrency:
+  group: receptionist-v3-channel-learning
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read

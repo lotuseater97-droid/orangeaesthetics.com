@@ -37,7 +37,7 @@ def main():
         if prior_plan["originalReplay"][lang]!=[qid(full.qexample(x)[1]) for x in full.question[(lang,"original","train")]] or prior_plan["fullTrain"][lang]!=[qid(full.qexample(x)[1]) for x in full.question[(lang,"expanded","train")]+full.question[(lang,"v2","train")]]:raise ValueError("Prior full train changed")
     if prior_plan["fullDev"]!={":".join(k):[qid(full.qexample(x)[1]) for x in v] for k,v in full.question.items() if k[2]!="train"}:raise ValueError("Prior held split changed")
     blocked=challenge_keys(a.challenge_en,a.challenge_es)
-    append_v3(full,"en",a.en_v3);append_v3(full,"es",a.es_v3)
+    append_v3(full,"en",a.en_v3,blocked);append_v3(full,"es",a.es_v3,blocked)
     qdev={":".join(k):v for k,v in full.question.items() if k[2]!="train"}
     heldq={qkey(full.qexample(x)[1]) for v in qdev.values() for x in v}
     sourcehold={full.qexample(x)[1]["voice"] for k,v in full.question.items() if k[2]=="dev_source" for x in v}

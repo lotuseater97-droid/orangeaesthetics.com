@@ -5,7 +5,7 @@ from pathlib import Path
 from oa_sequence import np,digest,canonical_hash
 from oa_phone_metrics import normalized
 from oa_question_expansion_v3 import verify,SCHEMA,PROFILES,FRONT_SHA,V4_SHA,V2_PIN
-ES_PIN="7b8832d229793bebdfdedf824ddb6980b02e857230c4a025ebdc2a1d0fcf826f"
+PIN={"es":"7b8832d229793bebdfdedf824ddb6980b02e857230c4a025ebdc2a1d0fcf826f","en":"7372efbb6d78581928839b5d50e97f39ffe83a9dd9d9049539688329f308cc38"}
 def challenge_keys(en,es):
     keys=set();texts=set();voices=set()
     for lang,root,voice in (("en",en,"piper:en_US-joe-medium:0"),("es",es,"piper:es_ES-davefx-medium:0")):
@@ -16,7 +16,7 @@ def challenge_keys(en,es):
     return keys,texts,voices
 def append_v3(c,lang,root,blocked):
     root=Path(root);h=digest(root/"manifest.json");m=json.loads((root/"manifest.json").read_text(encoding="utf8"))
-    if (lang=="es" and h!=ES_PIN) or lang not in PROFILES or m.get("synthetic") is not True or m.get("complete") is not True or m.get("schema")!=SCHEMA or m.get("lang")!=lang or m.get("tokens")!=c.tokens or m.get("frontendSha256")!=FRONT_SHA or m.get("v4TrainSha256")!=V4_SHA or m.get("previousExpansionSha256")!=c.expansionSha[lang] or m.get("v2ExpansionSha256")!=V2_PIN[lang] or m.get("profileErrors") or m.get("newPhrases")!=200:raise ValueError("Unverified complete v3")
+    if h!=PIN.get(lang) or lang not in PROFILES or m.get("synthetic") is not True or m.get("complete") is not True or m.get("schema")!=SCHEMA or m.get("lang")!=lang or m.get("tokens")!=c.tokens or m.get("frontendSha256")!=FRONT_SHA or m.get("v4TrainSha256")!=V4_SHA or m.get("previousExpansionSha256")!=c.expansionSha[lang] or m.get("v2ExpansionSha256")!=V2_PIN[lang] or m.get("profileErrors") or m.get("newPhrases")!=200:raise ValueError("Unverified complete v3")
     expected={(name+":"+sid if name=="espeak" else f"piper:{name}:{sid}",role) for name,sid,role in PROFILES[lang]}
     actual={(s["identity"]["voice"],s["identity"]["role"]) for s in m["shards"]}
     if expected!=actual or len(m["shards"])!=len(expected) or any(s.get("complete") is not True or s.get("failures")!=0 for s in m["shards"]):raise ValueError("Incomplete v3 source set")
