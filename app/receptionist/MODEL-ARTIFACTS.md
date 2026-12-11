@@ -2,7 +2,29 @@
 
 Purpose: retain exact independently trained model/data lineage and avoid recreating successful work. Current baseline evidence: [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md), detailed internal hashes in [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md). All are synthetic-only training/development artifacts. No release-ready bundle, actual patient data, or approval to redistribute source voices. All listed current artifacts confirmed available and unexpired in GitHub Actions at audit. **Original artifacts expire on 2026-12-24 UTC, newer artifacts on 2026-12-24–25 UTC (14-day CI retention); Git commits retain code and recorded hashes, NOT these large files.** No permanent external archive or paid storage was verified/created. Copy critical archives before expiry to an already authorized local backup or other existing approved no-paid storage. Do not commit large binaries, publish a release or create paid infrastructure just for retention.
 
-## Sixth continuation verified recovery — 2026-12-11 UTC
+## Seventh continuation verified recovery — 2026-12-11 UTC
+
+`Orange-Aesthetics-Receptionist-Recovery-20261211-Seventh.zip` 199878196 bytes SHA256 `4c3b1382be3596de0dc3e4701fb72eae79be6cd043cb1133188438395df1a62f` contains thirteen original ZIPs plus RECOVERY-MANIFEST.json. Two v5 corpus ZIPs separate. Outer CRC and SHA256 of originals verified; internal weight/checkpoint/data/ONNX hashes verified as applicable. All older packages retained; durable owner save/restore unverified. CI expiry Dec25 UTC. Active v5 acoustic48759600517 not yet complete or archived; preserve upon verification.
+
+| Run | Artifact ID | File | SHA256 |
+|---|---|---|---|
+| 48743385671 | 16506060180 | oa-context-listener-training.zip | 4cbbf305909a70340f07a9c3f385bfce324a2fc14bd46f4270c72c5a36e905a5 |
+| 48749746472 | 16502837608 | oa-acoustic-fusion-compact.zip | 682a6b62aa15db15397f0b3871a01e3b59ba4572e80fcffb6d8a65e1c1b438b9 |
+| 48748604393 | 16503775405 | oa-question-v5-expand-en.zip (separate) | 7742504af269b7e3b826303c8d889d68b11fdea2cb272408cc70b66a8eca9a2e |
+| 48748604393 | 16501737652 | oa-question-v5-expand-es.zip (separate) | 1c849c54afc328b71915894eeb5897ee9eca9dc41b0b069d5e3fbdb3a4cf7fb7 |
+| 48759600197 | 16510337752 | oa-acoustic-fusion-hierarchical.zip | d0073c2ca5b02fb05b3cb4aaa794c283086fc90d859b0c9d0e5e275f466315f7 |
+| 48759881825 | 16511261217 | oa-voice-v8-training.zip | f32ae9ba59d07bde5dc20e6450ed5685e6142c77b4bb4cc47aa6adf35d0a4a45 |
+| 48759881825 | 16511156360 | oa-voice-v8-export.zip | 2c9fee99290c958f07df73493c1d4f93d1019a368a8968c33d2936f868d3d123 |
+| 48759881825 | 16510322188 | oa-voice-v8-proxy.zip | c3e81817334d3ae6b71c8b3df2fc7b211ebda86cc40c0a263d32aad2a4a96f56 |
+| 48759881825 | 16510143357 | oa-voice-v8-native-held.zip | 4838df7a27ee5e90c6cda97cca3b1c8b31bb50d034c1b1b8f14dae83271c020b |
+| 48759881825 | 16509736960 | oa-voice-v8-regression.zip | 61a292c3034250be08603eb58cc6aa76d45f6dcf650899e4a66dacab30050176 |
+| 48759881825 | 16509596893 | oa-voice-v8-held.zip | 78b9db3c8d938e0b0b84db7f907fee7c207104ca3e572a8b070de594e7269f02 |
+| 48760094522 | 16510042000 | oa-context-v7-data.zip | cdfb9ee7991ca52b20990174979aeef471c80d1136e5e07cae357501ce9d2374 |
+| 48760094522 | 16511300728 | oa-context-v7-model.zip | d8de954058dfb47b12d95df1c86c2544070b6de346df1def2b7429e6ae78a617 |
+| 48760683127 | 16511106489 | oa-context-v7-guard-evidence.zip | ba9a8dc8c132d6c892ddba11ca257f7d4a9364ef529666388229d714d3fd6cbd |
+| 48760804521 | 16509563254 | oa-experimental-lab-evidence.zip | e9b1710f654844eb94428cd5fd73e674b50eb22ab31a1d8523e1fca4ba50f964 |
+
+## Sixth continuation verified recovery — 2026-12-11 UTC (archived)
 
 Original ZIPs downloaded and SHA256/CRC verified; exact inner weights, optimizer, corpus/held/split and ONNX hashes checked. CI expires Dec25 UTC; durable owner backup/restore unconfirmed.
 

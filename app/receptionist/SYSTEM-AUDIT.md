@@ -6,7 +6,18 @@
 
 **Independent development: continue. Custom-only product release: NOT READY.** Existing synthetic foundations are well tested. Three own model families have actual trained artifacts, but there is no validated full speech-to-understanding-to-approved-response-to-speech conversation, and model quality is not accepted. A successful training or export run is not proof of caller accuracy. The current own-model/resource decisions supersede historical Vosk/Piper/Whisper design and fixed component allocations. Do not replace the current safe prototype with unready learned components.
 
-## Sixth continuation evidence reconciliation — 2026-12-11 UTC
+## Seventh continuation evidence reconciliation — 2026-12-11 UTC
+
+- Completed larger hierarchical hearing 48743385671: 3,200 actual steps, 4,115,734 parameters, original AR 31.92% PER and 320/1008 exact, through v3 1126/3658 exact, 3 false and 1 wrong proposal; termination regressions prohibit promotion.
+- Identical frozen-prior comparison 48759600197 completed: 5,470 recordings / 16,410 decoder-row identities identical across compact and hierarchical; overall hierarchy fused PER 18.606%, 321 exact; v3 24.26%/101, compact 24.43%/111. Hierarchy AR 1463 exact, 30 unfinished, 36.392% PER; CTC 26.039%/16 exact. Authored 576 and frozen 132 remain zero exact; fused PER 37.205% and 41.75%. Learned decoder is diagnostic, not acceptance authority.
+- Both v5 corpora verified: 3291 native recordings, 11592 acoustic conditions, 10020 train /1572 held; 224 independently authored train phrases and 48 authored held phrases. New hierarchy v5 continuation 48759600517 running at training step; configured 1536 steps, exact prior weights/optimizer, complete v4/v5 train decks, train-only hard-example, same-native channels, termination and negative margins. No results yet.
+- Voice v8 48759881825 complete: 768 steps, 501 distinct native v5 training rows (251 EN/250 ES), 1092895 acoustic params, frozen v7 backbone/vocoder/phase; English AR proxy 77.96% to76.29%, Spanish69.33% to72.39%; CTC EN72.62% to73.84%, ES64.11% to63.68%. V5 phrase/source timing improves all four groups; some old timing and pronunciation regressions. Keep v7/v8 and exact existing lab, no promotion; actual human intelligibility/naturalness not validated.
+- Context v7 48760094522: 24 epochs, 18600 presentations, 456 new distinct train phrases; train-only teacher selection and projected gradients. 1440/1692 original supported, third72/144, fourth198/288, fifth216/288, sixth126/288, seventh162/288. New English location/appointment ambiguity produced 9 false proposals each model; targeted guard 48760683127 passed zero/648 on new corrected regression and retained reported zero/7932, total8580 negative controls. Seventh no longer untouched after correction; strict comparative advancement false; keep preferred v3 and all candidates, no execution authority.
+- Separate experimental local lab 48760804521 passed 24 real generated synthetic audio interactions, 144 decoder results and 24 approved WAVs, canExecute false. Larger/compact hearing and v7/v6 voice; frozen prior and train-only text bridge; exact original Windows package remains unchanged. Experimental source is not a newly validated Windows package. No representative microphone, 24h, human or operational acceptance.
+- Static/synthetic 48760804274/48760804166 passed. All thirteen model/evidence ZIPs and two separate corpus ZIPs verified and preserved in recovery manifest; owner durable storage/restore unverified, CI expiry Dec25 UTC. No paid services, held learning, patient data or deployment; preserve existing safety gates and 60/25/15 allocation.
+
+
+## Sixth continuation evidence reconciliation — 2026-12-11 UTC (archived)
 
 Targeted evidence update only; no repeat broad audit.
 
