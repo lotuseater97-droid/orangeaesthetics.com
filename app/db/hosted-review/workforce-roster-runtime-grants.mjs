@@ -68,6 +68,13 @@ export function workforceRosterGrantPlan({roleName,organizationId,allowSynthetic
    IF EXISTS(SELECT 1 FROM oa_private.workforce_current_shifts s WHERE s.organization_id=clinic AND s.staff_id=p_staff AND s.status='scheduled' AND s.ends_at>p_at)
    THEN RETURN jsonb_build_object('error','SHIFT_HOLD'); END IF;
   END IF;
+  -- Preserve pending leave that has not reached the end of its inclusive Pacific date.
+  -- Independent review, not offboarding, must resolve it. No new raw planning grant.
+  IF to_regclass('oa_private.workforce_current_planning') IS NOT NULL THEN
+   IF EXISTS(SELECT 1 FROM oa_private.workforce_current_planning l WHERE l.organization_id=clinic AND l.staff_id=p_staff AND l.kind='leave'
+   AND l.state->>'status'='pending' AND (l.state->>'end')::date >= (p_at AT TIME ZONE 'America/Los_Angeles')::date)
+   THEN RETURN jsonb_build_object('error','LEAVE_HOLD'); END IF;
+  END IF;
  END IF;
  IF NOT p_to_active OR (target.role='clinician' AND p_to_role<>'clinician') THEN
   IF EXISTS(SELECT 1 FROM public.oa_resource_reservations r WHERE r.organization_id=clinic AND r.provider_id=p_staff AND r.status IN ('confirmed','under_review') AND r.ends_at>p_at)

@@ -83,7 +83,7 @@ export function createHostedWorkforceCalendar({db,organizationId,allowSyntheticW
      if(p.state.start<today||leave.some(r=>r.id===p.record_id))fail('CONFLICT','Leave request changed or is historical');
     }else{
      const previous=leave.find(r=>r.id===p.record_id);
-     if(!previous||previous.revision!==p.expected_revision||previous.status!=='pending'||previous.start<today)fail('CONFLICT','Leave request changed or is historical');
+     if(!previous||previous.revision!==p.expected_revision||previous.status!=='pending'||previous.end<today||p.state.status==='approved'&&previous.start<today)fail('CONFLICT','Leave request changed or is historical');
      if(p.state.status==='approved')checkCoverage(await futureIntervals(q,p.staff_id,at),rules,leave.map(r=>r.id===p.record_id?{...r,status:'approved'}:r));
     }
    }

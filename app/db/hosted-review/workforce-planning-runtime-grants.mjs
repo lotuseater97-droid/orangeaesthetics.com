@@ -108,7 +108,11 @@ export function workforcePlanningGrantPlan({roleName,organizationId,allowSynthet
   IF first_day<(p_at AT TIME ZONE 'America/Los_Angeles')::date THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
   v_state:=p_state||jsonb_build_object('status','pending');
  ELSE
-  IF prior.state->>'status'<>'pending' OR (prior.state->>'start')::date<(p_at AT TIME ZONE 'America/Los_Angeles')::date THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
+  -- Never approve retroactively; allow an independent retained rejection of a still-current
+  -- pending request, including one whose first day has elapsed. Fully elapsed leave is immutable.
+  IF prior.state->>'status'<>'pending' OR (prior.state->>'end')::date<(p_at AT TIME ZONE 'America/Los_Angeles')::date
+  OR (p_state->>'status'='approved' AND (prior.state->>'start')::date<(p_at AT TIME ZONE 'America/Los_Angeles')::date)
+  THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
   v_state:=prior.state||p_state;
  END IF;
  output:=jsonb_build_object('id',p_record,'staff_id',p_staff,'kind',v_kind,'request_id',p_request,'actor_id',p_actor,

@@ -120,3 +120,63 @@ test('combined roster and planned calendar serialize offboarding against current
  await assert.rejects(()=>db.calendarPool.query('SELECT * FROM oa_private.workforce_roster_actions'),{code:'42501'});
  await assert.rejects(()=>db.calendarPool.query('SELECT oa_private.apply_workforce_roster_action(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)'),{code:'42501'});
 });
+
+test('combined roster and planning serialize offboarding against unresolved current and future pending leave',async t=>{
+ const db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',workforceRoster:true,workforceCalendar:true});t.after(()=>db.close());
+ const f=await seedHostedOperationalFixture({db,allowedOrigin:'https://clinic.example.invalid',at:Date.parse('2027-03-09T17:00:00.000Z'),workforceRoster:true}),org=f.ids.org;
+ let now=Date.parse('2027-03-01T16:00:00.000Z');
+ await createPostgresTransactionRunner({pool:db.pool})(async({query})=>{for(const sql of workforceCalendarGrantPlan({roleName:db.calendarRole,organizationId:org,allowSyntheticWorkforceCalendar:true}))await query(sql);});
+ const roster=createHostedWorkforceRoster({db,organizationId:org,allowSyntheticWorkforceRoster:true,now:()=>now});
+ const calendar=createHostedWorkforceCalendar({db,organizationId:org,allowSyntheticWorkforceCalendar:true,now:()=>now});
+ const owner={organization_id:org,user_id:f.ids.owner,role:'owner',active:true,mfaVerified:true};
+ const manager={...owner,user_id:f.ids.ma,role:'manager'},employee={...owner,user_id:f.ids.medicalAssistant,role:'ma'},clinician={...owner,user_id:f.ids.clinician,role:'clinician'};
+ const leave=(actor,start,end)=>({staff_id:actor.user_id,record_id:randomUUID(),request_id:randomUUID(),expected_revision:0,action:'leave_request',state:{start,end},review_note:'Reviewed invented leave request',reviewed:true});
+ const decide=(p,status)=>({...p,request_id:randomUUID(),expected_revision:1,action:'leave_decide',state:{status},review_note:'Independent invented leave decision'});
+ const offboard=actor=>({staff_id:actor.user_id,request_id:randomUUID(),expected_role:actor.role,expected_active:true,expected_revision:0,to_role:actor.role,to_active:false,review_note:'Reviewed invented offboarding',reviewed:true});
+ const historic=leave(employee,'2027-03-01','2027-03-01'),approved=leave(employee,'2027-03-06','2027-03-06'),rejected=leave(employee,'2027-03-07','2027-03-07'),pending=leave(employee,'2027-03-02','2027-03-03'),future=leave(employee,'2027-03-12','2027-03-12');
+ for(const p of [historic,approved,rejected,pending,future])await calendar.changePlanning(employee,p);
+ await calendar.changePlanning(owner,decide(approved,'approved'));await calendar.changePlanning(manager,decide(rejected,'rejected'));
+ const managerPending=leave(manager,'2027-03-04','2027-03-04');await calendar.changePlanning(manager,managerPending);
+ const off=offboard(employee);
+ await assert.rejects(()=>roster.change(owner,off),/Resolve current or future pending leave/);
+ const direct=(await db.rosterPool.query('SELECT oa_private.apply_workforce_roster_action($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS result',[owner.user_id,off.staff_id,off.request_id,off.expected_role,true,0,off.to_role,false,off.review_note,new Date(now)])).rows[0].result;
+ assert.equal(direct.error,'LEAVE_HOLD');
+ assert.equal((await roster.list(owner)).history.length,0);
+ await calendar.changePlanning(owner,decide(future,'rejected'));
+ now=Date.parse('2027-03-04T07:59:59.999Z'); // 23:59:59.999 on March 3 Pacific, inclusive last day
+ await assert.rejects(()=>roster.change(owner,off),/Resolve current or future pending leave/);
+ await assert.rejects(()=>calendar.changePlanning(owner,decide(pending,'approved')),{code:'CONFLICT'});
+ await assert.rejects(()=>calendar.changePlanning(employee,decide(pending,'rejected')),{code:'FORBIDDEN'});
+ const resolution=decide(pending,'rejected');
+ const resolved=await calendar.changePlanning(owner,resolution);
+ assert.equal(resolved.state.status,'rejected');
+ assert.deepEqual(await calendar.changePlanning(owner,resolution),resolved);
+ await assert.rejects(()=>calendar.changePlanning(owner,decide(historic,'rejected')),{code:'CONFLICT'});
+ const snapshot=(await db.query('SELECT * FROM oa_private.workforce_planning_revisions WHERE staff_id=$1 ORDER BY record_id,revision',[employee.user_id])).rows;
+ const done=await roster.change(owner,off);assert.equal(done.roster_active,false);
+ assert.deepEqual(await roster.change(owner,off),done);
+ assert.deepEqual((await db.query('SELECT * FROM oa_private.workforce_planning_revisions WHERE staff_id=$1 ORDER BY record_id,revision',[employee.user_id])).rows,snapshot);
+ assert.equal(snapshot.filter(r=>r.state.status==='approved').length,1);
+ assert.equal(snapshot.filter(r=>r.state.status==='rejected').length,3);
+ await assert.rejects(()=>calendar.changePlanning(employee,leave(employee,'2027-03-15','2027-03-15')),{code:'FORBIDDEN'});
+ const managerOff=offboard(manager);
+ await assert.rejects(()=>roster.change(owner,managerOff),/Resolve current or future pending leave/);
+ // Midnight immediately after the inclusive last date: historical pending evidence no longer blocks.
+ now=Date.parse('2027-03-05T08:00:00.000Z');
+ assert.equal((await roster.change(owner,managerOff)).roster_active,false);
+ assert.equal((await calendar.planningHistory(owner,{kind:'leave',record_id:managerPending.record_id})).records[0].result.state.status,'pending');
+ // Original appointment is historical by this time; competing leave and offboard share one lock.
+ now=Date.parse('2027-03-10T16:00:00.000Z');
+ const competing=leave(clinician,'2027-03-15','2027-03-15'),clinicianOff=offboard(clinician);
+ const race=await Promise.allSettled([calendar.changePlanning(clinician,competing),roster.change(owner,clinicianOff)]);
+ assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+ if(race[0].status==='fulfilled'){
+  assert.equal(race[1].reason.code,'CONFLICT');
+  await calendar.changePlanning(owner,decide(competing,'rejected'));await roster.change(owner,clinicianOff);
+ }else assert.equal(race[0].reason.code,'FORBIDDEN');
+ assert.equal((await roster.list(owner)).history.length,3);
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM oa_private.workforce_current_planning WHERE organization_id=$1 AND kind='leave' AND state->>'status'='pending' AND (state->>'end')::date>=($2::timestamptz AT TIME ZONE 'America/Los_Angeles')::date",[org,new Date(now)])).rows[0].n,0);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.staff_time_states')).rows[0].n,0);
+ for(const name of ['workforce_current_planning','workforce_planning_revisions'])await assert.rejects(()=>db.rosterPool.query('SELECT * FROM oa_private.'+name),{code:'42501'});
+ await assert.rejects(()=>db.calendarPool.query('SELECT * FROM oa_private.workforce_roster_actions'),{code:'42501'});
+});
