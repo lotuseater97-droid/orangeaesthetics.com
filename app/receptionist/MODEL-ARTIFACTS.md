@@ -2,6 +2,27 @@
 
 Purpose: retain exact independently trained model/data lineage and avoid recreating successful work. Current baseline evidence: [SYSTEM-AUDIT.md](SYSTEM-AUDIT.md), detailed internal hashes in [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md). All are synthetic-only training/development artifacts. No release-ready bundle, actual patient data, or approval to redistribute source voices. All listed current artifacts confirmed available and unexpired in GitHub Actions at audit. **Original artifacts expire on 2026-12-24 UTC, newer artifacts on 2026-12-24–25 UTC (14-day CI retention); Git commits retain code and recorded hashes, NOT these large files.** No permanent external archive or paid storage was verified/created. Copy critical archives before expiry to an already authorized local backup or other existing approved no-paid storage. Do not commit large binaries, publish a release or create paid infrastructure just for retention.
 
+## Current completed training recovery — 2026-12-10 Pacific
+
+All following original archives actually downloaded and ZIP SHA256/CRC verified. Relevant model/checkpoint/split, context optimizer, native manifest/plan and voice WAV hashes verified. All expire Dec 25 UTC in Actions. No permanent external backup or redistribution approval implied.
+
+| Run | Artifact ID | Role | SHA256 |
+|---|---:|---|---|
+|48689285339|16475568747|Expanded full 1600-step weights/optimizer|849d7ae3198be1332a8efd9d29d3976a367d21c19f48a36d377e86868290f631|
+|48690860971|16477447714|3200-step full aligned weights/optimizer|71730176f5b4747febf177bec3d5d56807748a38684883a3c93bc8a53403bf28|
+|48697231930|16481445093|3200-step hybrid AR+CTC weights/optimizer/evaluation|ba422e10023bf6d4a10ca4fd21e58ebed034d10d9c2ee6f325b5c72657c3f111|
+|48691023802|16477553159|Complete EN v2 native corpus|7c350f348200b1b2dde493f3a3118e4754eca452c133bb67dc41aaa9a1140451|
+|48695288872|16478917293|Complete recovered ES v2 native corpus|7d4281d6c84d0398cafc474d7e8673e497e707a0851684fb305891822b474e07|
+|48699151647|16480288155|Context v2 data/frozen splits|1cd6bb1d3c24a243b0a1caf30678c467a43a01260a8902d50b7756628396f160|
+|48699151647|16480498066|Context v2 weights/optimizer; not promoted|9fac33c5030fb8f19186cfdfef53f8b03732c7890ebb96c651d4bdd112001644|
+|48699702016|16481495069|Corrected report-boundary comparisons|68c75b57a3728f7698ef8b71db7f6afb0d897197b378d077e37b6c9d5aec88e0|
+|48698962011|16479274606|Voice v2 trained weights/optimizer|1517da5e98ea569c9b1531632f37ee3c180e0b4f98fa390a8e145998a7e7fdd7|
+|48698962011|16479274610|Voice v2 numeric ONNX export|865909813b3c332e014795977fd6d512026999c67237dffc5fb330041554945c|
+|48698962011|16481400214|Voice prior-held and approved WAV regression|753e472c862eca3bedaa983e16ac395d8e78bb648c1e1085f573f64ad7fa2304|
+|48698962011|16480227169|Voice v2 new-held comparison WAVs|8839d3877e8a2c67faf6e38275bcc72ddaed2677eec2231c55fcaea6d89863d8|
+
+Owner-download supplement **Orange-Aesthetics-receptionist-model-recovery-20261210.zip** 122524802 bytes, SHA256 d458779a4b2c51b834d65ade949cc6bcd9e11ff3334ddb9bfd920136c45dc5f0, includes ten model/data/evaluation archives and RECOVERY-MANIFEST.json. Separate corpus archives oa-full-question-expansion-v2-en.zip (408585406 bytes) and oa-full-question-expansion-v2-es-recovered.zip (396328657 bytes) verified. Save alongside prior recovery bundles; actual durable owner save/restore not verified. Active recovered bilingual continuation 48698803740 currently executing; retain exact artifact on completion, do not assume its success or new checkpoint hash. See latest development log for all inner weights, optimizer and split hashes.
+
 | Run | Artifact name | ID | Role |
 |---|---|---:|---|
 | [48498497554](https://github.com/lotuseater97-droid/orangeaesthetics.com/actions/runs/48498497554) | oa-custom-repaired-synthetic-features | 16380442267 | V3–V6 immutable fixed-grid base train/dev |

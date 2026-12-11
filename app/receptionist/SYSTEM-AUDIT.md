@@ -6,6 +6,20 @@
 
 **Independent development: continue. Custom-only product release: NOT READY.** Existing synthetic foundations are well tested. Three own model families have actual trained artifacts, but there is no validated full speech-to-understanding-to-approved-response-to-speech conversation, and model quality is not accepted. A successful training or export run is not proof of caller accuracy. The current own-model/resource decisions supersede historical Vosk/Piper/Whisper design and fixed component allocations. Do not replace the current safe prototype with unready learned components.
 
+## Current evidence reconciliation — 2026-12-10 Pacific
+
+No repeat comprehensive audit. Subsequent exact workflow evidence supersedes historical active statuses below. Custom-only release and actual live conversation acceptance remain NOT READY.
+
+| Area | New verified evidence | Remaining gap |
+|---|---|---|
+| Acoustic training | 48697231930 hybrid 3200 steps, fixed original AR PER 52.92%, 56/1008 exact phones, 52 exact text, 42/696 correct V4 proposals, 9 nonterminated. CTC beam PER43.65% zero exact. EN v2 77/880 correct, one false and one wrong. | Not safe/accurate for actual full-question routing; independent V9 reserved. 48698803740 recovered bilingual continuation executing actual training. |
+| Native corpus | EN 2311/8108; ES 1982/7060 native/condition rows, 640 planned unique sentences total, manifests/archives verified. | Synthetic sources and task-held splits only; continue diversity, do not claim globally unseen human speakers. |
+| Own voice | 48698962011 1024 steps, 507 new native targets; 216 old/96 new comparative WAVs, 53/53 approved replies non-silent. New held mel error better, Spanish duration worse. | Human intelligibility/naturalness not accepted; approved-only frontend, no arbitrary text or release. |
+| Context | 48699151647 24 epochs; 48699702016/48699702087 generalized rejection corrected false proposals on old+new held sets (0/5484 negative pairs per model; 0/180 additional controls). New candidate 1323 vs1242/1692 original, but old ES 216 vs243/270. | New gate false; retain prior guarded weights and V4. Contextual multi-intent and representative speech still open. |
+| Private lab | 48699461361 actual two retained AR models, V4 adapter, own approved WAV (422124 bytes), loopback-only, no execution authority, tests pass. | User-side microphone/browser/Windows, hybrid and voice-v2 A/B, private package, runtime footprint/24h and production separately open. |
+| Regression | 48699702289 and 48699702079 completed successfully, prior private lab static/synthetic also passed. | These tests do not establish clinical, privacy, live transport or release approval. |
+| Artifact retention | All twelve new archives (ten model/evidence archives plus EN/ES v2) downloaded and SHA/CRC verified. | Permanent owner backup and active bilingual archive completion still outstanding. |
+
 ## Verified evidence (not estimates)
 
 | Area | Exact evidence | Disposition |
