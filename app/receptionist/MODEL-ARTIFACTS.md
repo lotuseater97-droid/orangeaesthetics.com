@@ -1,5 +1,25 @@
 # Model and training artifact register — 2026-12-10 UTC
 
+## Nineteenth-cycle final reconciliation — 2026-12-11 UTC
+
+Supersedes only earlier cycle19 in-progress observations; all prior evidence preserved. Fifth public acquisition48847309004 passed: EN1374 original rows/4.9998485763888905h,17 speakers all new; ES1209 rows/4.997760190972229h,21 speakers of whom8 new. Cumulative EN36.9983237326389h, ES30.48280394097222h, total67.48112767361112h. Acquired vs used: verified trained unchanged EN21.998939079861113h, ES16.506379062499985h, total38.5053181423611h. Untrained acquired total28.97580953125h. Fifth exact receipt SHA25612456940e879d26e0211f2c24b553adb1967a18ac3573600a63538335e109c1e, source628b01ea85d90291221fef7f29cc97c2dd32b016e74814e53296441fb55af735. All original immutable prior receipt/source hashes independently verified from downloaded ZIP. No new held audio or official test decoding, no optimizer on acquisition alone. Acquired progress EN74.0%, ES61.0% of50h each; used44.0%,33.0%. Fifth learning48852375937 remains dependency-gated on exact combined and clinic successful runs; do not restart it.
+
+Reject-only veto48852787382 completed successfully as an experiment: 1480 actual new optimizer steps on separate66050-parameter head, all256 new rows,6632 contrast pair presentations, loss .776878->.0521785. Exact frozen6774-step intent model and original guard unchanged. Veto weights de9d2bb9fa58db000ed8dc53dc70791d9a9eee1ed1b791781eccbbfa2b4c3ed1; optimizer c7fceff64adae609c166b9995f5899c14988c733e2d219d54e52498a6b46bdf8. Same original4284 supported/11172 negative cohort: retained guard2853 exact/0 false; frozen hard-replay guarded2961/9; veto candidate2961/9. Twelfth108 exact/18 false, thirteenth90/9, fourthteenth126/0 among288 supported/648 negative each, all equal to frozen hard-replay parent. Combined candidate3285 exact/36 false over5148 supported/13116 negative, wrong0. New holdout zero false but no incremental benefit, all strict gates false. Reject-only veto does not solve earlier false proposals and must not be promoted. Keep exact trained head, optimizer and all evidence; future learning should introduce substantive independent signal rather than repeat unchanged classifier training or tune exposed holdouts. Preserve original zero-false guard on its original cohort.
+
+Additional independently verified service ZIPs and internal hashes:
+| Run | Artifact ID | Name | Bytes | GitHub digest | Expires UTC |
+|---|---:|---|---:|---|---|
+| 48847309004 | 16557688442 | oa-public-fifth-acquisition-receipt | 3038644 | sha256:654756646b3657731b90b213c09030473e287b2b23180a6e95acf42f779153e7 | 2026-12-25T18:58:29Z |
+| 48852787382 | 16558844485 | oa-context-veto-model | 1287897 | sha256:2ac05db4510226c45f79d81961c857ef44f3b7741f7ec3c3edccdb54e6e37b89 | 2026-12-25T18:58:19Z |
+
+| Recovery archive | Bytes | SHA256 |
+|---|---:|---|
+| Orange-Aesthetics-cycle19-fifth-acquisition-recovery.zip | 3038982 | b8df2c9046bd8dc62b1621950c8cfb3d65140444c64307e97180fad95c8152e3 |
+| Orange-Aesthetics-cycle19-veto-recovery.zip | 9374786 | 1570c571d2d0a50efd011030c6e6fc41344dfae7fb62cadba5e7b313d8c95d91 |
+
+Total17 original artifacts independently verified during cycle19. Owner-side permanent copy/restore not verified. Prior veto-data-only recovery retained; complete veto recovery includes same data plus learned model. Progress estimates unchanged hearing49%, speaking27%, thinking74%, integration55%, Windows lab60%, foundation95%, weighted47%. Next: immediately verify combined48847184424, independent48847467058 and dependent fifth continuation48852375937 plus final regressions. Reconcile actual hours only on verified coverage and optimizer evidence. Continue acquisition via exact fifth receipt toward50h per language; continue V18 joint pronunciation retention/spectral quality, genuine contextual safety improvement. No unsuccessful promotion, no weakened gates, no production or original Windows changes.
+
+
 ## Nineteenth continuation — 2026-12-11 UTC
 
 Owner source a50b3b614516fe1d1df3bea9ecd681c4ffc92906; exclusively feature/receptionist. Source static48848302548, synthetic48848302737, prior optimizer proof48847466877 passed. Preserve all prior weights, optimizer states, evidence, corpus receipts, recovery archives and original Windows application. No runtime promotion, production, actual calls, patient data, external pretrained weights, reserved V9 changes or unrelated branch modifications. Approved hearing/speaking/thinking development allocation60/25/15 remains planning target, not measured compute allocation.
