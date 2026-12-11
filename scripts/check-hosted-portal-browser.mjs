@@ -98,9 +98,9 @@ try{
    await layout(guestPage);
    await guestPage.getByRole('button',{name:'Hide recovery code'}).click();
    assert.equal(await guestPage.locator('#guest-proof-code').inputValue(),'');
-   await go(owner,'customers');const guestRow=owner.locator('tbody tr').filter({hasText:'demo-guest-review@example.invalid'});
-   assert.equal(await guestRow.count(),1);assert.match(await guestRow.innerText(),/requested pending verification/i);
-   await guestRow.getByRole('button',{name:'Suppress email'}).click();await wait(owner,'Demo email suppressed.');
+   await go(owner,'customers');const guestRetailReviewRow=owner.locator('tbody tr').filter({hasText:'demo-guest-review@example.invalid'});
+   assert.equal(await guestRetailReviewRow.count(),1);assert.match(await guestRetailReviewRow.innerText(),/requested pending verification/i);
+   await guestRetailReviewRow.getByRole('button',{name:'Suppress email'}).click();await wait(owner,'Demo email suppressed.');
    assert.match(await owner.locator('tbody tr').filter({hasText:'demo-guest-review@example.invalid'}).innerText(),/suppressed/i);
    await go(member,'guestHistory');await member.getByLabel('Private guest draft code').fill(privateCode);
    await member.getByLabel('I hold the private draft code and request a draft history link only.').check();
