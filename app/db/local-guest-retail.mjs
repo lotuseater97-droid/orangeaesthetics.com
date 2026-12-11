@@ -2,36 +2,22 @@
 import {createHash} from 'node:crypto';
 import {isDisposablePostgres} from './local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runner.mjs';
-import {referenceCartCatalog} from '../lib/reference-member-cart-catalog.mjs';
+import {validateGuestRetail,guestSearchArgs,guestDisclosureVersion} from '../lib/guest-retail-policy.mjs';
 import {syntheticIds} from '../lib/synthetic-business-store.mjs';
 import {BusinessError} from '../lib/business-api.mjs';
-const catalog=new Map(referenceCartCatalog.filter(x=>x.kind==='retail').map(x=>[x.sku,x]));
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const invalid=()=>fail('VALIDATION','Invented retail checkout fields required');
-const disclosureVersion='guest-email-demo-v1';
+const disclosureVersion=guestDisclosureVersion;
 const ownerScope=actor=>{
  if(actor?.role!=='owner'||actor.active!==true||actor.user_id!==syntheticIds.owner||actor.mfaVerified!==true||actor.organization_id!==syntheticIds.org||!uuid.test(actor.user_id??''))fail('FORBIDDEN','Verified fixture owner required');
  return actor.organization_id;
 };
-function validate({request_id,first_name,last_name,email,items,email_marketing}){
- if(typeof request_id!=='string'||!uuid.test(request_id)||first_name!=='Demo'||typeof last_name!=='string'||!/^Customer [A-Za-z0-9-]{1,32}$/.test(last_name)||typeof email!=='string'||!/^demo-[a-z0-9-]{3,48}@example\.invalid$/.test(email)||typeof email_marketing!=='boolean'||!Array.isArray(items)||items.length<1||items.length>13)invalid();
- const seen=new Set();
- const lines=items.map(row=>{
-  if(!Array.isArray(row)||row.length!==2)invalid();
-  const [sku,quantity]=row,product=catalog.get(sku);
-  if(!product||seen.has(sku)||!Number.isSafeInteger(quantity)||quantity<1||quantity>product.max)invalid();
-  seen.add(sku);
-  return [sku,quantity];
- }).sort(([a],[b])=>a.localeCompare(b));
- const canonical={request_id,first_name,last_name,email,items:lines,email_marketing};
- return {...canonical,subtotal:lines.reduce((n,[sku,q])=>n+catalog.get(sku).cents*q,0),hash:createHash('sha256').update(JSON.stringify(canonical)).digest('hex')};
-}
 export function createLocalGuestRetail({db,now=()=>Date.now()}={}){
  if(!isDisposablePostgres(db)||typeof now!=='function')throw TypeError('Verified disposable fixture required');
  const run=createPostgresTransactionRunner({pool:db.pool}),attempts=[];
  async function capture(payload,{purchaseCheckout=null,checkout_token=null}={}){
-  const d=validate(payload),at=now();
+  const d=validateGuestRetail(payload),at=now();
   if(purchaseCheckout!==null){
    if(typeof checkout_token!=='string'||!/^[a-f0-9]{64}$/.test(checkout_token))invalid();
    d.hash=createHash('sha256').update(d.hash+':'+checkout_token).digest('hex');
@@ -54,7 +40,7 @@ export function createLocalGuestRetail({db,now=()=>Date.now()}={}){
    return {...draft,status:'test_purchase',payment:'simulation_only',checkout};
   });
  }
- const searchArgs=({search='',offset=0}={})=>{if(typeof search!=='string'||search.length>80||/[^ -~]/.test(search)||!Number.isSafeInteger(offset)||offset<0||offset>100000)invalid();return {search:search.trim().toLowerCase(),offset};};
+ const searchArgs=guestSearchArgs;
  async function list(actor,options={}){
   const org=ownerScope(actor),{search,offset}=searchArgs(options);
   const rows=(await db.query("SELECT d.id,d.first_name,d.last_name,d.email,d.subtotal_cents,d.created_at,p.requested,p.disclosure_version,p.recorded_at,(s.email IS NOT NULL) AS suppressed,o.id AS order_id,o.state AS order_state,l.invoice_id,COALESCE((SELECT sum(r.amount_cents)::int FROM oa_private.fixture_test_purchase_refunds r WHERE r.purchase_id=o.id),0) AS refunded_cents FROM oa_private.fixture_guest_retail_drafts d JOIN oa_private.fixture_guest_email_preferences p ON p.organization_id=d.organization_id AND p.draft_id=d.id LEFT JOIN oa_private.fixture_guest_email_suppressions s ON s.organization_id=d.organization_id AND s.email=d.email LEFT JOIN oa_private.fixture_member_test_purchases o ON o.guest_draft_id=d.id LEFT JOIN oa_private.fixture_commerce_invoice_links l ON l.purchase_id=o.id AND l.organization_id=d.organization_id WHERE d.organization_id=$1 AND ($2='' OR strpos(lower(d.email),$2)>0 OR strpos(lower(d.first_name||' '||d.last_name),$2)>0 OR strpos(d.id::text,$2)>0 OR strpos(COALESCE(o.id::text,''),$2)>0 OR strpos(COALESCE(l.invoice_id::text,''),$2)>0) ORDER BY d.created_at DESC,d.id LIMIT 101 OFFSET $3",[org,search,offset])).rows;

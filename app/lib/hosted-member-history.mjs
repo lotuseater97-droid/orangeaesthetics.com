@@ -4,6 +4,8 @@ import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs
 import {membershipOverview} from './membership-operations.mjs';
 import {projectRecordedGrant} from './benefit-history.mjs';
 import {projectCart,validateCartCommand,nextCartSelections} from './member-cart-policy.mjs';
+import {guestProofHash} from './guest-retail-policy.mjs';
+import {timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
@@ -20,7 +22,8 @@ const viewQueries=Object.freeze({
  invoices:'SELECT id,status,total_cents,balance_cents,currency,created_at FROM oa_private.history_invoices WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51',
  receipts:'SELECT id,invoice_id,amount_cents,status,created_at FROM oa_private.history_receipts WHERE organization_id=$1 AND member_id=$2 ORDER BY created_at DESC,id LIMIT 51'
 });
-export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false}={}){
+export function createHostedMemberHistory({pool,organizationId,now=Date.now,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false}={}){
+ if(typeof allowSyntheticGuestRetail!=='boolean')throw TypeError('Explicit guest history review flag required');
  if(typeof allowSyntheticMemberCart!=='boolean')throw TypeError('Explicit draft cart review flag required');
  const org=organizationId;
  if(typeof org!=='string'||!uuid.test(org)||typeof pool?.query!=='function'||typeof pool?.connect!=='function'||typeof now!=='function')throw TypeError('Dedicated member history database required');
@@ -78,15 +81,15 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
    return {mode:'hosted_candidate',records,complete:rows.length<=50&&records.every(r=>r.history_complete),limit:50,billing:'disabled',redemption:'disabled',expirationApproved:false};
   });
  }
- async function withCart(actor,work){
-  if(!allowSyntheticMemberCart)fail('NOT_FOUND','Draft cart unavailable');
+ async function withMemberWrite(actor,work){
   const id=scoped(actor,'member');
   return cartTx(async({query:q})=>{
    await q('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))',['oa-hosted-checkin:'+org+':'+id]);
-   await activeSession(q,actor);
-   return work(q,id);
+   const {stamp}=await activeSession(q,actor);
+   return work(q,id,stamp);
   });
  }
+ async function withCart(actor,work){if(!allowSyntheticMemberCart)fail('NOT_FOUND','Draft cart unavailable');return withMemberWrite(actor,work);}
  async function cartRead(actor){
   return withCart(actor,async(q,id)=>projectCart((await q('SELECT revision,items FROM oa_private.member_draft_carts WHERE organization_id=$1 AND member_id=$2',[org,id])).rows[0]));
  }
@@ -104,5 +107,26 @@ export function createHostedMemberHistory({pool,organizationId,now=Date.now,allo
    return projectCart(updated[0]);
   });
  }
- return Object.freeze({dashboard,review,verifySession,cartRead,cartChange});
+ async function guestLink(actor,{draft_id,checkout_token,reviewed}={}){
+  if(!allowSyntheticGuestRetail)fail('NOT_FOUND','Guest history unavailable');
+  if(!uuid.test(draft_id??'')||reviewed!==true)fail('VALIDATION','Reviewed private draft code required');
+  const proof=guestProofHash(checkout_token);
+  return withMemberWrite(actor,async(q,id,stamp)=>{
+   const row=(await q('SELECT id,proof_hash FROM oa_private.guest_retail_drafts WHERE organization_id=$1 AND id=$2',[org,draft_id])).rows[0];
+   if(!row||!timingSafeEqual(Buffer.from(proof,'hex'),Buffer.from(row.proof_hash,'hex')))fail('NOT_FOUND','Guest draft unavailable');
+   await q("INSERT INTO oa_private.guest_retail_links(organization_id,draft_id,member_id,linked_at,proof_method) VALUES($1,$2,$3,$4,'authenticated_account_and_draft_code') ON CONFLICT(organization_id,draft_id) DO NOTHING",[org,draft_id,id,stamp]);
+   const link=(await q('SELECT member_id,linked_at FROM oa_private.guest_retail_links WHERE organization_id=$1 AND draft_id=$2',[org,draft_id])).rows[0];
+   if(!link||link.member_id!==id)fail('CONFLICT','Guest draft already linked');
+   return {draft_id,linked_at:iso(link.linked_at),status:'linked_draft_only',identity_merged:false,email_verified:false,marketing_eligible:false,payment:'disabled'};
+  });
+ }
+ async function guestHistory(actor){
+  if(!allowSyntheticGuestRetail)fail('NOT_FOUND','Guest history unavailable');
+  return tx(async({query:q})=>{
+   const {id}=await activeSession(q,actor);
+   const {rows}=await q('SELECT d.id,d.items,d.subtotal_cents,d.created_at,l.linked_at FROM oa_private.guest_retail_links l JOIN oa_private.guest_retail_drafts d ON d.organization_id=l.organization_id AND d.id=l.draft_id WHERE l.organization_id=$1 AND l.member_id=$2 ORDER BY l.linked_at DESC,d.id LIMIT 51',[org,id]);
+   return {records:rows.slice(0,50).map(r=>({id:r.id,items:r.items,reference_subtotal_cents:r.subtotal_cents,created_at:iso(r.created_at),linked_at:iso(r.linked_at),status:'draft_only'})),complete:rows.length<=50,identity_merged:false,email_verified:false,marketing_eligible:false,payment:'disabled'};
+  });
+ }
+ return Object.freeze({dashboard,review,verifySession,cartRead,cartChange,guestLink,guestHistory});
 }

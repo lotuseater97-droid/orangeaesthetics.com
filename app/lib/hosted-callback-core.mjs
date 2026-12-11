@@ -6,6 +6,7 @@ import {BusinessError} from './business-api.mjs';
 import {createHostedStaffSchedule} from './hosted-staff-schedule.mjs';
 import {createHostedCheckin} from './hosted-checkin.mjs';
 import {createHostedMemberHistory} from './hosted-member-history.mjs';
+import {createHostedGuestRetail} from './hosted-guest-retail.mjs';
 import {createHostedRetailOperations} from './hosted-retail-operations.mjs';
 import {createHostedStaffTimekeeping} from './hosted-staff-timekeeping.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -13,6 +14,11 @@ const fail=(code,message)=>{throw new BusinessError(code,message);};
 const routes=Object.freeze({
  '/api/private/session':{method:'GET',session:true},
  '/api/appointment-request':{method:'POST',publicIntake:true},
+ '/api/guest-retail/checkout':{method:'POST',guestCapture:true,guestRetail:true,fields:['request_id','first_name','last_name','email','items','email_marketing','checkout_token']},
+ '/api/owner/guest-retail':{method:'GET',kind:'staff',guestRetail:true,owner:true,action:'list',query:['search','offset'],optionalQuery:true,direct:true},
+ '/api/owner/guest-retail/suppress':{method:'POST',kind:'staff',guestRetail:true,owner:true,action:'suppress',fields:['draft_id'],direct:true},
+ '/api/member/guest-retail':{method:'GET',kind:'member',history:true,guestRetail:true,action:'guestHistory',response:'history'},
+ '/api/member/guest-retail/link':{method:'POST',kind:'member',history:true,guestRetail:true,action:'guestLink',fields:['draft_id','checkout_token','reviewed'],response:'link'},
  '/api/member/service-requests':{method:'GET',kind:'member',action:'own'},
  '/api/member/service-requests/create':{method:'POST',kind:'member',action:'request',fields:['service_code','callback_phone','request_id']},
  '/api/staff/service-requests':{method:'GET',kind:'staff',action:'queue'},
@@ -61,7 +67,8 @@ const routes=Object.freeze({
 });
 const response=(status,body)=>({status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},body:JSON.stringify(body)});
 const statuses={UNAUTHENTICATED:401,FORBIDDEN:403,VALIDATION:400,NOT_FOUND:404,CONFLICT:409,RATE_LIMIT:429};
-export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false,businessRecordsEnabled=false,businessDraftsEnabled=false,businessInvoiceReviewEnabled=false,allowSyntheticMemberCart=false}={}){
+export function createHostedCallbackCore({pool,organizationId,allowedOrigin,workforce,member,schedulePolicy,checkinPool,historyPool,retailPool,timePool,now=()=>Date.now(),allowSyntheticPublicIntake=false,businessRecordsEnabled=false,businessDraftsEnabled=false,businessInvoiceReviewEnabled=false,allowSyntheticMemberCart=false,allowSyntheticGuestRetail=false}={}){
+ if(typeof allowSyntheticGuestRetail!=='boolean'||allowSyntheticGuestRetail&&historyPool===undefined)throw TypeError('Explicit guest retail review requires history pool');
  if(typeof allowSyntheticMemberCart!=='boolean'||allowSyntheticMemberCart&&historyPool===undefined)throw TypeError('Explicit member cart review requires history pool');
  if(typeof pool?.query!=='function'||typeof pool?.connect!=='function'||!uuid.test(organizationId??''))throw TypeError('Dedicated callback database pool and clinic required');
  const origin=new URL(allowedOrigin);if(origin.protocol!=='https:'||origin.origin!==allowedOrigin||origin.username||origin.password)throw Error('Explicit HTTPS origin required');
@@ -77,7 +84,8 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
  const qrDatabase=hasCheckin?Object.freeze({query:checkinPool.query.bind(checkinPool),connect:checkinPool.connect.bind(checkinPool)}):null;
  const checkin=qrDatabase?createHostedCheckin({pool:qrDatabase,organizationId:organizationId,now:now}):null;
  if(historyPool!==undefined&&(historyPool===pool||historyPool===checkinPool))throw TypeError('Separate member history pool required');
- const history=historyPool===undefined?null:createHostedMemberHistory({pool:historyPool,organizationId,now,allowSyntheticMemberCart});
+ const history=historyPool===undefined?null:createHostedMemberHistory({pool:historyPool,organizationId,now,allowSyntheticMemberCart,allowSyntheticGuestRetail});
+ const guest=allowSyntheticGuestRetail?createHostedGuestRetail({pool,organizationId,now}):null;
  if(retailPool!==undefined&&[pool,checkinPool,historyPool].includes(retailPool))throw TypeError('Separate retail pool required');
  const retail=retailPool===undefined?null:createHostedRetailOperations({pool:retailPool,organizationId,now});
  if(timePool!==undefined&&[pool,checkinPool,historyPool,retailPool].includes(timePool))throw TypeError('Separate workforce time pool required');
@@ -99,19 +107,23 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
    let url;try{url=new URL(request?.url);}catch{return response(400,{error:'VALIDATION'});}
    if(url.origin!==allowedOrigin)return response(403,{error:'FORBIDDEN'});
    const route=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
-   if(!route||(route.publicIntake&&!allowSyntheticPublicIntake)||(route.session&&(!history||!checkin||!schedule||!retail||!time))||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.cart&&!allowSyntheticMemberCart)||(route.retail&&!retail)||(route.time&&!time))return response(404,{error:'NOT_FOUND'});
+   if(!route||(route.publicIntake&&!allowSyntheticPublicIntake)||(route.session&&(!history||!checkin||!schedule||!retail||!time))||(route.schedule&&!schedule)||(route.checkin&&!checkin)||(route.history&&!history)||(route.cart&&!allowSyntheticMemberCart)||(route.guestRetail&&!guest)||(route.retail&&!retail)||(route.time&&!time))return response(404,{error:'NOT_FOUND'});
    if(request.method!==route.method)return response(405,{error:'METHOD_NOT_ALLOWED'});
    const header=name=>request.headers?.get?.(name)??request.headers?.[name]??null;
    const suppliedOrigin=header('origin'),site=header('sec-fetch-site');
    if((suppliedOrigin!==null&&suppliedOrigin!==allowedOrigin)||(site!==null&&!['same-origin','none'].includes(site))||(route.method==='POST'&&suppliedOrigin!==allowedOrigin))return response(403,{error:'FORBIDDEN'});
    const authorization=header('authorization');
-   if(route.publicIntake){
+   if(route.publicIntake||route.guestCapture){
     if(authorization!==null||header('cookie')!==null)return response(403,{error:'FORBIDDEN'});
     if(url.search)return response(400,{error:'VALIDATION'});
     if(!/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?\s*$/i.test(header('content-type')??''))return response(415,{error:'VALIDATION'});
     const raw=request.rawBody;if(typeof raw!=='string')fail('VALIDATION','JSON body required');
     if(Buffer.byteLength(raw,'utf8')>4096)return response(413,{error:'VALIDATION'});
     let form;try{form=JSON.parse(raw);}catch{fail('VALIDATION','Invalid JSON');}
+    if(route.guestCapture){
+     if(!form||typeof form!=='object'||Array.isArray(form)||Object.keys(form).length!==route.fields.length||!route.fields.every(k=>Object.hasOwn(form,k)))fail('VALIDATION','Invalid retail draft fields');
+     return response(200,{synthetic:true,draft:await guest.capture(form)});
+    }
     if(!form||typeof form!=='object'||Array.isArray(form)||Object.keys(form).some(k=>!['name','email','phone','service','website'].includes(k))||!['name','email','phone','service'].every(k=>typeof form[k]==='string'))fail('VALIDATION','Invalid contact-only fields');
     await service.guestRequest({...form,website:Object.hasOwn(form,'website')?form.website:''});
     return response(200,{message:'Received'});
@@ -140,10 +152,10 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
     const staff=identity.role!=='member',administrative=['owner','manager'].includes(identity.role),owner=identity.role==='owner';
     let clock=owner;
     if(staff&&!owner){try{await time.own(identity);clock=true;}catch(error){if(!(error instanceof BusinessError)||error.code!=='FORBIDDEN')throw error;}}
-    return response(200,{mode:'hosted_candidate',role:identity.role,registeredMember:!staff,staffCheckinEnabled:staff,scheduleEnabled:administrative,staffTimekeeping:clock,businessDraftsEnabled:owner&&businessDraftsEnabled,businessRegistersWriteEnabled:administrative&&businessDraftsEnabled,businessInvoiceReviewEnabled:owner&&businessInvoiceReviewEnabled,workspaces:staff?[...(administrative?['callbacks','schedule','reception','pickups']:[]),'staffCheckin',...(clock?['staffTime']:[]),...(owner?['membershipReview','retailStock']:[]),...(owner&&businessInvoiceReviewEnabled?['overview']:[]),...(businessRecordsEnabled&&owner?['businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks']:businessRecordsEnabled&&identity.role==='manager'?['tasks']:[])]:['membership','benefits','memberVisits','receipts','memberCheckin',...(allowSyntheticMemberCart?['cart']:[])]});
+    return response(200,{mode:'hosted_candidate',role:identity.role,registeredMember:!staff,staffCheckinEnabled:staff,scheduleEnabled:administrative,staffTimekeeping:clock,businessDraftsEnabled:owner&&businessDraftsEnabled,businessRegistersWriteEnabled:administrative&&businessDraftsEnabled,businessInvoiceReviewEnabled:owner&&businessInvoiceReviewEnabled,workspaces:staff?[...(administrative?['callbacks','schedule','reception','pickups']:[]),'staffCheckin',...(clock?['staffTime']:[]),...(owner?['membershipReview','retailStock',...(guest?['customers']:[])]:[]),...(owner&&businessInvoiceReviewEnabled?['overview']:[]),...(businessRecordsEnabled&&owner?['businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks']:businessRecordsEnabled&&identity.role==='manager'?['tasks']:[])]:['membership','benefits','memberVisits','receipts','memberCheckin',...(allowSyntheticMemberCart?['cart']:[]),...(guest?['guestHistory']:[])]});
    }
    const identity=await actor(route.kind,authorization.slice(7),route);
-   const value=await (route.time?time:route.retail?retail:route.history?history:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
+   const value=await (route.time?time:route.retail?retail:route.history?history:route.guestRetail?guest:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);
    if(route.direct)return response(200,value);
    return response(200,{[route.response??(route.action==='summary'?'summary':['own','queue'].includes(route.action)?'requests':'request')]:value});
   }catch(error){const code=error instanceof BusinessError?error.code:'INTERNAL';return response(statuses[code]??500,{error:statuses[code]?code:'INTERNAL'});}

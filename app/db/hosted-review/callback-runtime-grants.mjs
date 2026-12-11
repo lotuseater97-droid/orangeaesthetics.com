@@ -1,7 +1,8 @@
 // Reviewed grant-plan candidate for one dedicated clinic callback runtime login.
  // Does not connect, create accounts or execute SQL. Apply only after approval, as schema owner.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduling=false,includePublicIntake=false}={}){
+export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduling=false,includePublicIntake=false,includeGuestRetail=false}={}){
+ if(typeof includeGuestRetail!=='boolean'||includeGuestRetail&&(!includeScheduling||!/^oa_fixture_runtime_[a-f0-9]{24}$/.test(roleName??'')))throw TypeError('Explicit disposable guest retail login required');
  if(typeof includePublicIntake!=='boolean'||(includePublicIntake&&!includeScheduling))throw TypeError('Explicit scheduled synthetic intake grant required');
  if(typeof includeScheduling!=='boolean')throw TypeError('Explicit scheduling grant flag required');
  if(typeof roleName!=='string'||!/^oa_[a-z0-9_]{3,59}$/.test(roleName)||!uuid.test(organizationId??''))throw TypeError('Explicit dedicated callback login and clinic scope required');
@@ -9,6 +10,7 @@ export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduli
  const scope='organization_id='+org;
  const readTables=['oa_private.service_requests','oa_private.appointment_requests','oa_private.callback_appointments'];
  return [
+ ...(includeGuestRetail?[`DO $guest$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' THEN RAISE EXCEPTION 'Disposable guest retail required'; END IF; END $guest$;`]:[]),
  `DO $review$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${roleName}' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit) OR
  EXISTS (SELECT 1 FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.member WHERE r.rolname='${roleName}')
@@ -40,6 +42,16 @@ export function hostedCallbackGrantPlan({roleName,organizationId,includeScheduli
   `CREATE POLICY oa_callback_guest_event_insert ON oa_private.service_request_events FOR INSERT TO ${role} WITH CHECK (${scope} AND actor_type='guest' AND actor_id=service_request_id AND from_status IS NULL AND to_status='new');`,
   `GRANT INSERT (organization_id,service_request_id,created_at) ON oa_private.callback_notification_outbox TO ${role};`,
   `CREATE POLICY oa_callback_held_notice_insert ON oa_private.callback_notification_outbox FOR INSERT TO ${role} WITH CHECK (${scope} AND status='held' AND notification_type='appointment_review_needed' AND EXISTS (SELECT 1 FROM oa_private.service_requests r WHERE r.organization_id=callback_notification_outbox.organization_id AND r.id=callback_notification_outbox.service_request_id AND r.is_guest AND r.guest_contact_id IS NOT NULL AND r.status='new'));`
+ ]:[]),
+ ...(includeGuestRetail?[
+  `GRANT INSERT (email) ON public.oa_contacts TO ${role};`,
+  ...['guest_retail_drafts','guest_retail_preferences','guest_retail_suppressions'].flatMap(name=>[
+   `GRANT SELECT,INSERT ON oa_private.${name} TO ${role};`,
+   `CREATE POLICY oa_guest_retail_select ON oa_private.${name} FOR SELECT TO ${role} USING (${scope});`,
+   `CREATE POLICY oa_guest_retail_insert ON oa_private.${name} FOR INSERT TO ${role} WITH CHECK (${scope});`
+  ]),
+  `GRANT SELECT ON oa_private.guest_retail_links TO ${role};`,
+  `CREATE POLICY oa_guest_retail_select ON oa_private.guest_retail_links FOR SELECT TO ${role} USING (${scope});`
  ]:[]),
  ...(includeScheduling?[
   `CREATE VIEW oa_private.schedule_member_directory WITH (security_barrier=true) AS SELECT l.organization_id,l.member_id,l.contact_id,l.active,m.status,m.display_name FROM oa_private.member_business_links l JOIN orange_app.members m ON m.id=l.member_id WHERE l.organization_id=${org};`,

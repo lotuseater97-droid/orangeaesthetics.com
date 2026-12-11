@@ -1,7 +1,8 @@
 // Read-only, tenant-scoped projections over canonical records. No duplicate ledger or merchant writes.
 // Apply only to a distinct, approved, non-inheriting server login in an authorized candidate.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCart=false}={}){
+export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCart=false,includeGuestRetail=false}={}){
+ if(typeof includeGuestRetail!=='boolean'||includeGuestRetail&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable guest history login required');
  if(typeof includeCart!=='boolean'||includeCart&&!/^oa_fixture_history_[a-f0-9]{24}$/.test(roleName??''))throw TypeError('Explicit disposable cart review login required');
  if(typeof roleName!=='string'||!/^oa_[a-z0-9_]{3,59}$/.test(roleName)||typeof organizationId!=='string'||!uuid.test(organizationId))throw TypeError('Dedicated member history login and clinic required');
  const role='"'+roleName+'"',org="'"+organizationId+"'::uuid";
@@ -42,6 +43,7 @@ export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCar
   ['history_receipts',`SELECT l.organization_id,l.member_id,p.id,p.invoice_id,p.amount_cents::text AS amount_cents,p.status,p.created_at FROM oa_private.member_business_links l JOIN public.oa_invoices i ON i.organization_id=l.organization_id AND i.contact_id=l.contact_id JOIN public.oa_payments p ON p.organization_id=i.organization_id AND p.invoice_id=i.id WHERE ${scoped} AND i.status<>'draft' AND p.status IN ('succeeded','refunded')`]
  ];
  return [
+  ...(includeGuestRetail?[`DO $guest$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' THEN RAISE EXCEPTION 'Disposable guest history required'; END IF; END $guest$;`]:[]),
   ...(includeCart?[`DO $cart$ BEGIN IF current_database() !~ '^oa_fixture_db_[a-f0-9]{24}$' THEN RAISE EXCEPTION 'Disposable member draft cart required'; END IF; END $cart$;`]:[]),
   `DO $review$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='${roleName}' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit)
@@ -61,6 +63,13 @@ export function hostedMemberHistoryGrantPlan({roleName,organizationId,includeCar
    `REVOKE ALL ON oa_private.${name} FROM PUBLIC;`,
    `GRANT SELECT ON oa_private.${name} TO ${role};`
   ]),
+  ...(includeGuestRetail?[
+   `GRANT SELECT (organization_id,id,proof_hash,items,subtotal_cents,created_at) ON oa_private.guest_retail_drafts TO ${role};`,
+   `CREATE POLICY oa_guest_history_select ON oa_private.guest_retail_drafts FOR SELECT TO ${role} USING (organization_id=${org});`,
+   `GRANT SELECT,INSERT ON oa_private.guest_retail_links TO ${role};`,
+   `CREATE POLICY oa_guest_history_select ON oa_private.guest_retail_links FOR SELECT TO ${role} USING (organization_id=${org});`,
+   `CREATE POLICY oa_guest_history_insert ON oa_private.guest_retail_links FOR INSERT TO ${role} WITH CHECK (organization_id=${org} AND EXISTS(SELECT 1 FROM oa_private.history_members m WHERE m.organization_id=guest_retail_links.organization_id AND m.member_id=guest_retail_links.member_id AND m.active AND m.status='active'));`
+  ]:[]),
   ...(includeCart?[
    `GRANT SELECT ON oa_private.member_draft_carts TO ${role};`,
    `GRANT INSERT (organization_id,member_id),UPDATE (revision,items) ON oa_private.member_draft_carts TO ${role};`,

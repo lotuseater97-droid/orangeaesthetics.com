@@ -1,11 +1,12 @@
 import {pendingRetail,clearImportedRetail} from '/cart-handoff.mjs';
 const $=id=>document.getElementById(id),items=pendingRetail(),form=$('guest-form'),submit=$('guest-submit'),status=$('guest-status'),confirm=$('guest-confirm'),mode=$('guest-test-purchase');
 let pending=null,busy=false,done=false,quote=null,recovered=false;
+const hostedReview=document.documentElement.dataset.mode==='hosted-review';
 const money=cents=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
-const post=(path,body)=>fetch('/api/demo-guest-retail/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+const post=(path,body)=>fetch((hostedReview?'/api/guest-retail/':'/api/demo-guest-retail/')+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
 $('guest-cart-summary').textContent=items.length?items.reduce((n,[,qty])=>n+qty,0)+' retail items selected. Reference subtotal will be calculated by the server.':'Your cart is empty. Return to the skincare shop.';
 submit.disabled=!items.length;
-fetch('/api/health',{credentials:'omit',cache:'no-store',redirect:'error'}).then(r=>r.json()).then(d=>{
+if(!hostedReview)fetch('/api/health',{credentials:'omit',cache:'no-store',redirect:'error'}).then(r=>r.json()).then(d=>{
  if(d.synthetic===true&&d.guestPurchaseSimulation===true&&!busy&&!done&&!quote){$('guest-test-option').hidden=false;mode.disabled=false;$('guest-recovery').hidden=false;}
 }).catch(()=>{});
 const revealProof=()=>{
@@ -38,15 +39,15 @@ $('guest-recovery-form').addEventListener('submit',async e=>{
 });
 form.addEventListener('submit',async e=>{
  e.preventDefault();if(busy||done||quote||!items.length||!form.reportValidity())return;
- const test=!mode.disabled&&mode.checked;
+ const test=!hostedReview&&!mode.disabled&&mode.checked;
  const payload={first_name:$('guest-first').value,last_name:$('guest-last').value,email:$('guest-email').value,email_marketing:$('guest-email-optin').checked,items};
  const fingerprint=JSON.stringify([payload,test]);
  if(pending&&pending.fingerprint!==fingerprint){status.textContent='A previous submission is unconfirmed. Restore its fields to retry or return to checkout.';return;}
- if(!pending)pending={fingerprint,request_id:crypto.randomUUID(),...(test?{checkout_token:Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')}: {})};
+ if(!pending)pending={fingerprint,request_id:crypto.randomUUID(),...((test||hostedReview)?{checkout_token:Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')}: {})};
  const controls=[...form.querySelectorAll('input,button')],previous=controls.map(c=>c.disabled);
  busy=true;controls.forEach(c=>c.disabled=true);status.textContent=test?'Reserving fictional stock…':'Saving fictional checkout…';
  try{
-  const res=await post(test?'test-reserve':'checkout',{...payload,request_id:pending.request_id,...(test?{checkout_token:pending.checkout_token}:{})});
+  const res=await post(test?'test-reserve':'checkout',{...payload,request_id:pending.request_id,...((test||hostedReview)?{checkout_token:pending.checkout_token}:{})});
   if(!res.ok){if([400,403,409,413,415].includes(res.status)){pending=null;status.textContent='Demo fields or stock selections were not accepted. Review them and try again.';return;}throw Error('Unconfirmed response');}
   const data=await res.json(),draft=data.draft;
   if(data.synthetic!==true)throw Error('Unexpected response');
@@ -56,6 +57,7 @@ form.addEventListener('submit',async e=>{
    status.textContent='Reserved test skincare: '+money(quote.amount_cents)+'. No real payment, tax or shipping. Save your private recovery code before leaving this page.';
   }else{
    if(draft?.status!=='draft_only'||draft?.payment!=='disabled')throw Error('Unexpected response');
+   if(hostedReview){if(!draft.id||draft.email_verified!==false||draft.marketing_eligible!==false)throw Error('Unexpected draft');quote=draft;revealProof();}
    done=true;pending=null;form.reset();form.hidden=true;$('guest-recovery').hidden=true;
    status.textContent='Demo contact and preference saved. Reference subtotal '+money(draft.subtotal_cents)+'. No purchase, account or marketing message was created.';
   }

@@ -6,7 +6,7 @@ let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false,hostedInvoiceRe
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
 const roles={owner:['overview','appointments','tasks','inventory','invoices','expenses','audit'],manager:['appointments','tasks','inventory'],clinician:['appointments','tasks','inventory'],ma:['appointments','inventory'],member:['account']};
-const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',customerRecords:'Registered customers',pickups:'Skincare pickups (test)',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',retailStock:'Skincare inventory and pickup review',team:'Employee administration (test)',vendors:'Suppliers (test)',businessContacts:'Customer contacts',businessCatalog:'Service price register'};
+const labels={overview:'Overview',appointments:'Appointments',tasks:'Tasks',inventory:'Inventory',invoices:'Invoices',payments:'Payment receipts',expenses:'Expenses',audit:'Audit history',account:'My account',membership:'Membership',benefits:'IV benefits',memberVisits:'Appointments',receipts:'Receipts',cart:'My cart',customers:'Customers & marketing',guestHistory:'Guest skincare drafts',customerRecords:'Registered customers',pickups:'Skincare pickups (test)',memberCheckin:'My check-in',staffCheckin:'Member check-in',schedule:'Scheduling',callbacks:'Service requests',reception:'Daily reception',membershipReview:'Membership administration',commerceReview:'Orders & payments',paidIv:'Paid IV workflow (test)',staffTime:'Staff time & payroll (test)',retailStock:'Skincare inventory and pickup review',team:'Employee administration (test)',vendors:'Suppliers (test)',businessContacts:'Customer contacts',businessCatalog:'Service price register'};
 let token='',role='',view='',epoch=0,busy=false,pending=null,registeredMember=false;
 const memberViews=['account','membership','benefits','memberVisits','receipts','cart','memberCheckin'];
 let planIntent=/^#plan-(wellness|performance|elite)$/.exec(location.hash)?.[1]??null;
@@ -1244,8 +1244,8 @@ function renderCustomers(data){
  const p=panel('Guest retail contacts');
  const search=timeInput('text','Find guest contact or order',data.search??'');search.maxLength=80;p.append(search,action('Search guest contacts',()=>{guestSearch=search.value.trim();guestOffset=0;show('customers');}),action('Clear guest search',()=>{guestSearch='';guestOffset=0;show('customers');}));
  const grid=el('div','','metrics');metric(grid,'Displayed guest contacts',data.records.length);metric(grid,'Marketing-ready recipients',data.eligible_recipients);p.append(grid);
- p.append(el('p','Demo contact records and linked simulated purchases, not verified identities. No campaigns, SMS, email delivery, account linking or clinical information. A requested email preference is not permission to send until verification and review.','fine'));
- table(p,['Name','Email','Reference subtotal','Purchase status','Order / invoice','Email preference','Recorded','Action'],data.records.map(r=>{
+ p.append(el('p',hostedReview?'Canonical fictional guest contacts and optional draft links, not verified identities or paid orders. No campaigns, email delivery or clinical information. Requested preferences are not permission to send.':'Demo contact records and linked simulated purchases, not verified identities. No campaigns, SMS, email delivery, account linking or clinical information. A requested email preference is not permission to send until verification and review.','fine'));
+ table(p,['Name','Email','Reference subtotal','Purchase status',hostedReview?'Draft account link':'Order / invoice','Email preference','Recorded','Action'],data.records.map(r=>{
   const b=action('Suppress email',async()=>{
    if(busy)return;const stamp=++epoch;lock(true);
    let message='';
@@ -1254,10 +1254,29 @@ function renderCustomers(data){
    finally{if(stamp===epoch)lock(false);}
    if(stamp===epoch)await show('customers',message);
   });b.disabled=r.email_preference==='suppressed';
-  return [r.first_name+' '+r.last_name,r.email,money(r.reference_subtotal_cents),chip(r.status),r.order_id?r.order_id.slice(-8)+' / '+(r.invoice_id?.slice(-8)??'—'):'—',chip(r.email_preference),textDate(r.preference_recorded_at),b];
+  return [r.first_name+' '+r.last_name,r.email,money(r.reference_subtotal_cents),chip(r.status),hostedReview?(r.account_linked?'Linked draft only':'Unlinked'):(r.order_id?r.order_id.slice(-8)+' / '+(r.invoice_id?.slice(-8)??'—'):'—'),chip(r.email_preference),textDate(r.preference_recorded_at),b];
  }));
  p.append(el('p','Up to '+data.limit+' guest submissions per page. Unverified repeated addresses are not merged into accounts. Suppression persists across subsequent requests.','fine'));
  pageButtons(p,data.offset,data.next_offset,100,n=>{guestOffset=n;show('customers');});
+}
+function renderHostedGuestHistory(data){
+ const p=panel('Guest skincare drafts');
+ p.append(el('p','Only explicitly linked fictional drafts are shown. Drafts are not orders or receipts; linking does not verify email, merge identities, authorize marketing or grant treatment.','fine'));
+ table(p,['Draft','Items','Reference subtotal','Linked'],data.records.map(r=>[r.id.slice(-8),r.items.map(([sku,qty])=>human(sku)+' × '+qty).join(', '),money(r.reference_subtotal_cents),textDate(r.linked_at)]));
+ if(!data.complete)p.append(el('p','Showing the most recent 50 links.','fine'));
+ const code=el('textarea');code.rows=3;code.maxLength=101;code.autocomplete='off';code.spellcheck=false;
+ field(p,'Private guest draft code','hosted-guest-code',code);
+ const label=el('label',' I hold the private draft code and request a draft history link only.'),review=el('input');review.type='checkbox';label.prepend(review);p.append(label);
+ p.append(action('Link guest draft',async()=>{
+  if(busy)return;
+  const raw=code.value.trim();
+  if(!review.checked||!/^[a-f0-9-]{36}\.[a-f0-9]{64}$/.test(raw)){setStatus('Enter the private draft code and acknowledge the history link.');return;}
+  const [draft_id,checkout_token]=raw.split('.'),stamp=++epoch;lock(true);setStatus('Linking fictional guest draft…');let message='';
+  try{const {link}=await api('/api/member/guest-retail/link',{method:'POST',body:{draft_id,checkout_token,reviewed:true}});if(link.status!=='linked_draft_only')throw Error('Unexpected link');code.value='';message='Guest draft linked. Email remains unverified.';}
+  catch(e){if(stamp===epoch&&e.status===401){signout(errorText(e));return;}message=errorText(e);}
+  finally{if(stamp===epoch)lock(false);}
+  if(stamp===epoch)await show('guestHistory',message);
+ }));
 }
 function renderCustomerRecords(directory){
  const p=panel('Registered customer retail history');
@@ -1494,6 +1513,8 @@ function renderHostedRegister(name,data,options){
  renderHostedDraftForm(name,options);renderHostedOperationalForm(name,options);
 }
 async function showHosted(name){
+ if(name==='customers'){const data=await api('/api/owner/guest-retail?'+new URLSearchParams({search:guestSearch,offset:guestOffset}));return {render:()=>renderCustomers(data)};}
+ if(name==='guestHistory'){const {history}=await api('/api/member/guest-retail');return {render:()=>renderHostedGuestHistory(history)};}
  if(name==='cart'){const {cart}=await api('/api/member/cart');return {render:()=>renderCart(cart,{records:[]},null)};}
  if(name==='overview'){const {report}=await api('/api/owner/financial-report?period=month');return {render:()=>periodControls({today:report.today,month:report})};}
  if(Object.hasOwn(hostedBusinessCollections,name)){
@@ -1588,7 +1609,7 @@ function memberTab(signup){
 async function openWorkspace(candidate,stamp,member=false){
  const session=await api('/api/private/session',{credential:candidate});if(stamp!==epoch)return;
  if(!Object.hasOwn(roles,session.role)||(member&&session.role!=='member'))throw Error('Unknown role');
- if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
+ if(hostedReview){if(session.mode!=='hosted_candidate'||!Array.isArray(session.workspaces)||!session.workspaces.length||session.workspaces.some(v=>!['overview','cart','customers','guestHistory','membership','benefits','memberVisits','receipts','memberCheckin','staffCheckin','staffTime','callbacks','schedule','reception','pickups','membershipReview','retailStock','businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks'].includes(v)))throw Error('Invalid hosted workspace configuration');hostedViews=session.workspaces.slice();hostedDrafts=session.role==='owner'&&session.businessDraftsEnabled===true;hostedRegisterWrites=['owner','manager'].includes(session.role)&&session.businessRegistersWriteEnabled===true;hostedInvoiceReview=session.role==='owner'&&session.businessInvoiceReviewEnabled===true;checkoutIntent=false;planIntent=null;}
  token=candidate;role=session.role;registeredMember=session.registeredMember===true;guestRetailEnabled=session.guestRetailEnabled===true;staffCheckinEnabled=session.staffCheckinEnabled===true;scheduleEnabled=session.scheduleEnabled===true;memberTimeSelection=session.memberTimeSelection===true;checkoutSimulation=session.checkoutSimulation===true;commerceReview=session.commerceReview===true;retailOperations=session.retailOperations===true;procurementEnabled=session.procurementEnabled===true;paidIvFulfillment=session.paidIvFulfillment===true;staffTimekeeping=session.staffTimekeeping===true;persistentExpenses=session.persistentExpenses===true;persistentRegisters=session.persistentRegisters===true;login.hidden=true;workspace.hidden=false;nav.hidden=false;$('sign-out').hidden=false;
  $('role-label').textContent=human(role)+(hostedReview?' · protected review session':' · synthetic session');nav.replaceChildren();
  for(const name of activeViews()){const b=action(viewLabel(name),()=>{if(name==='cart')cartMode='edit';show(name);});b.dataset.view=name;nav.append(b);}

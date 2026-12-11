@@ -13,10 +13,13 @@ export async function createHostedPortalApplication({mode,application,allowedOri
   '/cart-handoff.mjs':['../prototypes/cart-handoff.mjs','text/javascript; charset=utf-8'],
   '/checkin-camera.mjs':['../prototypes/checkin-camera.mjs','text/javascript; charset=utf-8']
  };
+ const guestEnabled=application.guestRetailReviewEnabled===true;
+ if(guestEnabled){definitions['/guest-retail']=['../prototypes/guest-retail.html','text/html; charset=utf-8'];definitions['/guest-retail.mjs']=['../prototypes/guest-retail.mjs','text/javascript; charset=utf-8'];}
  const assets=new Map();
  for(const [path,[file,type]] of Object.entries(definitions)){
   let body=await readFile(new URL(file,import.meta.url),'utf8');
   if(path==='/portal')body=body.replace('<html lang="en">','<html lang="en" data-mode="hosted-review">').replace('Local synthetic workspace','Protected hosted review').replace('LOCAL DEVELOPMENT SANDBOX','PROTECTED HOSTED REVIEW').replace('Invented records only. No real accounts, patient data, payments or live connections.','Authorized synthetic records only. No actual payments, payroll or clinical activation.').replace('<div id="login-panel" class="panel login">','<div id="login-panel" class="panel login" hidden inert>').replace('This is a functional synthetic development interface, not a deployed business or clinical system.','Hosted review only. Not a deployed clinical or payment system.');
+  if(path==='/guest-retail')body=body.replace('<html lang="en">','<html lang="en" data-mode="hosted-review">').replace('LOCAL DEVELOPMENT SANDBOX','SYNTHETIC GUEST RETAIL REVIEW').replace('Private test order recovery code','Private guest draft code').replace('Anyone with the code can access this fictional order.','A holder of the code and an authenticated member account can link this fictional draft once.').replace('We do not store it in this browser or send it to anyone.','The code is shown here only; the database retains its digest. It is not emailed.').replace('<a href="/checkout.html#retail-checkout">Back to checkout</a><a href="/memberships.html#member-signup-info">Create a free account instead</a>','<a href="/portal">Return to protected member portal</a>');
   assets.set(path,{body,type});
  }
  const decoder=await readFile(new URL('../node_modules/jsqr/dist/jsQR.js',import.meta.url),'utf8');
@@ -29,6 +32,8 @@ export async function createHostedPortalApplication({mode,application,allowedOri
   if(!asset&&!api)return failure(404,'NOT_FOUND');
   if(asset&&(url.search||!['GET','HEAD'].includes(request.method)))return failure(405,'METHOD_NOT_ALLOWED');
   if(logout&&(url.search||request.method!=='POST'||request.body!==null))return failure(400,'VALIDATION');
+  if(url.pathname==='/api/guest-retail/checkout')return guestEnabled?application.handle(request):failure(404,'NOT_FOUND');
+  if(guestEnabled&&asset&&['/guest-retail','/guest-retail.mjs','/portal.css','/cart-handoff.mjs'].includes(url.pathname))return new Response(request.method==='HEAD'?null:asset.body,{status:200,headers:{...headers,'content-type':asset.type}});
   let credential;
   try{credential=await resolveSession(request);}catch{return failure(401,'UNAUTHENTICATED');}
   if(typeof credential!=='string'||credential.length>8192||!(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).test(credential))return failure(401,'UNAUTHENTICATED');
