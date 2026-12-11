@@ -17,12 +17,23 @@ const cues={
  es:{
   withdrawal:/\b(?:retir\w*|revoc\w*|retract\w*|deshac\w*|desist\w*|renunci\w*|echar atras|dar marcha atras|dejar sin efecto|dejarlo para despues|cancel\w*|anul\w*|desestim\w*|olvid\w*|ignor\w*|reprogram\w*|pospon\w*|aplaz\w*|ya no)\b/,
   split:/\b(?:y ademas|y tambien|y luego|y|ademas de|junto con)\b/,
-  price:/\b(?:precio[s]?|cost[oe]s?|tarifa[s]?|cuanto|cobr\w*|importe[s]?|cotiz\w*|presupuesto[s]?|pag\w*|monto[s]?|factur\w*|honorario[s]?|valor)\b/,
+  price:/\b(?:precio[s]?|cost[oe]s?|tarifa[s]?|cuanto|cobr\w*|importe[s]?|cotiz\w*|presupuesto[s]?|pag\w*|monto[s]?|factur\w*|honorario[s]?|valor|gasto[s]?|desembols\w*|dinero|cuantia[s]?|cantidad(?:es)?)\b/,
   visit:/\b(?:cita[s]?|consulta[s]?|visita[s]?|reserva[s]?|turno[s]?)\b/,
   action:/\b(?:solicit\w*|peticion(?:es)?|ped\w*|pido|concert\w*|organiz\w*|coordin\w*|program\w*|reserv\w*|agend\w*|tramit\w*|registr\w*|quier\w*|quisier\w*|gustar\w*)\b/,
   other:/\b(?:llamada|llameme|horario[s]?|direccion|ubicacion|membresia[s]?)\b/
  }
 };
+// A report of an observed or third-party statement is not a fresh request.
+ // Conservative for this single-clarification context only; the ordinary
+ // standalone V4 path remains unchanged. Never override a safety handoff.
+const observed={
+ en:/^(?:(?:i|we)\s+)?(?:(?:only|just|simply|merely)\s+)?(?:(?:i|we)\s+)?(?:saw|read|heard|noticed|observed|remembered|recalled|overheard)\b|\b(?:told|informed|described|recounted|explained|mentioned|reported)\s+(?:me|us)\b/,
+ es:/^(?:(?:yo|nosotros|nosotras)\s+)?(?:(?:solo|solamente|simplemente|nada mas)\s+)?(?:(?:yo|nosotros|nosotras)\s+)?(?:vi|lei|oi|escuche|note|observe|recorde|percibi|me entere)\b|\b(?:me|nos)\s+(?:relato|relataron|conto|contaron|comento|comentaron|dijo|dijeron|informo|informaron|explico|explicaron|menciono|mencionaron|describio|describieron|narro|narraron)\b/
+};
+export function reportedContext(lang,text){
+ if(!Object.hasOwn(observed,lang)||typeof text!=="string")throw Error("Invalid bounded context report");
+ return observed[lang].test(normalize(text))
+}
 export function competingOrWithdrawn(lang,text){
  const c=cues[lang];if(!c||typeof text!=="string")throw Error("Invalid bounded context");
  const n=normalize(text);
@@ -37,7 +48,7 @@ export function competingOrWithdrawn(lang,text){
 export function proposeContext(v4,w,req){
  const result=regional(v4,w,req);
  if(result.action!=="proposal")return result;
- if(competingOrWithdrawn(req.lang,req.prior)||competingOrWithdrawn(req.lang,req.text)){
+ if(reportedContext(req.lang,req.prior)||reportedContext(req.lang,req.text)||competingOrWithdrawn(req.lang,req.prior)||competingOrWithdrawn(req.lang,req.text)){
   return {...result,action:"clarify",intents:[],service:null,canExecute:false,requiresPhysicalKeypad:true,nextState:{lastService:null,age:0}};
  }
  return result

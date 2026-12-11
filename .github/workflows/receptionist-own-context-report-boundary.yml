@@ -1,0 +1,59 @@
+name: Receptionist saved context candidates report-boundary regression
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_context_report_boundary_eval.mjs'
+      - '.github/workflows/receptionist-own-context-report-boundary.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test app/receptionist/tests/own-context-guard.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-regional-model
+          run-id: 48682877512
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v2-model
+          run-id: 48699151647
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v2-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v2-data
+          run-id: 48699151647
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v2-data
+      - name: Compare both retained weights with unchanged thresholds and new report boundary
+        run: |
+          node app/receptionist/oa_context_v2_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-prior-model /tmp/oa-v2-data /tmp/oa-v2-model
+          node app/receptionist/oa_context_report_boundary_eval.mjs --synthetic /tmp/oa-v4 /tmp/oa-prior-model /tmp/oa-v2-model /tmp/oa-v2-model/report-boundary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-context-report-boundary-evaluation
+          path: |
+            /tmp/oa-v2-model/next-context-comparison.json
+            /tmp/oa-v2-model/report-boundary.json
+          retention-days: 14
+          if-no-files-found: warn

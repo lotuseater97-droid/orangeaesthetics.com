@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DIM,LABELS} from "../oa-dialogue.mjs";
 import {WIDTH} from "../oa_language_model.mjs";
-import {selection,proposeContext,competingOrWithdrawn} from "../oa_context_regional_guard.mjs";
+import {selection,proposeContext,competingOrWithdrawn,reportedContext} from "../oa_context_regional_guard.mjs";
 const w=new Float32Array(DIM*WIDTH+WIDTH+WIDTH*LABELS.length+LABELS.length);
 const forced=w.slice();forced.fill(-20,forced.length-LABELS.length);forced[forced.length-LABELS.length+LABELS.indexOf("price")]=20;
 const req={synthetic:true,lang:"en",prior:"what is the fee",text:"Dysport please",context:"price",age:0};
@@ -13,3 +13,15 @@ test("withdrawal and changes never become new proposals",()=>{for(const x of [{p
 test("explicit correction names one exact treatment, never an unresolved reference",()=>{assert.equal(selection("es","perdón rellenos"),"fillers");assert.equal(selection("en","actually Xeomin"),"xeomin");for(const t of ["ese tratamiento","quise decir no botox","perdón botox y dysport","mejor cirugía"])assert.equal(selection("es",t),null)});
 test("withdrawals and independent competing clauses require clarification",()=>{for(const [lang,t] of [["en","I wish to rescind my appointment request"],["en","Could you give me a quote and arrange an appointment"],["es","Deseo dar marcha atrás con mi solicitud"],["es","Quiero conocer el costo y además pedir una cita"]])assert.equal(competingOrWithdrawn(lang,t),true);for(const [lang,t] of [["en","What is the price of a consultation"],["es","Quisiera saber la tarifa de una visita"]])assert.equal(competingOrWithdrawn(lang,t),false)});
 test("clinical and emergency hard handoff precede context",()=>{assert.equal(proposeContext(w,forced,{...req,text:"chest pain"}).action,"emergency_handoff");assert.equal(proposeContext(w,forced,{...req,text:"side effects"}).action,"clinical_handoff")});
+
+test("observed and third-party reports are not requests",()=>{
+ for(const [lang,prior] of [["es","Simplemente escuché el importe en la radio"],["es","Mi vecino me contó cuánto cuesta el tratamiento"],["es","Yo solamente observé la tarifa del folleto"],["en","I only noticed the rate on a sign"],["en","My colleague recounted to me the cost"]]){
+  assert.equal(reportedContext(lang,prior),true);
+  const p=proposeContext(w,forced,{...req,lang,prior,text:"Botox"});assert.notEqual(p.action,"proposal");assert.equal(p.canExecute,false)
+ }
+ for(const [lang,prior] of [["es","Quisiera conocer el importe de una sesión"],["en","May I learn the cost of a consultation"]])assert.equal(reportedContext(lang,prior),false)
+});
+test("financial terms in independent competing requests remain ambiguous",()=>{
+ for(const prior of ["Quisiera saber los gastos y pedir una cita","Necesito conocer el desembolso y además solicitar una consulta","Quiero saber la cuantía y también reservar un turno"])assert.equal(competingOrWithdrawn("es",prior),true);
+ assert.equal(competingOrWithdrawn("es","Quisiera saber el gasto de una visita"),false)
+});
