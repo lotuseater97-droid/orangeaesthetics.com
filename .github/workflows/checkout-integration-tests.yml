@@ -11,6 +11,10 @@ on:
   push:
     paths:
       - 'app/lib/**'
+      - 'app/prototypes/**'
+      - 'app/server/hosted-portal-application.mjs'
+      - 'scripts/check-workforce-calendar-browser.mjs'
+      - 'scripts/check-hosted-portal-browser.mjs'
       - 'app/db/**'
       - 'app/*.staging.sql'
       - 'app/package-lock.json'
@@ -24,6 +28,10 @@ on:
   pull_request:
     paths:
       - 'app/lib/**'
+      - 'app/prototypes/**'
+      - 'app/server/hosted-portal-application.mjs'
+      - 'scripts/check-workforce-calendar-browser.mjs'
+      - 'scripts/check-hosted-portal-browser.mjs'
       - 'app/db/**'
       - 'app/*.staging.sql'
       - 'app/package-lock.json'
@@ -67,6 +75,10 @@ jobs:
       - name: Verify all application library modules parse
         run: |
           for file in app/lib/*.mjs; do node --check "$file"; done
+      - name: Verify protected portal and calendar browser modules parse
+        run: |
+          node --check app/prototypes/synthetic-portal.mjs
+          node --check scripts/check-workforce-calendar-browser.mjs
       - name: Verify all test modules parse
         run: |
           for file in app/tests/*.test.mjs; do node --check "$file"; done
