@@ -2,6 +2,7 @@
 // No opt-out/skip; requires a disposable service, never a hosted account.
 import './fixtures/registered-iv-integration.mjs';
 import './fixtures/workforce-roster-integration.mjs';
+import './fixtures/workforce-calendar-integration.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
