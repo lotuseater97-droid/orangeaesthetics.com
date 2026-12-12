@@ -770,5 +770,61 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
   assert.deepEqual(events.map(r=>r.action),['open','use','quarantine']);assert.ok(events.every(r=>r.result.administration_confirmed===false&&r.result.clinical_use_enabled===false));
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,0);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
   console.log('Protected medication workspace passed: '+width+'px, canonical mapping, receiving, retained vial identity, reviewed simulated opening/use/quarantine, history, role and capability isolation, nonadditive owner report.');
+
+  // Review retained simulated use after the earlier accepted journey. No clinical attestation.
+  const correction=page=>page.locator('#medication-correction-review'),count=page=>page.locator('#medication-count-review');
+  for(const page of [ma,clinician]){await identify(page,code);assert.equal(await correction(page).count(),0);assert.equal(await count(page).count(),0);}
+  await go(owner);await identify(owner,code);
+  const proposeCorrection=async()=>{const c=correction(owner);
+   await c.getByLabel('Original simulated use event',{exact:true}).selectOption('2');
+   await c.getByLabel('Corrected simulated used quantity',{exact:true}).fill('2000');
+   await c.getByLabel('Corrected physical waste quantity',{exact:true}).fill('500');
+   await c.getByLabel('Synthetic correction evidence reference',{exact:true}).fill('fixture-correction-browser');
+   await c.locator('form').filter({has:owner.getByRole('button',{name:'Propose quantity correction',exact:true})}).getByLabel(review).check();
+   await c.getByRole('button',{name:'Propose quantity correction',exact:true}).click();await wait(owner,'Synthetic action saved.');
+  };
+  const decideReview=async(page,section,title,result)=>{const p=section(page);
+   await p.locator('form').filter({has:page.getByRole('button',{name:title,exact:true})}).getByLabel(review).check();
+   await p.getByRole('button',{name:title,exact:true}).click();await wait(page,result);
+  };
+  await proposeCorrection();await decideReview(owner,correction,'Approve quantity correction','This action is not permitted.');
+  await identify(manager,code);await decideReview(manager,correction,'Reject quantity correction','Synthetic action saved.');
+  await identify(owner,code);await proposeCorrection();
+  await identify(manager,code);await decideReview(manager,correction,'Approve quantity correction','Synthetic action saved.');
+  assert.match(await manager.locator('#medication-identified').innerText(),/Remaining quantity: 7500 microliter/);
+  assert.match(await manager.locator('#medication-identified').innerText(),/Used quantity \(simulated\): 2000 microliter/);
+  assert.equal(await manager.locator('#medication-correction-history tbody tr').count(),4);
+  assert.match(await manager.locator('#medication-correction-history').innerText(),/rejected/);assert.match(await manager.locator('#medication-correction-history').innerText(),/approved/);
+  const proposeCount=async()=>{const c=count(owner);
+   await c.getByLabel('Observed physical remaining quantity',{exact:true}).fill('5000');
+   await c.getByLabel('Synthetic physical count evidence reference',{exact:true}).fill('fixture-count-browser');
+   await c.locator('form').filter({has:owner.getByRole('button',{name:'Propose physical shortage',exact:true})}).getByLabel(review).check();
+   await c.getByRole('button',{name:'Propose physical shortage',exact:true}).click();await wait(owner,'Synthetic action saved.');
+  };
+  await identify(owner,code);await proposeCount();await decideReview(owner,count,'Approve physical shortage','This action is not permitted.');
+  await identify(manager,code);await decideReview(manager,count,'Reject physical shortage','Synthetic action saved.');
+  await identify(owner,code);await proposeCount();
+  await identify(manager,code);await decideReview(manager,count,'Approve physical shortage','Synthetic action saved.');
+  assert.match(await manager.locator('#medication-identified').innerText(),/Remaining quantity: 5000 microliter/);
+  assert.equal(await manager.locator('#medication-count-history tbody tr').count(),4);
+  assert.match(await manager.locator('#medication-count-history').innerText(),/rejected/);assert.match(await manager.locator('#medication-count-history').innerText(),/approved/);
+  await identify(clinician,code);assert.equal(await correction(clinician).count(),0);assert.equal(await count(clinician).count(),0);
+  assert.match(await clinician.locator('#medication-identified').innerText(),/Remaining quantity: 5000 microliter/);
+  await identify(ma,code);assert.equal(await correction(ma).count(),0);assert.equal(await count(ma).count(),0);
+  assert.doesNotMatch(await ma.locator('#medication-identified').innerText(),/Acquisition cost|inventory_loss_cost_cents/);
+  const reviews=(await db.query('SELECT action,result,used_cost_cents,wasted_cost_cents FROM oa_private.medication_container_events ORDER BY revision')).rows;
+  assert.deepEqual(reviews.map(r=>r.action),['open','use','quarantine','quantity_correction','physical_count']);
+  assert.ok(reviews.every(r=>r.result.administration_confirmed===false&&r.result.clinical_use_enabled===false));
+  assert.equal(reviews[3].result.remaining_units,7500);assert.equal(reviews[3].used_cost_cents,200);assert.equal(reviews[3].wasted_cost_cents,50);
+  assert.equal(reviews[4].result.inventory_loss_delta,2500);assert.equal(reviews[4].result.inventory_loss_cost_cents,250);assert.equal(reviews[4].used_cost_cents,200);assert.equal(reviews[4].wasted_cost_cents,300);assert.equal(reviews[4].result.remaining_units,5000);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_quantity_corrections')).rows[0].n,4);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_physical_count_reviews')).rows[0].n,4);
+  const valuation=await owner.evaluate(async()=>{const response=await fetch('/api/staff/medications/overview',{credentials:'same-origin'});if(!response.ok)throw Error('Inventory evidence unavailable');return response.json();});
+  assert.equal(valuation.integrity_ok,true);assert.equal(valuation.valuation.known_acquisition_cents,1000);assert.equal(valuation.valuation.known_used_cents,200);assert.equal(valuation.valuation.known_physical_waste_cents,50);assert.equal(valuation.valuation.known_shortage_cents,250);assert.equal(valuation.valuation.known_remaining_cents,500);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,1);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,0);assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+  for(const page of [owner,manager,clinician,ma])await layout(page);
+  console.log('Protected medication correction and physical shortage review passed: '+width+'px, independent rejection and approval, unchanged physical stock on correction, held shortage, retained history, separate conserved costs, staff isolation and no new expense or payment.');
+
  }finally{await Promise.all(contexts.map(c=>c.close().catch(()=>{})));server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();}
 }

@@ -129,7 +129,67 @@ function thresholdReview(parent,overview,catalog,write,read,status){
  });
 }
 
-export function renderMedicationWorkspace({parent,overview,catalog,recalls,identified,history,code,receipt,role,write,read,status,selectCode,renderScanner}){
+
+function currentReviewRecords(records,key){
+ const latest=new Map();
+ for(const r of records)if(!latest.has(r[key])||latest.get(r[key]).revision<r.revision)latest.set(r[key],r);
+ return [...latest.values()];
+}
+function reviewHistory(parent,title,id,records,kind){
+ const h=el('div');h.id=id;h.append(el('h3',title));
+ const correction=kind==='correction';
+ table(h,['Review reference','Review revision','Status','Container revision','Original quantity','Proposed quantity','Evidence reference','Actor','Proposer','Request','Recorded','Applied revision'],records.map(r=>[correction?r.correction_id:r.count_id,r.revision,r.status,r.expected_container_revision,correction?r.original_used+' used / '+r.original_wasted+' waste '+r.unit:r.prior_remaining+' '+r.unit,correction?r.corrected_used+' used / '+r.corrected_wasted+' waste '+r.unit:r.observed_remaining+' '+r.unit,correction?r.reason_ref:r.source_ref,r.actor_id,r.proposer_id,r.request_id,r.occurred_at,r.applied_revision??'Not applied']));
+ parent.append(h);
+}
+function correctionReview(parent,v,qr,history,data,write,status){
+ const s=section(parent,'Independent simulated quantity correction','medication-correction-review');
+ s.append(el('p','Correct only a retained simulated use event. The original total used plus wasted must remain unchanged. This never changes physical remaining stock, confirms administration or authorizes treatment.','fine'));
+ pair(s,'Current container revision',v.revision);pair(s,'Physical remaining quantity',v.remaining_units+' '+v.unit);
+ const current=currentReviewRecords(data.records,'correction_id');
+ const eligible=(history?.records??[]).filter(r=>r.action==='use'&&Number.isSafeInteger(r.result?.used_delta)&&r.result.used_delta>0&&Number.isSafeInteger(r.result?.waste_delta)&&r.result.waste_delta>=0&&!current.some(p=>p.target_revision===r.revision&&['pending','approved'].includes(p.status)));
+ if(eligible.length){
+  const f=el('form'),target=namedField(f,'Original simulated use event',{options:[['','Select original use event'],...eligible.map(r=>[String(r.revision),'Revision '+r.revision+' · '+r.result.used_delta+' used / '+r.result.waste_delta+' waste '+v.unit])]}),original=el('p','Select the exact retained use event.','fine');
+  f.append(original);
+  const used=namedField(f,'Corrected simulated used quantity',{type:'number',min:0,max:999999999,step:1}),wasted=namedField(f,'Corrected physical waste quantity',{type:'number',min:0,max:999999999,step:1}),reason=namedField(f,'Synthetic correction evidence reference',{pattern:'fixture-correction-[a-z0-9_-]{1,70}'}),check=reviewCurrentForm(f);
+  target.addEventListener('change',()=>{const r=eligible.find(r=>String(r.revision)===target.value);original.textContent=r?'Original recorded allocation: '+r.result.used_delta+' used + '+r.result.waste_delta+' waste = '+(r.result.used_delta+r.result.waste_delta)+' '+v.unit:'Select the exact retained use event.';used.value=r?String(r.result.used_delta):'';wasted.value=r?String(r.result.waste_delta):'';if(r){used.max=wasted.max=String(r.result.used_delta+r.result.waste_delta);}check.checked=false;});
+  formAction(f,'Propose quantity correction',check,status,()=>{
+   const r=eligible.find(r=>String(r.revision)===target.value);if(!r)throw Error('Retained event required');
+   const total=r.result.used_delta+r.result.waste_delta,u=integer(used.value,0,total),w=integer(wasted.value,0,total);
+   if(u+w!==total||u===r.result.used_delta)throw Error('Exact conserved changed allocation required');
+   write(root+'correction',{qr,correction_id:crypto.randomUUID(),request_id:crypto.randomUUID(),target_revision:r.revision,expected_container_revision:v.revision,action:'propose',corrected_used:u,corrected_wasted:w,unit:v.unit,reason_ref:fixtureRef(reason.value,'fixture-correction-'),reviewed:true});
+  });s.append(f);
+ }else s.append(el('p','No original simulated use event is eligible for a new correction in this snapshot.'));
+ for(const r of current.filter(r=>r.status==='pending')){
+  const f=el('form');f.append(el('h3','Pending quantity correction'));pair(f,'Review reference',r.correction_id);pair(f,'Original use revision',r.target_revision);pair(f,'Reviewed container revision',r.expected_container_revision);pair(f,'Original allocation',r.original_used+' used / '+r.original_wasted+' waste '+r.unit);pair(f,'Proposed allocation',r.corrected_used+' used / '+r.corrected_wasted+' waste '+r.unit);pair(f,'Proposer reference',r.proposer_id);pair(f,'Retained reason',r.reason_ref);
+  const fresh=r.expected_container_revision===v.revision;
+  f.append(el('p',fresh?'A different authorized administrator must independently decide this exact proposal.':'Container revision changed. Approval requires a fresh proposal; reject the stale proposal without rebasing.','fine'));
+  const check=reviewCurrentForm(f),decide=action=>write(root+'correction',{qr,correction_id:r.correction_id,request_id:crypto.randomUUID(),target_revision:r.target_revision,expected_container_revision:r.expected_container_revision,action,corrected_used:r.corrected_used,corrected_wasted:r.corrected_wasted,unit:r.unit,reason_ref:r.reason_ref,reviewed:true});
+  if(fresh)formAction(f,'Approve quantity correction',check,status,()=>decide('approve'));
+  formAction(f,'Reject quantity correction',check,status,()=>decide('reject'));s.append(f);
+ }
+ reviewHistory(s,'Retained quantity correction history','medication-correction-history',data.records,'correction');
+}
+function physicalCountReview(parent,v,qr,data,write,status){
+ const s=section(parent,'Independent physical shortage review','medication-count-review');
+ s.append(el('p','A retained quarantine, recall or expired container state is required before a shortage proposal. A count never restores quantity, releases a safety hold, confirms administration or attests physical disposal.','fine'));
+ pair(s,'Current container state',human(v.state));pair(s,'Current container revision',v.revision);pair(s,'Recorded physical remaining quantity',v.remaining_units+' '+v.unit);
+ const current=currentReviewRecords(data.records,'count_id'),pending=current.filter(r=>r.status==='pending');
+ if(['quarantined','recalled','expired'].includes(v.state)&&v.remaining_units>0&&!pending.length){
+  const f=el('form'),observed=namedField(f,'Observed physical remaining quantity',{type:'number',min:0,max:v.remaining_units-1,step:1}),source=namedField(f,'Synthetic physical count evidence reference',{pattern:'fixture-count-[a-z0-9_-]{1,70}'}),check=reviewCurrentForm(f);
+  formAction(f,'Propose physical shortage',check,status,()=>write(root+'physical-count',{qr,count_id:crypto.randomUUID(),request_id:crypto.randomUUID(),expected_container_revision:v.revision,action:'propose',observed_remaining:integer(observed.value,0,v.remaining_units-1),unit:v.unit,source_ref:fixtureRef(source.value,'fixture-count-'),reviewed:true}));s.append(f);
+ }else s.append(el('p',pending.length?'Resolve the retained pending count review before proposing another.':'New shortage proposal unavailable: positive remaining quantity and a retained safety-held state are required.'));
+ for(const r of pending){
+  const f=el('form');f.append(el('h3','Pending physical shortage review'));pair(f,'Review reference',r.count_id);pair(f,'Reviewed container revision',r.expected_container_revision);pair(f,'Original remaining quantity',r.prior_remaining+' '+r.unit);pair(f,'Observed remaining quantity',r.observed_remaining+' '+r.unit);pair(f,'Proposed inventory shortage',(r.prior_remaining-r.observed_remaining)+' '+r.unit);pair(f,'Proposer reference',r.proposer_id);pair(f,'Retained source',r.source_ref);
+  const fresh=r.expected_container_revision===v.revision&&r.prior_remaining===v.remaining_units&&['quarantined','recalled','expired'].includes(v.state);
+  f.append(el('p',fresh?'Independent administrator approval is required to post the shortage.':'Container evidence changed. Reject the stale proposal without rebasing.','fine'));
+  const check=reviewCurrentForm(f),decide=action=>write(root+'physical-count',{qr,count_id:r.count_id,request_id:crypto.randomUUID(),expected_container_revision:r.expected_container_revision,action,observed_remaining:r.observed_remaining,unit:r.unit,source_ref:r.source_ref,reviewed:true});
+  if(fresh)formAction(f,'Approve physical shortage',check,status,()=>decide('approve'));
+  formAction(f,'Reject physical shortage',check,status,()=>decide('reject'));s.append(f);
+ }
+ reviewHistory(s,'Retained physical shortage history','medication-count-history',data.records,'count');
+}
+
+export function renderMedicationWorkspace({parent,overview,catalog,recalls,identified,history,corrections,counts,code,receipt,role,write,read,status,selectCode,renderScanner}){
  const admin=['owner','manager'].includes(role);
  const s=section(parent,'Medication stock and alerts','medication-overview');
  s.append(el('p','Protected synthetic workspace. No actual administration, clinical clearance, real patient data or purchasing. Counts are containers; unlike medication units are never summed.','fine'));
@@ -148,6 +208,7 @@ export function renderMedicationWorkspace({parent,overview,catalog,recalls,ident
   lifecycle(found,v,role,code,write,status);found.append(el('h3','Retained container history'));
   table(found,['Revision','Action','State','Time','Event reference','Shortage quantity'],(history?.records??[]).map(r=>[r.revision,human(r.action),human(r.state),r.occurred_at,r.request_id,r.result?.inventory_loss_delta??'—']));
  }else found.append(el('p','Unresolved medication code. Verify the exact label manually. No stock action or clinical authorization.'));
+ if(admin&&identified?.status==='container_found'&&corrections&&counts){correctionReview(parent,identified.container,code,history,corrections,write,status);physicalCountReview(parent,identified.container,code,counts,write,status);}
  if(receipt&&admin){const r=section(parent,'Saved receipt and individual vial codes','medication-receipt');pair(r,'Receipt reference',receipt.receipt_id);pair(r,'Lot',receipt.lot);r.append(el('p','Each code identifies a single synthetic container. No clinical authorization.','fine'));table(r,['Individual vial code','Position','Review'],receipt.containers.map(v=>[v.qr,v.position,button('Review vial '+v.position,()=>selectCode(v.qr))]));}
  const c=section(parent,'Medication catalog','medication-catalog');table(c,['Product','Revision','Review status','Label evidence','Unit'],catalog.records.map(r=>[r.sku,r.revision,human(r.status),r.evidence?.label_ref,r.evidence?.unit]));
  if(admin){receiving(parent,catalog,write,status);catalogReview(parent,catalog,write,read,status);}
