@@ -19,7 +19,8 @@ import {createHostedOperationalApplication} from '../app/server/hosted-operation
 import {createSyntheticOidcSessionAdapter} from '../app/server/hosted-oidc-session-adapter.mjs';
 import {createHostedOidcPortal} from '../app/server/hosted-oidc-portal.mjs';
 
-const host='preview.example.invalid',issuer='https://identity.example.invalid';
+// Distinct registrable sites are required for actual SameSite cookie proof.
+const host='preview.orange-review.invalid',issuer='https://identity.example.invalid';
 const hash=x=>createHash('sha256').update(x).digest();
 const escaped=x=>x.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const loaded=p=>p.waitForFunction(()=>document.getElementById('status')?.textContent==='Hosted review records loaded.');
