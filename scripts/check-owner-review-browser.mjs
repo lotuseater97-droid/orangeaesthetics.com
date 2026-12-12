@@ -24,12 +24,17 @@ try{
  const anonymous=await context(1280);
  assert.equal((await anonymous.request.get(origin+'/api/private/session')).status(),401);
  assert.equal((await anonymous.request.get(origin+'/portal.mjs')).status(),401);
+ assert.equal((await anonymous.request.get(origin+'/login')).headers()['referrer-policy'],'same-origin');
+ assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner},headers:{origin:'null'}})).status(),403);
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner},headers:{origin:'https://foreign.example.invalid'}})).status(),403);
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner}})).status(),403);
  const signIn=async(role,width)=>{
   const c=await context(width),p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(origin+'/');
   await p.getByLabel('Username',{exact:true}).fill(role);await p.getByLabel('Review password',{exact:true}).fill(passwords[role]);
-  await p.getByRole('button',{name:'Sign in',exact:true}).click();await p.waitForURL(origin+'/portal');
+  const [submitted]=await Promise.all([p.waitForResponse(r=>r.url()===origin+'/login'&&r.request().method()==='POST'),p.getByRole('button',{name:'Sign in',exact:true}).click()]);
+  assert.equal(submitted.status(),303,'Valid same-origin browser login must redirect');
+  assert.equal((await submitted.request().allHeaders()).origin,origin);
+  assert.equal(submitted.headers().location,'/portal');await p.waitForURL(origin+'/portal');
   await p.waitForFunction(()=>document.getElementById('status').textContent==='Hosted review records loaded.');
   assert.equal((await p.request.get(origin+'/api/private/session')).status(),200);
   const cookies=await c.cookies();assert.equal(cookies.length,1);assert.equal(cookies[0].httpOnly,true);assert.equal(cookies[0].secure,true);assert.equal(cookies[0].sameSite,'Strict');

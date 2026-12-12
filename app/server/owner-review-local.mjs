@@ -24,6 +24,9 @@ const cookieId=headers=>{const hits=(headers.get('cookie')??'').split(';').map(x
 function loginHtml(message=''){
  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orange Aesthetics | Private review</title><style>body{background:#f5f4ef;color:#203c32;font:16px system-ui;margin:0;padding:24px}main{max-width:420px;margin:8vh auto;background:white;padding:28px;border:1px solid #d8ded7;border-radius:16px}label,input,button{display:block;width:100%;box-sizing:border-box}label{margin-top:16px;font-weight:600}input{margin-top:5px;padding:12px;font:inherit;border:1px solid #8d9d94;border-radius:6px}button{margin-top:20px;padding:12px;background:#254b3b;color:white;border:0;border-radius:6px;font:inherit}p{line-height:1.45}.notice{background:#fff3de;padding:12px;border-radius:8px}.error{color:#8c2920}</style></head><body><main><p>ORANGE AESTHETICS</p><h1>Private owner review</h1><p class="notice">Local synthetic testing only. Do not enter any real patient, employee, payment or supplier data.</p><form action="/login" method="post" autocomplete="off"><label for="username">Username</label><input id="username" name="username" maxlength="16" required autocomplete="username"><label for="password">Review password</label><input id="password" name="password" type="password" maxlength="128" required autocomplete="current-password"><button type="submit">Sign in</button></form>'+(message?'<p class="error" role="alert">'+message+'</p>':'')+'<p>Use the temporary review credentials created on this computer. This is not the production login.</p></main></body></html>';
 }
+// HTML form POSTs require a same-origin Origin header. no-referrer makes it null.
+// Keep referrers suppressed across origins; never relax the exact POST origin check.
+const loginResponse=(res,status,message='',extra={})=>answer(res,status,loginHtml(message),{'referrer-policy':'same-origin',...extra});
 function buildPasswords(passwords){
  if(!passwords||typeof passwords!=='object'||Array.isArray(passwords)||!Object.hasOwn(passwords,'owner')||Object.keys(passwords).some(r=>!roles.includes(r)))throw Error('Owner review password required');
  const values=Object.values(passwords);
@@ -53,9 +56,9 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords}
    const session=getSession(headers);
    if(url.pathname==='/'&&method==='GET'&&!url.search)return redirect(res,session?'/portal':'/login');
    if(url.pathname==='/login'&&!url.search){
-    if(method==='GET')return session?redirect(res,'/portal'):answer(res,200,loginHtml());
+    if(method==='GET')return session?redirect(res,'/portal'):loginResponse(res,200);
     if(method!=='POST')return json(res,405,'METHOD_NOT_ALLOWED');
-    if(failures.length>=5)return answer(res,429,loginHtml('Too many attempts. Try again in one minute.'),{'retry-after':'60'});
+    if(failures.length>=5)return loginResponse(res,429,'Too many attempts. Try again in one minute.',{'retry-after':'60'});
     if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(headers.get('content-type')??''))return json(res,400,'VALIDATION');
    }
    const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>4096)return json(res,413,'TOO_LARGE');chunks.push(chunk);}
@@ -65,9 +68,9 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords}
     const name=form.get('username')??'',pass=form.get('password')??'',entry=credentials.get(name),wellFormed=[...form.keys()].length===2&&form.getAll('username').length===1&&form.getAll('password').length===1&&pass.length<=128;
     const digest=scryptSync(wellFormed?pass:'invalid',entry?.salt??dummySalt,32);
     const valid=timingSafeEqual(digest,entry?.digest??dummyDigest);
-    if(!wellFormed||!entry||!valid){failures.push(Date.now());return answer(res,401,loginHtml('Review username or password is incorrect.'));}
+    if(!wellFormed||!entry||!valid){failures.push(Date.now());return loginResponse(res,401,'Review username or password is incorrect.');}
     const old=cookieId(headers);if(old)sessions.delete(old);
-    if(sessions.size>=12)return answer(res,429,loginHtml('Too many review sessions. Sign out of another session.'));
+    if(sessions.size>=12)return loginResponse(res,429,'Too many review sessions. Sign out of another session.');
     const id=randomBytes(32).toString('base64url'),now=Date.now();sessions.set(id,{role:name,last:now,expires:now+maxSessionAge});
     return redirect(res,'/portal',{'set-cookie':cookie(id,Math.floor(maxSessionAge/1000))});
    }
