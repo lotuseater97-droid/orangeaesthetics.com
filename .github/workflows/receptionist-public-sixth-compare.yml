@@ -1,0 +1,179 @@
+name: Receptionist independent sixth human and clinic comparison
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_public_clinic_sixth_compare.py'
+      - 'app/receptionist/oa_public_held_reproduction.py'
+      - 'app/receptionist/oa_public_sixth_review_dependencies.py'
+      - '.github/workflows/receptionist-public-sixth-compare.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-public-sixth-compare
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  human-asr:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU training, public corpus decoding and training-only phonetic frontend
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install 'numpy==2.2.6' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Test experimental ASR split and learned heads
+        run: python app/receptionist/oa_human_asr_tests.py && python app/receptionist/oa_public_feature_tests.py && python app/receptionist/oa_public_joint_tests.py && python app/receptionist/oa_public_expanded_tests.py && python app/receptionist/oa_public_second_tests.py && python app/receptionist/oa_public_word_tests.py && python app/receptionist/oa_public_increment3_tests.py && python app/receptionist/oa_public_combined_tests.py && python app/receptionist/oa_public_next_tests.py && python app/receptionist/oa_public_lexical_tests.py && python app/receptionist/oa_public_sixth_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-en-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-es-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-en
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-en-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-es
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-es-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-joint-final
+          run-id: 48771502445
+          github-token: ${{ github.token }}
+          path: /tmp/oa-joint
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-masked-acoustic
+          run-id: 48772933090
+          github-token: ${{ github.token }}
+          path: /tmp/oa-masked
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-language-models
+          run-id: 48772933090
+          github-token: ${{ github.token }}
+          path: /tmp/oa-language
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-expansion-receipt
+          run-id: 48773290604
+          github-token: ${{ github.token }}
+          path: /tmp/oa-increment-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-second-joint
+          run-id: 48779273634
+          github-token: ${{ github.token }}
+          path: /tmp/oa-expanded-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-next-acquisition-receipt
+          run-id: 48776521000
+          github-token: ${{ github.token }}
+          path: /tmp/oa-second-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-third-acquisition-receipt
+          run-id: 48779729114
+          github-token: ${{ github.token }}
+          path: /tmp/oa-third-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-fourth-acquisition-receipt
+          run-id: 48783843111
+          github-token: ${{ github.token }}
+          path: /tmp/oa-fourth-receipt
+      - name: Require exact successful sixth learning and eighth receipt (bounded wait)
+        timeout-minutes: 155
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python app/receptionist/oa_public_sixth_review_dependencies.py --out /tmp/oa-sixth-review
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-combined-learning
+          run-id: 48847184424
+          github-token: ${{ github.token }}
+          path: /tmp/oa-combined
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-next-learning
+          run-id: 48852375937
+          github-token: ${{ github.token }}
+          path: /tmp/oa-fifth
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-lexical-learning
+          run-id: 48911186080
+          github-token: ${{ github.token }}
+          path: /tmp/oa-lexical
+      - name: Match exact numerical feature profile using train-only calibration
+        run: python app/receptionist/oa_public_combined_profile.py --parent /tmp/oa-expanded-parent --cache /tmp/oa-human-public-cache --out /tmp/oa-review-profile.json
+      - name: Independently reproduce human and clinic scores for all four models
+        run: python app/receptionist/oa_public_clinic_sixth_compare.py --synthetic --prior /tmp/oa-human-prior --second /tmp/oa-combined --word /tmp/oa-fifth --lexical /tmp/oa-lexical --sixth /tmp/oa-sixth-review/sixthLearning --proof /tmp/oa-sixth-review/proof.json --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --cache /tmp/oa-human-public-cache --en /tmp/oa-human-challenge-en --es /tmp/oa-human-challenge-es --out /tmp/oa-sixth-comparison
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-sixth-independent-comparison
+          path: /tmp/oa-sixth-comparison/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-sixth-review-proof
+          path: /tmp/oa-sixth-review/proof.json
+          retention-days: 14
+          if-no-files-found: warn

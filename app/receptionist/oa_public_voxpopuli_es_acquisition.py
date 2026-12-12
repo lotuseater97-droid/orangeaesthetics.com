@@ -105,16 +105,36 @@ def acquire(a,tokens,blocked):
         for row in pf.read(columns=[col]).to_pylist():
             if row[col]:held.add(("es",normalized(textnorm(str(row[col])))))
         path.unlink()
+    held_issues=Counter();held_evidence=[]
     for s in vox_held:
         path=download(s,a.cache)
         if path.stat().st_size!=s["size"]:raise ValueError("Changed held shard bytes")
         pf=pq.ParquetFile(path)
-        for row in pf.read(columns=["audio_id","speaker_id","normalized_text"]).to_pylist():
-            identity=vox_identity(row)
-            if identity is None:raise ValueError("Missing VoxPopuli held identity")
-            rid,speaker,t=identity
-            held_ids.add(rid);held_speakers.add(speaker);partitions[s["partition"]].add(speaker);held.add(("es",normalized(textnorm(t))))
+        # Identity, transcript and gold status have independent meanings.
+        # A missing normalized transcript may have an original transcript.
+        # Unknown speaker/recording identities remain hard failures.
+        for row in pf.read(columns=["audio_id","speaker_id","raw_text","normalized_text","is_gold_transcript"]).to_pylist():
+            rid=row["audio_id"];sp=row["speaker_id"]
+            texts=[textnorm(t) for t in (row["normalized_text"],row["raw_text"]) if isinstance(t,str) and t.strip()]
+            valid_id=isinstance(rid,str) and bool(rid.strip())
+            valid_sp=isinstance(sp,str) and bool(sp.strip()) and sp.strip().lower() not in ("none","unknown","-1","nan","null")
+            part=s["partition"]
+            held_issues[part+":rows"]+=1
+            if not valid_id:held_issues[part+":missing_recording_id"]+=1
+            if not valid_sp:held_issues[part+":missing_speaker_id"]+=1
+            if not any(texts):held_issues[part+":missing_both_transcripts"]+=1
+            if row["is_gold_transcript"] is not True:held_issues[part+":non_gold"]+=1
+            if valid_id:held_ids.add("voxpopuli:"+rid)
+            if valid_sp:
+                speaker=hashlib.sha256(("es:voxpopuli:"+sp).encode()).hexdigest()
+                held_speakers.add(speaker);partitions[part].add(speaker)
+            for t in texts:
+                if t:held.add(("es",normalized(t)))
+        held_evidence.append({"partition":s["partition"],"sourceSha256":s["sha256"],"rows":pf.metadata.num_rows})
         path.unlink()
+    diagnostic={"schema":"oa-voxpopuli-held-metadata-audit-v1","sourceManifestSha256":digest(a.out/"source-manifest.json"),"counts":dict(held_issues),"shards":held_evidence,"knownSpeakerOverlap":len(partitions["validation"]&partitions["test"]),"heldAudioDecoded":False,"canExecute":False}
+    write(a.out/"held-metadata-audit.json",diagnostic);print("OA_VOXPOPULI_HELD_METADATA "+json.dumps(diagnostic),flush=True)
+    if any(n for k,n in held_issues.items() if k.endswith((":missing_recording_id",":missing_speaker_id",":missing_both_transcripts"))):raise ValueError("Unresolved official held metadata; source not accepted")
     if not partitions["validation"] or not partitions["test"] or partitions["validation"]&partitions["test"]:raise ValueError("Missing/disjoint VoxPopuli held speaker partition")
     tokenmap={c:i for i,c in enumerate(tokens) if i>=2};seconds=Counter();by_speaker=Counter();skips=Counter();records=[]
     l="es"
