@@ -139,6 +139,54 @@ try{
  assert.equal(changed.status(),200);assert.equal((await changed.json()).request.status,'contacted');
  const queue=await receptionist.p.request.get(origin+'/api/staff/service-requests');assert.equal(queue.status(),200);
  assert.equal((await queue.json()).requests.records.find(r=>r.id===request.id).status,'contacted');
+ // Reception may arrange a reviewed callback, but never manufacture provider coverage.
+ const bookDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+86400000));
+ const choices=async id=>{const r=await receptionist.p.request.get(origin+'/api/staff/service-requests/slots?'+new URLSearchParams({id,date:bookDate}));assert.equal(r.status(),200);return (await r.json()).options.slots;};
+ assert.deepEqual(await choices(request.id),[],'No reviewed provider shift means no offered times');
+ const currentRoster=await ownerPage.request.get(origin+'/api/staff/roster');assert.equal(currentRoster.status(),200);
+ const provider=(await currentRoster.json()).records.find(r=>r.role==='clinician'&&r.access_active);
+ assert.ok(provider);
+ const shift={staff_id:provider.staff_id,shift_id:crypto.randomUUID(),request_id:crypto.randomUUID(),expected_revision:0,action:'create',local_start:bookDate+'T09:00',local_end:bookDate+'T16:00',review_note:'Reviewed fictional provider coverage',reviewed:true};
+ await denied(await post(receptionist.p,'/api/staff/workforce-calendar/shift',shift));
+ const published=await post(ownerPage,'/api/staff/workforce-calendar/shift',shift);assert.equal(published.status(),200);
+ const slots=await choices(request.id);assert.ok(slots.length>=3);
+ const booking={id:request.id,starts_at:slots[0].start_at,resource:slots[0].resource,agreed:true};
+ await denied(await post(member.p,'/api/staff/service-requests/book',booking));
+ assert.equal((await post(receptionist.p,'/api/staff/service-requests/book',{...booking,agreed:false})).status(),400);
+ const booked=await post(receptionist.p,'/api/staff/service-requests/book',booking);assert.equal(booked.status(),200);
+ const {appointment}=await booked.json();assert.equal(appointment.status,'confirmed');assert.equal(appointment.starts_at,booking.starts_at);
+ const replayBooking=await post(receptionist.p,'/api/staff/service-requests/book',booking);assert.equal(replayBooking.status(),200);assert.deepEqual((await replayBooking.json()).appointment,appointment);
+ const moveOptions=await receptionist.p.request.get(origin+'/api/staff/schedule/reschedule-slots?'+new URLSearchParams({appointment_id:appointment.id,date:bookDate}));assert.equal(moveOptions.status(),200);
+ const {options:move}=await moveOptions.json();assert.equal(move.expected_revision,0);assert.equal(move.expected_starts_at,appointment.starts_at);
+ const replacement=move.slots.find(s=>Date.parse(s.start_at)>=Date.parse(appointment.ends_at));assert.ok(replacement);
+ const changeTime={request_id:crypto.randomUUID(),appointment_id:appointment.id,expected_starts_at:move.expected_starts_at,expected_resource:move.expected_resource,expected_revision:move.expected_revision,starts_at:replacement.start_at,resource:replacement.resource,review_note:'customer_requested',reviewed:true,agreed:true};
+ assert.equal((await post(receptionist.p,'/api/staff/schedule/reschedule',{...changeTime,reviewed:false})).status(),400);
+ await denied(await post(member.p,'/api/staff/schedule/reschedule',changeTime));
+ const moved=await post(receptionist.p,'/api/staff/schedule/reschedule',changeTime);assert.equal(moved.status(),200);
+ const {appointment:updated}=await moved.json();assert.equal(updated.id,appointment.id);assert.equal(updated.revision,1);assert.equal(updated.prior.starts_at,appointment.starts_at);assert.equal(updated.starts_at,replacement.start_at);
+ const repeated=await post(receptionist.p,'/api/staff/schedule/reschedule',changeTime);assert.equal(repeated.status(),200);assert.deepEqual((await repeated.json()).appointment,updated);
+ assert.equal((await post(receptionist.p,'/api/staff/schedule/reschedule',{...changeTime,review_note:'schedule_correction'})).status(),409);
+ assert.equal((await post(receptionist.p,'/api/staff/schedule/reschedule',{...changeTime,request_id:crypto.randomUUID()})).status(),409);
+ const readSchedule=async()=>{const r=await receptionist.p.request.get(origin+'/api/staff/schedule?'+new URLSearchParams({date:bookDate}));assert.equal(r.status(),200);return (await r.json()).schedule.records.find(a=>a.id===appointment.id);};
+ const retainedMove=await readSchedule();assert.equal(retainedMove.reschedule_revision,1);assert.equal(retainedMove.reschedule_history.length,1);assert.equal(retainedMove.reschedule_history[0].prior_starts_at,appointment.starts_at);assert.equal(retainedMove.starts_at,replacement.start_at);
+ const readPatientAppointment=async()=>{const r=await member.p.request.get(origin+'/api/member/dashboard');assert.equal(r.status(),200);return (await r.json()).dashboard.appointments.find(a=>a.id===appointment.id);};
+ assert.equal((await readPatientAppointment()).starts_at,replacement.start_at);
+ // A separate member cannot see the first patient's appointment; released times are reusable.
+ const secondBookingMember=await signIn('member2',375);
+ const separateHistory=await secondBookingMember.p.request.get(origin+'/api/member/dashboard');assert.equal(separateHistory.status(),200);assert.ok(!(await separateHistory.json()).dashboard.appointments.some(a=>a.id===appointment.id));
+ const another=await post(secondBookingMember.p,'/api/member/service-requests/create',{service_code:'laser',callback_phone:'202-555-0103',request_id:crypto.randomUUID()});assert.equal(another.status(),200);
+ const secondRequest=(await another.json()).request;
+ assert.equal((await post(receptionist.p,'/api/staff/service-requests/change',{id:secondRequest.id,from_status:'new',to_status:'contacted'})).status(),200);
+ const beforeCancel=await choices(secondRequest.id);assert.ok(!beforeCancel.some(s=>s.start_at===replacement.start_at&&s.resource===replacement.resource));
+ const cancellation={appointment_id:appointment.id,from_status:'confirmed',to_status:'cancelled',resource:null};
+ await denied(await post(member.p,'/api/staff/schedule/change',cancellation));
+ const cancelled=await post(receptionist.p,'/api/staff/schedule/change',cancellation);assert.equal(cancelled.status(),200);assert.equal((await cancelled.json()).appointment.status,'cancelled');
+ const retainedCancellation=await readSchedule();assert.equal(retainedCancellation.status,'cancelled');assert.equal(retainedCancellation.reschedule_history.length,1);
+ const patientCancellation=await readPatientAppointment();assert.equal(patientCancellation.status,'cancelled');assert.equal(patientCancellation.requested_at,replacement.start_at);
+ const released=await choices(secondRequest.id);assert.ok(released.some(s=>s.start_at===replacement.start_at&&s.resource===replacement.resource));
+ const cancelledReplay=await post(receptionist.p,'/api/staff/service-requests/book',booking);assert.equal(cancelledReplay.status(),200);assert.equal((await cancelledReplay.json()).appointment.status,'cancelled');
+ assert.equal((await post(receptionist.p,'/api/staff/service-requests/change',{id:secondRequest.id,from_status:'contacted',to_status:'closed'})).status(),200);
+ assert.equal(await secondBookingMember.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);await secondBookingMember.c.close();
  const issued=await post(member.p,'/api/member/check-in/issue',{});assert.equal(issued.status(),200);
  const {credential}=await issued.json();const scan=await post(receptionist.p,'/api/staff/check-in/scan',{token:credential.token});assert.equal(scan.status(),200);
  const {checkin}=await scan.json();assert.equal(checkin.identity_verified,false);assert.equal(checkin.eligibility_verified,false);assert.equal(checkin.clinical_clearance,'not_granted');assert.equal(checkin.redemption,'disabled');
@@ -222,6 +270,25 @@ try{
  const invitedClinician=await activate(clinicianName,clinicianCode,1280,'clinician');
  assert.ok(invitedClinician.session.workspaces.includes('paidIv'));
  assert.ok(!invitedClinician.session.workspaces.includes('reception'));
+ // Exercise the remaining two assignable roles without increasing production permissions.
+ const invitedManagerName='staff-demo-manager',invitedManagerCode=await issue(invitedManagerName,'manager');
+ const invitedManager=await activate(invitedManagerName,invitedManagerCode,1280,'manager');
+ assert.ok(invitedManager.session.workspaces.includes('workforceRoster'));
+ assert.ok(invitedManager.session.workspaces.includes('reception'));
+ assert.ok(!invitedManager.session.workspaces.includes('paidIv'));
+ assert.ok(!invitedManager.session.workspaces.includes('overview'));
+ await denied(await invitedManager.p.request.get(origin+'/api/owner/time'));
+ assert.equal(await invitedManager.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);await invitedManager.c.close();
+ const invitedMaName='staff-demo-assistant',invitedMaCode=await issue(invitedMaName,'ma');
+ const invitedMa=await activate(invitedMaName,invitedMaCode,375,'ma');
+ assert.ok(invitedMa.session.workspaces.includes('staffTime'));assert.ok(invitedMa.session.workspaces.includes('workforceCalendar'));
+ for(const view of ['workforceRoster','reception','callbacks','paidIv','overview'])assert.ok(!invitedMa.session.workspaces.includes(view));
+ await denied(await invitedMa.p.request.get(origin+'/api/staff/roster'));await denied(await invitedMa.p.request.get(origin+'/api/staff/reception'));
+ assert.equal(await invitedMa.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);await invitedMa.c.close();
+ await inviter.p.reload();
+ for(const name of [invitedManagerName,invitedMaName])assert.equal(await inviter.p.locator('[data-invite-status="'+name+'"]').innerText(),'used');
+ const allActivated=(await listStaff()).filter(r=>!beforeInvites.some(old=>old.staff_id===r.staff_id));
+ assert.deepEqual(allActivated.map(r=>r.role).sort(),['clinician','ma','manager','receptionist']);assert.ok(allActivated.every(r=>r.access_active===true));
  const revokedName='staff-demo-revoked',revokedCode=await issue(revokedName,'ma');
  await inviter.p.getByRole('button',{name:'Revoke '+revokedName,exact:true}).click();
  assert.equal(await inviter.p.locator('[data-invite-status="'+revokedName+'"]').innerText(),'revoked');
@@ -230,7 +297,7 @@ try{
  clockOffset+=11*60*1000;
  assert.equal((await formPost(anonymous,'/activate-staff',{username:expiredName,password:makePassword(),invitation:expiredCode})).status(),401);
  await inviter.p.reload();assert.equal(await inviter.p.locator('[data-invite-status="'+expiredName+'"]').innerText(),'expired');
- assert.equal((await listStaff()).length,beforeInvites.length+2);
+ assert.equal((await listStaff()).length,beforeInvites.length+4);
  const ended=await post(inviter.p,'/api/owner/roster/change',{staff_id:newRoster[0].staff_id,request_id:crypto.randomUUID(),expected_role:'receptionist',expected_active:true,expected_revision:0,to_role:'receptionist',to_active:false,review_note:'Synthetic invited employee offboarding',reviewed:true});
  assert.equal(ended.status(),200);await denied(await invitedReception.p.request.get(origin+'/api/private/session'));
  await invitedReception.c.close();
@@ -309,5 +376,5 @@ try{
  for(let i=0;i<4;i++){const response=await anonymous.request.post(origin+'/login',{form:{username:'owner',password:'incorrect-review-password'},headers:{origin}});assert.equal(response.status(),401);}
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner},headers:{origin}})).status(),429);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- console.log('Unified local review launcher passed: actual restricted PostgreSQL, one HTTPS login, desktop/mobile owner, manager, clinician, MA, receptionist and two separate members; receptionist explicit permission isolation, own employee records, callback, QR arrival, retained offboarding and revoked access; prior patient, medication and session safeguards; actual fictional registration and one-time recovery, canonical session and QR revocation, replay and privilege denial; owner-only staff invitation, canonical activation, single-use/revoked/expired proof denial and invited staff offboarding.');
+ console.log('Unified local review launcher passed: actual restricted PostgreSQL, one HTTPS login, desktop/mobile owner, manager, clinician, MA, receptionist and two separate members; receptionist explicit permission isolation, own employee records, callback, QR arrival, retained offboarding and revoked access; prior patient, medication and session safeguards; actual fictional registration and one-time recovery, canonical session and QR revocation, replay and privilege denial; owner-only staff invitation, canonical activation, single-use/revoked/expired proof denial and invited staff offboarding; all four assignable invitation roles, receptionist reviewed provider-coverage booking/reschedule/cancellation, replay/stale revision denial, retained history and released availability.');
 }finally{await browser?.close();await runtime?.close();await rm(temp,{recursive:true,force:true});}
