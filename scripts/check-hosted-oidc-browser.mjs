@@ -30,7 +30,10 @@ let browser;
 async function scenario(tls,width,group){
  let db,server,portal,origin,issuer,plannedIdentity=null;
  const contexts=[],errors=[],external=[],tokens=new Set(),pending=new Map();
- const audit={starts:0,callbacks:0,exchanges:0,providerVisits:0};
+ const audit={starts:0,callbacks:0,exchanges:0,providerVisits:0,portalVisits:0};
+ let callbackEvidence=null,portalEvidence=null;
+ // Record only actual wire metadata, cookie shape and an in-memory digest.
+ // Never log or return a cookie, authorization code or token.
  try{
   db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',portalAuth:true});
   // The bridge is test-only, exact loopback Host, bounded input, no trusted
@@ -65,7 +68,15 @@ async function scenario(tls,width,group){
     let size=0;const parts=[];
     for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413);res.end();return;}parts.push(chunk);}
     if(url.pathname==='/auth/start')audit.starts++;
-    if(url.pathname==='/auth/callback')audit.callbacks++;
+    if(url.pathname==='/auth/callback'){
+     audit.callbacks++;
+     const cookie=req.headers.cookie??'';
+     callbackEvidence={site:req.headers['sec-fetch-site'],binding:/^__Host-oa-staging-auth=[A-Za-z0-9_-]{43}$/.test(cookie),digest:hash(cookie)};
+    }
+    if(url.pathname==='/portal'){
+     audit.portalVisits++;
+     portalEvidence={site:req.headers['sec-fetch-site'],digest:hash(req.headers.cookie??'')};
+    }
     const request=new Request(url,{method:req.method,headers:new Headers(req.headers),...(size?{body:Buffer.concat(parts)}:{})});
     const result=await portal.handle(request,{peerKey:req.socket.remoteAddress});
     const headers=Object.fromEntries(result.headers);delete headers['set-cookie'];delete headers['content-length'];
@@ -131,7 +142,7 @@ async function scenario(tls,width,group){
    const kind=subject.startsWith('member')?'member':'workforce';
    const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900},serviceWorkers:'block'});
    contexts.push(c);
-   const visitsBefore=audit.providerVisits;
+   const visitsBefore=audit.providerVisits,callbacksBefore=audit.callbacks;
    // The resolver denies all other hostnames, including redirect targets.
    // Observe actual browser requests as well as direct Playwright routing.
    c.on('request',request=>{const u=new URL(request.url());if(![origin,issuer].includes(u.origin))external.push(request.resourceType());});
@@ -159,9 +170,13 @@ async function scenario(tls,width,group){
    assert.equal(transient.length,1);assert.equal(transient[0].name,'__Host-oa-staging-auth');assert.equal(transient[0].httpOnly,true);assert.equal(transient[0].secure,true);assert.equal(transient[0].sameSite,'Lax');assert.equal(transient[0].domain,host);assert.equal(transient[0].path,'/');
    const [callback]=await Promise.all([p.waitForResponse(r=>new URL(r.url()).origin===origin&&new URL(r.url()).pathname==='/auth/callback'),p.getByRole('link',{name:'Continue fictional sign in',exact:true}).click()]);
    assert.equal(callback.status(),303);
-   const callbackHeaders=await callback.request().allHeaders();
-   assert.equal(callbackHeaders['sec-fetch-site'],'cross-site');
-   assert.match(callbackHeaders.cookie??'',/^__Host-oa-staging-auth=[A-Za-z0-9_-]{43}$/);
+   // Playwright's navigation header snapshot may omit Fetch Metadata on
+   // redirected requests. Assert the actual incoming HTTPS headers instead.
+   assert.equal(audit.callbacks,callbacksBefore+1);
+   assert.ok(callbackEvidence,'Actual HTTPS callback must reach the test server');
+   assert.equal(callbackEvidence.site,'cross-site','Actual callback Fetch Metadata must be cross-site');
+   assert.equal(callbackEvidence.binding,true,'Actual callback must carry only the Lax authorization cookie');
+   assert.ok(callbackEvidence.digest.equals(hash(transient[0].name+'='+transient[0].value)),'Actual callback must carry the original authorization cookie');
    assert.equal(callback.headers().location,origin+(bad?'/login?status=retry':'/auth/complete'));
    if(bad){
     await p.waitForURL(origin+'/login?status=retry');await p.getByRole('alert').waitFor();
@@ -171,8 +186,13 @@ async function scenario(tls,width,group){
    await p.waitForURL(origin+'/auth/complete');await p.getByRole('heading',{name:'Continue to your portal',exact:true}).waitFor();await responsive(p);
    const cookies=await c.cookies(origin);assert.equal(cookies.length,1);
    const cookie=cookies[0];assert.equal(cookie.name,'__Host-oa-staging');assert.equal(cookie.httpOnly,true);assert.equal(cookie.secure,true);assert.equal(cookie.sameSite,'Strict');assert.equal(cookie.domain,host);assert.equal(cookie.path,'/');assert.match(cookie.value,/^[A-Za-z0-9_-]{43}$/);
+   const portalsBefore=audit.portalVisits;
    const [continued]=await Promise.all([p.waitForResponse(r=>r.url()===origin+'/portal'),p.getByRole('link',{name:'Continue to portal',exact:true}).click()]);
-   assert.equal(continued.status(),200);assert.equal((await continued.request().allHeaders())['sec-fetch-site'],'same-origin');
+   assert.equal(continued.status(),200);
+   assert.equal(audit.portalVisits,portalsBefore+1);
+   assert.ok(portalEvidence,'Actual HTTPS continue navigation must reach the test server');
+   assert.equal(portalEvidence.site,'same-origin','Actual continue Fetch Metadata must be same-origin');
+   assert.ok(portalEvidence.digest.equals(hash(cookie.name+'='+cookie.value)),'Actual continue must carry the original Strict session cookie');
    await p.waitForURL(origin+'/portal');await loaded(p);await responsive(p);
    assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,'']);
    const response=await browserGet(p,'/api/private/session');assert.equal(response.status(),200);
