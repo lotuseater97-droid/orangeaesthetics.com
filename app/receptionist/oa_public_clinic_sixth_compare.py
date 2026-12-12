@@ -49,10 +49,12 @@ def main():
     if len(parents)!=1 or six["before"]!=parents[0]["after"]:raise ValueError("Changed sixth parent")
     if not math.isclose(six["combinedDistinctUsedHours"]["en"],41.99823213541668,rel_tol=1e-10) or not math.isclose(six["combinedDistinctUsedHours"]["es"],35.481103125000004,rel_tol=1e-10):raise ValueError("Incomplete sixth distinct use")
     held=reproduce_held(a.pilot,a.sources,a.cache,a.second,bm["tokens"])
-    human={}
+    human_scores={}
     for name,model in models:
-        human[name]=score(base,model,pieces,held,True)
-        if human[name]!=manifests[name]["after"]:raise ValueError("Independent human score mismatch "+name)
+        human_scores[name]=score(base,model,pieces,held,True)
+        if human_scores[name]!=manifests[name]["after"]:raise ValueError("Independent human score mismatch "+name)
+    if set(human_scores)!={name for name,_ in models}:raise ValueError("Incomplete independent human score dictionary")
+    print("OA_PUBLIC_SIXTH_INDEPENDENT_HUMAN "+json.dumps(human_scores,allow_nan=False),flush=True)
     groups={};rows=[]
     def record(l,c,name,decoder,target,hyp,done,phone=False):
         s=groups.setdefault(":".join((l,c,name,decoder)),{"rows":0,"symbols":0,"edits":0,"words":0,"wordEdits":0,"exact":0,"unfinished":0,"empty":0})
@@ -94,6 +96,8 @@ def main():
         v["PER" if k.endswith(":phoneCTC") else "CER"]=v["edits"]/v["symbols"]
         if v["words"]:v["WER"]=v["wordEdits"]/v["words"]
     a.out.mkdir(parents=True,exist_ok=False)
-    result={"synthetic":True,"independentHuman":human,"sixthWeightsSha256":six["weightsSha256"],"sixthCheckpointSha256":six["checkpointSha256"],"sixthDependencyZipSha256":pr["zipSha256"],"sixthStep":six["step"],"diagnosticOnly":True,"canExecute":False,"promotionAllowed":False,"heldTraining":False,"humanReferenceStoreSha256":digest(a.second/"old-index.json"),"humanBefore":sm["after"],"humanAfter":wm["after"],"lexicalHuman":lm["after"],"lexicalWeightsSha256":lm["weightsSha256"],"lexicalCheckpointSha256":lm["checkpointSha256"],"secondWeightsSha256":sm["weightsSha256"],"secondCheckpointSha256":sm["checkpointSha256"],"wordWeightsSha256":wm["weightsSha256"],"wordCheckpointSha256":wm["checkpointSha256"],"recordings":132,"decoderRows":len(rows),"groups":groups,"limitations":"Exact retained synthetic PCM and identical normalized full question references. No human conversational acceptance or independent guided V9 use."}
+    result={"synthetic":True,"independentHuman":human_scores,"sixthWeightsSha256":six["weightsSha256"],"sixthCheckpointSha256":six["checkpointSha256"],"sixthDependencyZipSha256":pr["zipSha256"],"sixthStep":six["step"],"diagnosticOnly":True,"canExecute":False,"promotionAllowed":False,"heldTraining":False,"humanReferenceStoreSha256":digest(a.second/"old-index.json"),"humanBefore":sm["after"],"humanAfter":wm["after"],"lexicalHuman":lm["after"],"lexicalWeightsSha256":lm["weightsSha256"],"lexicalCheckpointSha256":lm["checkpointSha256"],"secondWeightsSha256":sm["weightsSha256"],"secondCheckpointSha256":sm["checkpointSha256"],"wordWeightsSha256":wm["weightsSha256"],"wordCheckpointSha256":wm["checkpointSha256"],"recordings":132,"decoderRows":len(rows),"groups":groups,"limitations":"Exact retained synthetic PCM and identical normalized full question references. No human conversational acceptance or independent guided V9 use."}
+    if result["independentHuman"]!={name:manifests[name]["after"] for name,_ in models}:raise ValueError("Independent human score report changed")
+    json.dumps({**result,"rows":rows},allow_nan=False)
     write(a.out/"comparison.json",{**result,"rows":rows});print("OA_PUBLIC_SIXTH_INDEPENDENT_COMPARE "+json.dumps(result),flush=True)
 if __name__=="__main__":main()
