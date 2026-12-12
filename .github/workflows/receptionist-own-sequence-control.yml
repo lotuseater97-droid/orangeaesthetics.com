@@ -1,0 +1,48 @@
+name: Receptionist own bilingual Transformer encoder-decoder learnability and grounding
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_own_sequence_*.py'
+      - '.github/workflows/receptionist-own-sequence-control.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-own-sequence-control-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  train-only-control:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU learning libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Verify own tokenizer, causal decoder, cross-attention gradients and natural EOS accounting
+        run: python app/receptionist/oa_own_sequence_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-pilot
+      - name: Compare actual acoustic-only and joint own sequence learning on identical original train controls
+        run: python app/receptionist/oa_own_sequence_control.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --cache /tmp/oa-sequence-cache --out /tmp/oa-own-sequence-control
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-sequence-control
+          path: /tmp/oa-own-sequence-control/
+          retention-days: 14
+          if-no-files-found: warn
