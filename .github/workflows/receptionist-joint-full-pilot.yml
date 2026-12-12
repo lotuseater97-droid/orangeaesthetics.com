@@ -1,0 +1,83 @@
+name: Receptionist extended own joint and CTC full human pilot continuation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_joint_capacity_migration.py'
+      - 'app/receptionist/oa_joint_full_pilot.py'
+      - '.github/workflows/receptionist-joint-full-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-joint-human-full-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [ctc, joint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Verify inherited exact prefix logits, optimizer moments and new long-target gradients
+        run: python app/receptionist/oa_joint_capacity_migration.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-own-sequence
+      - name: Match exact twelve own sequence features on train originals only
+        run: python app/receptionist/oa_sequence_frozen_comparison.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-own-sequence --cache /tmp/oa-own-cache --out /tmp/oa-own-pilot --phase profile
+      - name: Migrate retained optimizer, prove prefix parity and prepare complete full pilot
+        run: python app/receptionist/oa_joint_full_pilot.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-own-sequence --cache /tmp/oa-own-cache --out /tmp/oa-own-pilot --store /tmp/oa-own-store --kind ${{ matrix.kind }} --phase prepare
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-human-pilot-${{ matrix.kind }}-migration
+          path: |
+            /tmp/oa-own-pilot/profile.json
+            /tmp/oa-own-pilot/migration.json
+            /tmp/oa-own-pilot/migrated.pt
+            /tmp/oa-own-pilot/prepared.json
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Learn first 256 actual updates from preserved parent
+        run: python app/receptionist/oa_joint_full_pilot.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-own-sequence --cache /tmp/oa-own-cache --out /tmp/oa-own-pilot --store /tmp/oa-own-store --kind ${{ matrix.kind }} --phase first
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-human-pilot-${{ matrix.kind }}-midpoint
+          path: /tmp/oa-own-pilot/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Restore exact next step and complete all original training recordings
+        run: python app/receptionist/oa_joint_full_pilot.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-own-sequence --cache /tmp/oa-own-cache --out /tmp/oa-own-pilot --store /tmp/oa-own-store --kind ${{ matrix.kind }} --phase finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-human-pilot-${{ matrix.kind }}-training
+          path: /tmp/oa-own-pilot/
+          retention-days: 14
+          if-no-files-found: warn
