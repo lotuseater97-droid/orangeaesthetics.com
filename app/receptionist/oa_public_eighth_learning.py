@@ -66,7 +66,7 @@ def main():
     pm=json.loads((a.parent/"manifest.json").read_text())
     if digest(a.parent/"weights.pt")!=PARENT_WEIGHT or digest(a.parent/"checkpoint.pt")!=PARENT_OPT or digest(a.parent/"old-index.json")!=OLD_STORE:raise ValueError("Changed parent prior to reconstruction")
     deps=json.loads((a.dependencies/"proof.json").read_text())
-    expected_runs={"combined":48847184424,"clinic":48847467058,"fifth":48847309004,"next":48852375937,"fifthClinic":48911107875,"lexical":48911186080,"lexicalClinic":48923123428,"sixthEn":48911107810,"sixthEs":48911107810,"sixthLearning":48936165803,"eighthEnglish":48936615321,"sixthIndependent":48938217325}
+    expected_runs={"combined":48847184424,"clinic":48847467058,"fifth":48847309004,"next":48852375937,"fifthClinic":48911107875,"lexical":48911186080,"lexicalClinic":48923123428,"sixthEn":48911107810,"sixthEs":48911107810,"sixthLearning":48936165803,"eighthEnglish":48936615321,"sixthIndependent":48946293764}
     for k,rid in expected_runs.items():
         pr=deps[k]
         if pr["run"]!=rid or any(digest(a.dependencies/k/name)!=h for name,h in pr["files"].items()):raise ValueError("Changed verified dependency "+k)
