@@ -1,0 +1,129 @@
+name: Receptionist independent acoustic-first Conformer and conv-GRU research
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_acoustic_first_*.py'
+      - '.github/workflows/receptionist-acoustic-first.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-acoustic-first-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  acoustic-first:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [conformer, conv_gru]
+    runs-on: ubuntu-latest
+    timeout-minutes: 480
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU research dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install 'numpy==2.2.6' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Verify acoustic gradients, CTC alignment, padding and word edits
+        run: python app/receptionist/oa_acoustic_first_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-en-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-es-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-en
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-en-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-es
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-es-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-second-joint
+          run-id: 48779273634
+          github-token: ${{ github.token }}
+          path: /tmp/oa-expanded-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-combined-learning
+          run-id: 48847184424
+          github-token: ${{ github.token }}
+          path: /tmp/oa-combined
+      - name: Match exact retained features with train-only numerical probes
+        run: python app/receptionist/oa_public_combined_profile.py --parent /tmp/oa-expanded-parent --cache /tmp/oa-human-public-cache --out /tmp/oa-acoustic-profile.json
+      - name: Learn train-only control and first full clean epoch if gate passes
+        run: python app/receptionist/oa_acoustic_first_train.py --public-human-asr-only --kind ${{ matrix.kind }} --prior /tmp/oa-human-prior --guided /tmp/oa-human-guided --sources app/receptionist/oa-human-sources.json --cache /tmp/oa-human-public-cache --store /tmp/oa-human-store --pilot /tmp/oa-human-pilot --reference /tmp/oa-combined --en_v4 /tmp/oa-human-en-v4 --es_v4 /tmp/oa-human-es-v4 --en_v5 /tmp/oa-human-en-v5 --es_v5 /tmp/oa-human-es-v5 --challenge_en /tmp/oa-human-challenge-en --challenge_es /tmp/oa-human-challenge-es --out /tmp/oa-acoustic-first --mode train
+      - name: Verify train-only learning gate and resume exact optimizer on full telephone epoch
+        run: |
+          gate=$(python -c 'import json;print(str(json.load(open("/tmp/oa-acoustic-first/manifest.json"))["controlGate"]).lower())')
+          if [ "$gate" != true ]; then echo "Control gate failed; no extended training or held evaluation."; exit 0; fi
+          pin=$(python -c 'import json;print(json.load(open("/tmp/oa-acoustic-first/manifest.json"))["checkpointSha256"])')
+          python app/receptionist/oa_acoustic_first_train.py --public-human-asr-only --kind ${{ matrix.kind }} --prior /tmp/oa-human-prior --guided /tmp/oa-human-guided --sources app/receptionist/oa-human-sources.json --cache /tmp/oa-human-public-cache --store /tmp/oa-human-store --pilot /tmp/oa-human-pilot --reference /tmp/oa-combined --en_v4 /tmp/oa-human-en-v4 --es_v4 /tmp/oa-human-es-v4 --en_v5 /tmp/oa-human-en-v5 --es_v5 /tmp/oa-human-es-v5 --challenge_en /tmp/oa-human-challenge-en --challenge_es /tmp/oa-human-challenge-es --out /tmp/oa-acoustic-first --mode train --resume_sha "$pin"
+      - name: Independently score frozen acoustic-only model on retained human and clinic recordings
+        run: |
+          gate=$(python -c 'import json;print(str(json.load(open("/tmp/oa-acoustic-first/manifest.json"))["controlGate"]).lower())')
+          if [ "$gate" != true ]; then echo "Control gate failed; diagnostic only."; exit 0; fi
+          pin=$(python -c 'import json;print(json.load(open("/tmp/oa-acoustic-first/manifest.json"))["checkpointSha256"])')
+          python app/receptionist/oa_acoustic_first_train.py --public-human-asr-only --kind ${{ matrix.kind }} --prior /tmp/oa-human-prior --guided /tmp/oa-human-guided --sources app/receptionist/oa-human-sources.json --cache /tmp/oa-human-public-cache --store /tmp/oa-human-store --pilot /tmp/oa-human-pilot --reference /tmp/oa-combined --en_v4 /tmp/oa-human-en-v4 --es_v4 /tmp/oa-human-es-v4 --en_v5 /tmp/oa-human-en-v5 --es_v5 /tmp/oa-human-es-v5 --challenge_en /tmp/oa-human-challenge-en --challenge_es /tmp/oa-human-challenge-es --out /tmp/oa-acoustic-first --mode evaluate --resume_sha "$pin"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-acoustic-first-${{ matrix.kind }}
+          path: |
+            /tmp/oa-acoustic-first/
+            /tmp/oa-acoustic-profile.json
+          retention-days: 14
+          if-no-files-found: warn
