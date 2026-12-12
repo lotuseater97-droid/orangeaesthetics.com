@@ -16,6 +16,10 @@ import {createPostgresTransactionRunner} from '../lib/postgres-transaction-runne
 
 const roles=['owner','manager','clinician','ma','receptionist','member','member2'];
 const fictionalUsername=/^demo-[a-z0-9][a-z0-9-]{2,24}$/;
+const staffUsername=/^staff-demo-[a-z0-9][a-z0-9-]{2,18}$/;
+const inviteRoles=Object.freeze(['manager','clinician','ma','receptionist']);
+const inviteAge=10*60*1000;
+const inviteStatus=(record,now)=>record.status==='pending'&&record.expires<=now?'expired':record.status;
 const recoveryPattern=/^[A-Za-z0-9_-]{43}$/;
 const recoveryDigest=code=>createHash('sha256').update(code).digest();
 const validNewPassword=p=>typeof p==='string'&&p.length>=16&&Buffer.byteLength(p,'utf8')<=128&&!!p.trim()&&!/[\u0000-\u001f\u007f]/.test(p);
@@ -29,12 +33,12 @@ const json=(res,status,error)=>answer(res,status,JSON.stringify({error}),{'conte
 const redirect=(res,path,extra={})=>answer(res,303,'',{location:path,...extra});
 const cookie=(value,maxAge)=>cookieName+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+maxAge;
 const cookieId=headers=>{const hits=(headers.get('cookie')??'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(cookieName+'='));const id=hits.length===1?hits[0].slice(cookieName.length+1):'';return /^[A-Za-z0-9_-]{43}$/.test(id)?id:null;};
-function loginHtml(message='',view='login',code=''){
+function loginHtml(message='',view='login',code='',staffContent=''){
  const username='<label for="username">Fictional username</label><input id="username" name="username" maxlength="30" required autocomplete="username" placeholder="demo-example">';
  const password='<label for="password">New review password</label><input id="password" name="password" type="password" minlength="16" maxlength="128" required autocomplete="new-password">';
  const recovery='<label for="recovery">One-time recovery code</label><input id="recovery" name="recovery" type="password" maxlength="43" required autocomplete="off">';
- const accountForm=view==='register'?'<h1>Create a patient account</h1><p>Choose a fictional demo-prefixed username and a unique temporary password of at least 16 characters. No real contact information or membership purchase is required.</p><form action="/register" method="post" autocomplete="off">'+username+password+'<button type="submit">Create patient account</button></form>':view==='recover'?'<h1>Recover a patient account</h1><p>Use the one-time code saved when you created or last recovered your fictional patient account. Staff and seeded accounts cannot use this form.</p><form action="/recover" method="post" autocomplete="off">'+username+recovery+password+'<button type="submit">Reset patient password</button></form>':view==='created'||view==='recovered'?'<h1>'+ (view==='created'?'Patient account created':'Patient password reset')+'</h1><p>Save this new one-time recovery code privately. It is displayed only now, is valid only for this temporary review, and is replaced after recovery.</p><p><code id="recovery-code" style="overflow-wrap:anywhere;user-select:all">'+code+'</code></p><p>Sign in with your fictional username and new password.</p>':null;
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orange Aesthetics | Portal</title><style>*{box-sizing:border-box}body{background:#f5f4ef;color:#203c32;font:16px system-ui;margin:0;padding:clamp(16px,5vw,48px);min-height:100vh;display:grid;place-items:center}main{width:min(100%,460px);background:white;padding:clamp(20px,5vw,36px);border:1px solid #d8ded7;border-radius:16px;box-shadow:0 12px 40px #203c320d}.brand{color:#896539;letter-spacing:.13em;font-size:.92rem;font-weight:700;margin:0 0 6px;text-align:center}.subtitle{text-align:center;color:#52665c;margin:0 0 24px}h1{font:normal 2rem Georgia,serif;margin:0 0 8px}label,input,button{display:block;width:100%}label{margin-top:16px;font-weight:600}input{margin-top:6px;padding:12px;font:inherit;border:1px solid #8d9d94;border-radius:6px}button{margin-top:20px;padding:13px;background:#254b3b;color:white;border:0;border-radius:6px;font:inherit;font-weight:600}input:focus-visible,button:focus-visible{outline:3px solid #896539;outline-offset:3px}p{line-height:1.5}.notice{background:#fff3de;padding:12px;border-radius:8px;font-size:.88rem}.error{color:#8c2920}.small{color:#52665c;font-size:.88rem}hr{border:0;border-top:1px solid #d8ded7;margin:24px 0}</style></head><body><main><p class="brand">ORANGE AESTHETICS</p><p class="subtitle">Patient &amp; Staff Portal</p>'+(accountForm??'<h1>Welcome back</h1><p>Sign in to access your account.</p><form action="/login" method="post" autocomplete="off"><label for="username">Username</label><input id="username" name="username" maxlength="30" required autocomplete="username"><label for="password">Review password</label><input id="password" name="password" type="password" maxlength="128" required autocomplete="current-password"><button type="submit">Sign in</button></form><p><a href="/register">Create a fictional patient account</a></p><p><a href="/recover">Recover a patient account</a></p>')+(view==='login'?'':'<p><a href="/login">Return to sign in</a></p>')+(message?'<p class="error" role="alert">'+message+'</p>':'')+'<hr><p class="notice">Private local review — fictional records only. Do not enter real patient, employee, payment or supplier data.</p><p class="small">Use fictional credentials only. Patient registration and recovery are for this temporary local review; staff accounts are administrator-controlled. No email or SMS is sent.</p></main></body></html>';
+ const accountForm=view==='staff-admin'?staffContent:view==='activate'?'<h1>Activate a staff invitation</h1><p>Enter your fictional staff username, the one-time invitation code provided by the owner, and a new temporary password. Your role is assigned by the owner.</p><form action="/activate-staff" method="post" autocomplete="off"><label for="username">Fictional staff username</label><input id="username" name="username" maxlength="30" required autocomplete="username" placeholder="staff-demo-example"><label for="invitation">One-time invitation code</label><input id="invitation" name="invitation" type="password" maxlength="43" required autocomplete="off">'+password+'<button type="submit">Activate staff account</button></form>':view==='activated'?'<h1>Staff account activated</h1><p>Sign in using the same portal entrance. This is a fictional local account, not real MFA or clinical authorization.</p>':view==='register'?'<h1>Create a patient account</h1><p>Choose a fictional demo-prefixed username and a unique temporary password of at least 16 characters. No real contact information or membership purchase is required.</p><form action="/register" method="post" autocomplete="off">'+username+password+'<button type="submit">Create patient account</button></form>':view==='recover'?'<h1>Recover a patient account</h1><p>Use the one-time code saved when you created or last recovered your fictional patient account. Staff and seeded accounts cannot use this form.</p><form action="/recover" method="post" autocomplete="off">'+username+recovery+password+'<button type="submit">Reset patient password</button></form>':view==='created'||view==='recovered'?'<h1>'+ (view==='created'?'Patient account created':'Patient password reset')+'</h1><p>Save this new one-time recovery code privately. It is displayed only now, is valid only for this temporary review, and is replaced after recovery.</p><p><code id="recovery-code" style="overflow-wrap:anywhere;user-select:all">'+code+'</code></p><p>Sign in with your fictional username and new password.</p>':null;
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orange Aesthetics | Portal</title><style>*{box-sizing:border-box}body{background:#f5f4ef;color:#203c32;font:16px system-ui;margin:0;padding:clamp(16px,5vw,48px);min-height:100vh;display:grid;place-items:center}main{width:min(100%,460px);background:white;padding:clamp(20px,5vw,36px);border:1px solid #d8ded7;border-radius:16px;box-shadow:0 12px 40px #203c320d}.brand{color:#896539;letter-spacing:.13em;font-size:.92rem;font-weight:700;margin:0 0 6px;text-align:center}.subtitle{text-align:center;color:#52665c;margin:0 0 24px}h1{font:normal 2rem Georgia,serif;margin:0 0 8px}label,input,select,button{display:block;width:100%}label{margin-top:16px;font-weight:600}input,select{margin-top:6px;padding:12px;font:inherit;border:1px solid #8d9d94;border-radius:6px}button{margin-top:20px;padding:13px;background:#254b3b;color:white;border:0;border-radius:6px;font:inherit;font-weight:600}input:focus-visible,button:focus-visible{outline:3px solid #896539;outline-offset:3px}p{line-height:1.5}.notice{background:#fff3de;padding:12px;border-radius:8px;font-size:.88rem}.error{color:#8c2920}.small{color:#52665c;font-size:.88rem}hr{border:0;border-top:1px solid #d8ded7;margin:24px 0}</style></head><body><main><p class="brand">ORANGE AESTHETICS</p><p class="subtitle">Patient &amp; Staff Portal</p>'+(accountForm??'<h1>Welcome back</h1><p>Sign in to access your account.</p><form action="/login" method="post" autocomplete="off"><label for="username">Username</label><input id="username" name="username" maxlength="30" required autocomplete="username"><label for="password">Review password</label><input id="password" name="password" type="password" maxlength="128" required autocomplete="current-password"><button type="submit">Sign in</button></form><p><a href="/register">Create a fictional patient account</a></p><p><a href="/recover">Recover a patient account</a></p><p><a href="/activate-staff">Activate a staff invitation</a></p>')+(view==='login'?'':view==='staff-admin'?'<p><a href="/portal">Return to owner portal</a></p>':'<p><a href="/login">Return to sign in</a></p>')+(message?'<p class="error" role="alert">'+message+'</p>':'')+'<hr><p class="notice">Private local review — fictional records only. Do not enter real patient, employee, payment or supplier data.</p><p class="small">Use fictional credentials only. Patient registration and recovery are for this temporary local review; staff accounts are administrator-controlled. No email or SMS is sent.</p></main></body></html>';
 }
 // HTML form POSTs require a same-origin Origin header. no-referrer makes it null.
 // Keep referrers suppressed across origins; never relax the exact POST origin check.
@@ -55,7 +59,7 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords,
  if(env.OA_OWNER_REVIEW!=='1'||!tls||typeof sessionNow!=='function'||!Number.isInteger(port)||port<0||port>65535)throw Error('Explicit local owner review mode required');
  requireDisposableConfig(env);
  const credentials=buildPasswords(passwords),dummySalt=randomBytes(32),dummyDigest=scryptSync(randomBytes(32),dummySalt,32);
- const sessions=new Map(),memberIds=new Map(),recoveryProofs=new Map(),dummyRecovery=randomBytes(32);let failures=[],accountAttempts=[],authBusy=false,db,portal,fixture,origin,closed=false,ready=false,identityFixture;
+ const sessions=new Map(),memberIds=new Map(),recoveryProofs=new Map(),invitations=new Map(),dummyRecovery=randomBytes(32);let failures=[],accountAttempts=[],authBusy=false,db,portal,fixture,origin,closed=false,ready=false,identityFixture;
  // These writes are confined to the explicitly disposable fixture; no production session adapter.
  const endReviewSession=async id=>{
   const s=sessions.get(id);if(!s)return false;
@@ -65,7 +69,19 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords,
  };
  const prune=async()=>{const now=sessionNow();for(const [id,s] of sessions)if(s.expires<=now||s.last+idleAge<=now)await endReviewSession(id);failures=failures.filter(at=>at+60000>Date.now());accountAttempts=accountAttempts.filter(at=>at+60000>Date.now());};
  const getSession=headers=>{const id=cookieId(headers);return id?sessions.get(id):undefined;};
- const close=async()=>{if(closed)return;closed=true;ready=false;sessions.clear();credentials.clear();recoveryProofs.clear();memberIds.clear();if(server.listening){server.closeAllConnections();await new Promise(done=>server.close(done));}if(db)await db.close();};
+ // Use the same clinic-scoped active canonical directory as the hosted application.
+ const authorizedOwner=async(headers,session)=>{
+  if(!session||session.role!=='owner'||getSession(headers)!==session)return false;
+  const f=identityFixture;
+  const result=await db.runtimePool.query("SELECT user_id FROM oa_private.callback_staff_directory WHERE organization_id=$1 AND issuer=$2 AND subject='owner' AND role='owner' AND user_id=$3",[f.ids.org,f.issuer,f.ids.owner]);
+  return result.rows.length===1&&getSession(headers)===session&&session.expires>sessionNow()&&session.last+idleAge>sessionNow();
+ };
+ const staffAdminHtml=(notice='',issuedCode='')=>{
+  if(issuedCode)return '<h1>Staff invitation created</h1><p>Give this one-time code privately to the intended fictional employee. It expires in 10 minutes. It is not sent or saved in the browser.</p><p><code id="invitation-code" style="overflow-wrap:anywhere;user-select:all">'+issuedCode+'</code></p><p><a href="/review-staff">Return to staff invitations</a></p>';
+  const list=[...invitations].map(([name,record])=>{const state=inviteStatus(record,sessionNow());return '<li><strong>'+name+'</strong> — '+record.role+' — <span data-invite-status="'+name+'">'+state+'</span>'+(state==='pending'?'<form method="post" action="/review-staff"><input type="hidden" name="action" value="revoke"><input type="hidden" name="username" value="'+name+'"><button type="submit">Revoke '+name+'</button></form>':'')+'</li>';}).join('');
+  return '<h1>Staff invitations</h1><p>Owner-only local review. No real names, emails, notifications, or actual employee accounts.</p>'+(notice?'<p role="status">'+notice+'</p>':'')+'<form method="post" action="/review-staff" autocomplete="off"><input type="hidden" name="action" value="issue"><label for="staff-username">Fictional staff username</label><input id="staff-username" name="username" maxlength="30" placeholder="staff-demo-example" required><label for="staff-role">Assigned staff role</label><select id="staff-role" name="role">'+inviteRoles.map(r=>'<option value="'+r+'">'+r+'</option>').join('')+'</select><button type="submit">Create staff invitation</button></form><hr><h2>Invitation history</h2><ul style="padding-left:20px;overflow-wrap:anywhere">'+(list||'<li>No invitations yet.</li>')+'</ul>';
+ };
+ const close=async()=>{if(closed)return;closed=true;ready=false;sessions.clear();credentials.clear();recoveryProofs.clear();memberIds.clear();invitations.clear();if(server.listening){server.closeAllConnections();await new Promise(done=>server.close(done));}if(db)await db.close();};
  const server=createServer({...tls,minVersion:'TLSv1.2',requestTimeout:15000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
   try{
    if(!ready||closed)return json(res,503,'NOT_READY');
@@ -74,8 +90,17 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords,
    if(url.origin!==origin||from!==null&&from!==origin||site!==null&&!['same-origin','none'].includes(site)||method==='POST'&&from!==origin)return json(res,403,'FORBIDDEN');
    await prune();const session=getSession(headers);
    if(url.pathname==='/'&&method==='GET'&&!url.search)return redirect(res,session?'/portal':'/login');
-   const accountView=url.pathname==='/register'?'register':url.pathname==='/recover'?'recover':null;
-   const accountPage=(status,message='',view=accountView,code='')=>answer(res,status,loginHtml(message,view,code),{'referrer-policy':view==='created'||view==='recovered'?'no-referrer':'same-origin'});
+   const accountView=url.pathname==='/register'?'register':url.pathname==='/recover'?'recover':url.pathname==='/activate-staff'?'activate':null;
+   const staffAdmin=url.pathname==='/review-staff'&&!url.search;
+   const adminPage=(status,notice='',code='')=>answer(res,status,loginHtml('','staff-admin','',staffAdminHtml(notice,code)),{'referrer-policy':code?'no-referrer':'same-origin'});
+   if(staffAdmin){
+    if(!session)return json(res,401,'UNAUTHENTICATED');
+    if(!await authorizedOwner(headers,session))return json(res,403,'FORBIDDEN');
+    if(method==='GET'){session.last=sessionNow();return adminPage(200);}
+    if(method!=='POST')return json(res,405,'METHOD_NOT_ALLOWED');
+    if(!/^application\\/x-www-form-urlencoded(?:;|$)/i.test(headers.get('content-type')??''))return json(res,400,'VALIDATION');
+   }
+   const accountPage=(status,message='',view=accountView,code='')=>answer(res,status,loginHtml(message,view,code),{'referrer-policy':['created','recovered','activated'].includes(view)?'no-referrer':'same-origin'});
    if(accountView&&!url.search){
     if(method==='GET')return session?redirect(res,'/portal'):accountPage(200);
     if(method!=='POST')return json(res,405,'METHOD_NOT_ALLOWED');
@@ -90,17 +115,50 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords,
    }
    const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>4096)return json(res,413,'TOO_LARGE');chunks.push(chunk);}
    const body=size?Buffer.concat(chunks):undefined;
-   if(method==='POST'&&!url.search&&(url.pathname==='/login'||accountView)){
+   if(method==='POST'&&!url.search&&(url.pathname==='/login'||accountView||staffAdmin)){
     // Serialize login, account creation and reset; never admit a login with a superseded password during recovery.
     if(authBusy)return json(res,429,'RATE_LIMIT');
     authBusy=true;
     try{
-    if(accountView){
+    if(accountView||staffAdmin){
      accountAttempts=accountAttempts.filter(at=>at+60000>Date.now());
-     if(accountAttempts.length>=30)return accountPage(429,'Too many account requests. Try again in one minute.');
+     if(accountAttempts.length>=30)return staffAdmin?adminPage(429,'Too many account requests. Try again in one minute.'):accountPage(429,'Too many account requests. Try again in one minute.');
      accountAttempts.push(Date.now());
      const form=new URLSearchParams(body?.toString('utf8')??'');
      const name=form.get('username')??'',pass=form.get('password')??'';
+     if(staffAdmin){
+      if(!await authorizedOwner(headers,session))return json(res,403,'FORBIDDEN');
+      session.last=sessionNow();
+      const action=form.get('action'),role=form.get('role');
+      if(!staffUsername.test(name))return adminPage(400,'Use a fictional staff username.');
+      if(action==='issue'){
+       if(!exactForm(form,['action','username','role'])||!inviteRoles.includes(role))return adminPage(400,'Choose a permitted staff role.');
+       if(credentials.has(name)||memberIds.has(name)||invitations.has(name)||invitations.size>=20)return adminPage(409,'Unable to create the invitation.');
+       const code=randomBytes(32).toString('base64url');
+       invitations.set(name,{role,proof:recoveryDigest(code),status:'pending',expires:sessionNow()+inviteAge});
+       return adminPage(201,'',code);
+      }
+      if(action==='revoke'&&exactForm(form,['action','username'])){
+       const record=invitations.get(name);
+       if(!record||inviteStatus(record,sessionNow())!=='pending')return adminPage(409,'Invitation is no longer pending.');
+       record.status='revoked';record.proof=null;return adminPage(200,'Invitation revoked.');
+      }
+      return adminPage(400,'Invalid invitation request.');
+     }
+     if(accountView==='activate'){
+      const code=form.get('invitation')??'',record=invitations.get(name);
+      if(!exactForm(form,['username','password','invitation'])||!staffUsername.test(name)||!validNewPassword(pass))return accountPage(400,'Unable to activate the fictional staff account.');
+      const matches=timingSafeEqual(recoveryDigest(code),record?.proof??dummyRecovery);
+      if(!recoveryPattern.test(code)||!matches||!record||inviteStatus(record,sessionNow())!=='pending'||credentials.has(name)||memberIds.has(name)||!inviteRoles.includes(record.role))return accountPage(401,'Unable to activate the fictional staff account.');
+      const entry=passwordEntry(pass),staffId=randomUUID(),f=identityFixture,transaction=createPostgresTransactionRunner({pool:db.pool});
+      await transaction(async({query})=>{
+       await query('INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,$3,true)',[staffId,f.issuer,name]);
+       await query('INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES($1,$2,$3)',[f.ids.org,staffId,record.role]);
+       await query("INSERT INTO oa_private.staff_time_profiles(organization_id,staff_id,workweek_policy) VALUES($1,$2,'standard_hourly_pacific_monday')",[f.ids.org,staffId]);
+      });
+      credentials.set(name,entry);record.status='used';record.proof=null;
+      return accountPage(201,'','activated');
+     }
      const fields=accountView==='register'?['username','password']:['username','password','recovery'];
      if(!exactForm(form,fields)||!fictionalUsername.test(name)||!validNewPassword(pass))return accountPage(400,'Unable to complete the fictional patient account request.');
      const org=identityFixture.ids.org,issuer=identityFixture.issuer;
@@ -163,6 +221,12 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords,
    const result=await portal.handle(new Request(origin+req.url,{method,headers,...(body===undefined?{}:{body})}));
    const out=Object.fromEntries(result.headers);
    if(url.pathname==='/api/private/logout'&&result.ok)out['set-cookie']=cookie('',0);
+   if(result.ok&&url.pathname==='/portal'&&method==='GET'&&!url.search&&await authorizedOwner(headers,session)){
+    const html=await result.text();
+    const marker='<button id="sign-out"';
+    if(!html.includes(marker))return json(res,503,'UNAVAILABLE');
+    delete out['content-length'];res.writeHead(result.status,out);res.end(html.replace(marker,'<p><a href="/review-staff" id="staff-invitations-link">Staff invitations</a></p>'+marker));return;
+   }
    res.writeHead(result.status,out);res.end(Buffer.from(await result.arrayBuffer()));
   }catch{if(!res.headersSent)json(res,503,'UNAVAILABLE');else res.end();}
  });

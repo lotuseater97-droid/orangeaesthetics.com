@@ -29,7 +29,7 @@ try{
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner},headers:{origin:'null'}})).status(),403);
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner},headers:{origin:'https://foreign.example.invalid'}})).status(),403);
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner}})).status(),403);
- const signIn=async(role,width)=>{
+ const signIn=async(role,width,expectedRole=role)=>{
   const c=await context(width),p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(origin+'/');
   await p.getByRole('heading',{name:'Welcome back',exact:true}).waitFor();
   assert.equal(new URL(p.url()).pathname,'/login');assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
@@ -41,7 +41,7 @@ try{
   await p.waitForFunction(()=>document.getElementById('status').textContent==='Hosted review records loaded.');
   const response=await p.request.get(origin+'/api/private/session');assert.equal(response.status(),200);
   const session=await response.json();const isMember=['member','member2'].includes(role)||role.startsWith('demo-');
-  assert.equal(session.role,isMember?'member':role);
+  assert.equal(session.role,isMember?'member':expectedRole);
   assert.equal(session.registeredMember,isMember);
   assert.ok(session.workspaces.length>0);
   const cookies=await c.cookies();assert.equal(cookies.length,1);assert.equal(cookies[0].httpOnly,true);assert.equal(cookies[0].secure,true);assert.equal(cookies[0].sameSite,'Strict');
@@ -160,6 +160,81 @@ try{
  // Actual local-only registration and recovery through the shared browser entrance.
  const makePassword=()=>randomBytes(24).toString('base64url');
  const formPost=(ctx,path,form)=>ctx.request.post(origin+path,{form,headers:{origin}});
+ // Owner-controlled fictional workforce activation. No identity before single-use proof.
+ const inviter=await signIn('owner',1280),inviteManager=await signIn('manager',375),invitePatient=await signIn('member2',375);
+ const listStaff=async()=>{const r=await inviter.p.request.get(origin+'/api/staff/roster');assert.equal(r.status(),200);return (await r.json()).records;};
+ const beforeInvites=await listStaff();
+ assert.equal((await anonymous.request.get(origin+'/review-staff')).status(),401);
+ for(const person of [inviteManager,invitePatient]){
+  assert.equal(await person.p.locator('#staff-invitations-link').count(),0);
+  assert.equal((await person.p.request.get(origin+'/review-staff')).status(),403);
+  assert.equal((await formPost(person.c,'/review-staff',{action:'issue',username:'staff-demo-denied',role:'manager'})).status(),403);
+ }
+ await inviter.p.getByRole('link',{name:'Staff invitations',exact:true}).click();
+ await inviter.p.getByRole('heading',{name:'Staff invitations',exact:true}).waitFor();
+ const issue=async(name,role)=>{
+  await inviter.p.getByLabel('Fictional staff username',{exact:true}).fill(name);
+  await inviter.p.getByLabel('Assigned staff role',{exact:true}).selectOption(role);
+  const [response]=await Promise.all([inviter.p.waitForResponse(r=>r.url()===origin+'/review-staff'&&r.request().method()==='POST'),inviter.p.getByRole('button',{name:'Create staff invitation',exact:true}).click()]);
+  assert.equal(response.status(),201);assert.equal(response.headers()['referrer-policy'],'no-referrer');
+  const code=await inviter.p.locator('#invitation-code').innerText();assert.match(code,/^[A-Za-z0-9_-]{43}$/);
+  assert.equal(new URL(inviter.p.url()).search,'');assert.ok(!inviter.p.url().includes(code));
+  await inviter.p.getByRole('link',{name:'Return to staff invitations',exact:true}).click();
+  assert.equal(await inviter.p.locator('[data-invite-status="'+name+'"]').innerText(),'pending');
+  assert.equal(await inviter.p.locator('#invitation-code').count(),0);return code;
+ };
+ assert.equal((await formPost(inviter.c,'/review-staff',{action:'issue',username:'staff-demo-owner',role:'owner'})).status(),400);
+ assert.equal((await formPost(inviter.c,'/review-staff',{action:'issue',username:'demo-patient',role:'manager'})).status(),400);
+ const staffName='staff-demo-reception',staffCode=await issue(staffName,'receptionist');
+ assert.equal((await listStaff()).length,beforeInvites.length);
+ assert.equal((await formPost(inviter.c,'/review-staff',{action:'issue',username:staffName,role:'manager'})).status(),409);
+ assert.equal((await formPost(anonymous,'/register',{username:staffName,password:makePassword()})).status(),400);
+ assert.equal((await formPost(anonymous,'/activate-staff',{username:staffName,password:makePassword(),invitation:staffCode,role:'owner'})).status(),400);
+ assert.equal((await formPost(anonymous,'/activate-staff',{username:'staff-demo-mismatch',password:makePassword(),invitation:staffCode})).status(),401);
+ const activate=async(name,code,width,role)=>{
+  passwords[name]=makePassword();
+  const c=await context(width),p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
+  await p.goto(origin+'/login');await p.getByRole('link',{name:'Activate a staff invitation',exact:true}).click();
+  await p.getByLabel('Fictional staff username',{exact:true}).fill(name);
+  await p.getByLabel('One-time invitation code',{exact:true}).fill(code);
+  await p.getByLabel('New review password',{exact:true}).fill(passwords[name]);
+  const [response]=await Promise.all([p.waitForResponse(r=>r.url()===origin+'/activate-staff'&&r.request().method()==='POST'),p.getByRole('button',{name:'Activate staff account',exact:true}).click()]);
+  assert.equal(response.status(),201);await p.getByRole('heading',{name:'Staff account activated',exact:true}).waitFor();
+  assert.equal((await c.request.get(origin+'/api/private/session')).status(),401);
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,'']);
+  await c.close();
+  const person=await signIn(name,width,role);
+  assert.equal(person.session.registeredMember,false);
+  await denied(await person.p.request.get(origin+'/api/owner/membership-review'));
+  await denied(await person.p.request.get(origin+'/api/member/dashboard'));
+  assert.equal((await person.p.request.get(origin+'/review-staff')).status(),403);
+  return person;
+ };
+ const invitedReception=await activate(staffName,staffCode,375,'receptionist');
+ assert.deepEqual(invitedReception.session.workspaces,['callbacks','schedule','reception','staffCheckin','staffTime','workforceCalendar']);
+ await denied(await invitedReception.p.request.get(origin+'/api/staff/medications/overview'));
+ const newRoster=(await listStaff()).filter(r=>!beforeInvites.some(old=>old.staff_id===r.staff_id));
+ assert.equal(newRoster.length,1);assert.equal(newRoster[0].role,'receptionist');assert.equal(newRoster[0].access_active,true);
+ assert.equal((await formPost(anonymous,'/activate-staff',{username:staffName,password:makePassword(),invitation:staffCode})).status(),401);
+ await inviter.p.reload();assert.equal(await inviter.p.locator('[data-invite-status="'+staffName+'"]').innerText(),'used');
+ const clinicianName='staff-demo-clinician',clinicianCode=await issue(clinicianName,'clinician');
+ const invitedClinician=await activate(clinicianName,clinicianCode,1280,'clinician');
+ assert.ok(invitedClinician.session.workspaces.includes('paidIv'));
+ assert.ok(!invitedClinician.session.workspaces.includes('reception'));
+ const revokedName='staff-demo-revoked',revokedCode=await issue(revokedName,'ma');
+ await inviter.p.getByRole('button',{name:'Revoke '+revokedName,exact:true}).click();
+ assert.equal(await inviter.p.locator('[data-invite-status="'+revokedName+'"]').innerText(),'revoked');
+ assert.equal((await formPost(anonymous,'/activate-staff',{username:revokedName,password:makePassword(),invitation:revokedCode})).status(),401);
+ const expiredName='staff-demo-expired',expiredCode=await issue(expiredName,'manager');
+ clockOffset+=11*60*1000;
+ assert.equal((await formPost(anonymous,'/activate-staff',{username:expiredName,password:makePassword(),invitation:expiredCode})).status(),401);
+ await inviter.p.reload();assert.equal(await inviter.p.locator('[data-invite-status="'+expiredName+'"]').innerText(),'expired');
+ assert.equal((await listStaff()).length,beforeInvites.length+2);
+ const ended=await post(inviter.p,'/api/owner/roster/change',{staff_id:newRoster[0].staff_id,request_id:crypto.randomUUID(),expected_role:'receptionist',expected_active:true,expected_revision:0,to_role:'receptionist',to_active:false,review_note:'Synthetic invited employee offboarding',reviewed:true});
+ assert.equal(ended.status(),200);await denied(await invitedReception.p.request.get(origin+'/api/private/session'));
+ await invitedReception.c.close();
+ for(const person of [invitedClinician,inviteManager,invitePatient,inviter]){assert.equal(await person.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);await person.c.close();}
  const register=async(width,name)=>{
   passwords[name]=makePassword();
   const c=await context(width),p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
@@ -223,12 +298,12 @@ try{
  assert.equal((await second.p.request.get(origin+'/api/private/session')).status(),200);
  for(const person of [recovered,second,scanManager]){assert.equal(await person.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);await person.c.close();}
  await recoveryContext.close();
- const expired=await signIn('member',375);clockOffset=31*60*1000;
+ const expired=await signIn('member',375);clockOffset+=31*60*1000;
  assert.equal((await expired.p.request.get(origin+'/api/private/session')).status(),401);
  assert.equal((await expired.p.request.get(origin+'/api/member/dashboard')).status(),401);await expired.c.close();
  // One old-password rejection above plus four incorrect owner passwords is the unchanged five-failure limit.
  for(let i=0;i<4;i++){const response=await anonymous.request.post(origin+'/login',{form:{username:'owner',password:'incorrect-review-password'},headers:{origin}});assert.equal(response.status(),401);}
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner},headers:{origin}})).status(),429);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- console.log('Unified local review launcher passed: actual restricted PostgreSQL, one HTTPS login, desktop/mobile owner, manager, clinician, MA, receptionist and two separate members; receptionist explicit permission isolation, own employee records, callback, QR arrival, retained offboarding and revoked access; prior patient, medication and session safeguards; actual fictional registration and one-time recovery, canonical session and QR revocation, replay and privilege denial.');
+ console.log('Unified local review launcher passed: actual restricted PostgreSQL, one HTTPS login, desktop/mobile owner, manager, clinician, MA, receptionist and two separate members; receptionist explicit permission isolation, own employee records, callback, QR arrival, retained offboarding and revoked access; prior patient, medication and session safeguards; actual fictional registration and one-time recovery, canonical session and QR revocation, replay and privilege denial; owner-only staff invitation, canonical activation, single-use/revoked/expired proof denial and invited staff offboarding.');
 }finally{await browser?.close();await runtime?.close();await rm(temp,{recursive:true,force:true});}
