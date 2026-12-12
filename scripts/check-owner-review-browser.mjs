@@ -234,6 +234,10 @@ try{
  const ended=await post(inviter.p,'/api/owner/roster/change',{staff_id:newRoster[0].staff_id,request_id:crypto.randomUUID(),expected_role:'receptionist',expected_active:true,expected_revision:0,to_role:'receptionist',to_active:false,review_note:'Synthetic invited employee offboarding',reviewed:true});
  assert.equal(ended.status(),200);await denied(await invitedReception.p.request.get(origin+'/api/private/session'));
  await invitedReception.c.close();
+ // The script-free invitation page deliberately denies fetch via CSP. Return to the actual portal before testing its logout transport.
+ await inviter.p.getByRole('link',{name:'Return to owner portal',exact:true}).click();
+ await inviter.p.waitForURL(origin+'/portal');
+ await inviter.p.waitForFunction(()=>document.getElementById('status').textContent==='Hosted review records loaded.');
  for(const person of [invitedClinician,inviteManager,invitePatient,inviter]){assert.equal(await person.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);await person.c.close();}
  const register=async(width,name)=>{
   passwords[name]=makePassword();
