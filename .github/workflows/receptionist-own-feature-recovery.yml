@@ -1,0 +1,96 @@
+name: Receptionist exact numerical diagnostics and split feature recovery
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_own_feature_recovery.py'
+      - '.github/workflows/receptionist-own-feature-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-own-feature-recovery
+  cancel-in-progress: false
+jobs:
+  recovery:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact pinned numeric environment
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-recovery-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-recovery-parent
+      - name: Diagnose numeric host and compare every unchanged extractor stage on train controls only
+        run: python app/receptionist/oa_own_feature_recovery.py --public-human-asr-only --pilot /tmp/oa-recovery-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-recovery-parent --cache /tmp/oa-recovery-cache --phase diagnose --out /tmp/oa-recovery-diagnosis
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-feature-diagnosis
+          path: /tmp/oa-recovery-diagnosis/diagnosis.json
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-human-pilot-ctc-training
+          run-id: 48952973694
+          github-token: ${{ github.token }}
+          path: /tmp/oa-recovery-ctc
+      - name: Reconstruct exact CTC training bytes and seal independent training-only feature store
+        run: python app/receptionist/oa_own_feature_recovery.py --public-human-asr-only --pilot /tmp/oa-recovery-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-recovery-parent --cache /tmp/oa-recovery-cache --phase train --diagnosis /tmp/oa-recovery-diagnosis --ctc /tmp/oa-recovery-ctc --out /tmp/oa-recovery-train
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-own-exact-training-features
+          path: /tmp/oa-recovery-train/
+          compression-level: 1
+          retention-days: 14
+          if-no-files-found: error
+      - name: Remove local training store before opening isolated held capture inputs
+        run: rm -rf /tmp/oa-recovery-train /tmp/oa-recovery-ctc
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-frozen-evaluation
+          run-id: 48952412102
+          github-token: ${{ github.token }}
+          path: /tmp/oa-recovery-baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-recovery-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-recovery-challenge-es
+      - name: Independently capture exact frozen 690 features without training or held-driven numeric selection
+        run: python app/receptionist/oa_own_feature_recovery.py --public-human-asr-only --pilot /tmp/oa-recovery-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-recovery-parent --cache /tmp/oa-recovery-cache --phase held --diagnosis /tmp/oa-recovery-diagnosis --baseline /tmp/oa-recovery-baseline --challenge_en /tmp/oa-recovery-challenge-en --challenge_es /tmp/oa-recovery-challenge-es --out /tmp/oa-recovery-held
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-own-exact-held-features-evaluation-only
+          path: /tmp/oa-recovery-held/
+          compression-level: 1
+          retention-days: 14
+          if-no-files-found: error
