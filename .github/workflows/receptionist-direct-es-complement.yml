@@ -1,0 +1,130 @@
+name: Receptionist exact direct Spanish complement continuation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_direct_es_complement*.py'
+      - '.github/workflows/receptionist-direct-es-complement.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-direct-es-complement
+  cancel-in-progress: false
+jobs:
+  learning:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU research dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y libsndfile1 espeak-ng
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Verify deterministic full Spanish and balanced replay plan
+        run: python app/receptionist/oa_direct_es_complement_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-en_v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-es_v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-en
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-en_v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-es
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-es_v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-challenge_en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-challenge_es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-eighth-learning
+          run-id: 48946326591
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-es-complement-receipt
+          run-id: 48946110272
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-second-joint
+          run-id: 48779273634
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-numeric-parent
+      - name: Match original legacy train-only feature hashes
+        run: python app/receptionist/oa_public_combined_profile.py --parent /tmp/oa-direct-numeric-parent --cache /tmp/oa-direct-cache --out /tmp/oa-direct-profile.json
+      - name: Verify exact prior and new source identities and seal train-only feature store
+        run: python app/receptionist/oa_direct_es_complement.py --public-human-asr-only --prior /tmp/oa-direct-prior --guided /tmp/oa-direct-guided --en_v4 /tmp/oa-direct-en_v4 --es_v4 /tmp/oa-direct-es_v4 --en_v5 /tmp/oa-direct-en_v5 --es_v5 /tmp/oa-direct-es_v5 --challenge_en /tmp/oa-direct-challenge_en --challenge_es /tmp/oa-direct-challenge_es --pilot /tmp/oa-direct-pilot --parent /tmp/oa-direct-parent --receipt /tmp/oa-direct-receipt --sources app/receptionist/oa-human-sources.json --profile /tmp/oa-direct-profile.json --cache /tmp/oa-direct-cache --store /tmp/oa-direct-store --out /tmp/oa-direct-out --phase prepare
+      - name: Continue original 5440-step optimizer for 256 updates
+        run: python app/receptionist/oa_direct_es_complement.py --public-human-asr-only --prior /tmp/oa-direct-prior --guided /tmp/oa-direct-guided --en_v4 /tmp/oa-direct-en_v4 --es_v4 /tmp/oa-direct-es_v4 --en_v5 /tmp/oa-direct-en_v5 --es_v5 /tmp/oa-direct-es_v5 --challenge_en /tmp/oa-direct-challenge_en --challenge_es /tmp/oa-direct-challenge_es --pilot /tmp/oa-direct-pilot --parent /tmp/oa-direct-parent --receipt /tmp/oa-direct-receipt --sources app/receptionist/oa-human-sources.json --profile /tmp/oa-direct-profile.json --cache /tmp/oa-direct-cache --store /tmp/oa-direct-store --out /tmp/oa-direct-out --phase first
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-direct-es-complement-midpoint
+          path: /tmp/oa-direct-out/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Restore exact interrupted next update and finish all 1186 new Spanish originals
+        run: python app/receptionist/oa_direct_es_complement.py --public-human-asr-only --prior /tmp/oa-direct-prior --guided /tmp/oa-direct-guided --en_v4 /tmp/oa-direct-en_v4 --es_v4 /tmp/oa-direct-es_v4 --en_v5 /tmp/oa-direct-en_v5 --es_v5 /tmp/oa-direct-es_v5 --challenge_en /tmp/oa-direct-challenge_en --challenge_es /tmp/oa-direct-challenge_es --pilot /tmp/oa-direct-pilot --parent /tmp/oa-direct-parent --receipt /tmp/oa-direct-receipt --sources app/receptionist/oa-human-sources.json --profile /tmp/oa-direct-profile.json --cache /tmp/oa-direct-cache --store /tmp/oa-direct-store --out /tmp/oa-direct-out --phase finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-direct-es-complement-learning
+          path: |
+            /tmp/oa-direct-profile.json
+            /tmp/oa-direct-out/
+          retention-days: 14
+          if-no-files-found: warn
