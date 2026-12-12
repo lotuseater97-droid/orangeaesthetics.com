@@ -1,0 +1,75 @@
+name: Receptionist independent own sequence frozen comparison
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_sequence_frozen_comparison.py'
+      - '.github/workflows/receptionist-sequence-frozen-comparison.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-sequence-frozen-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  comparison:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU libraries
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Verify original sequence model and natural EOS contracts
+        run: python app/receptionist/oa_own_sequence_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-own-sequence
+      - name: Match all twelve original own sequence training hashes
+        run: python app/receptionist/oa_sequence_frozen_comparison.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-own-sequence --cache /tmp/oa-seq-cache --out /tmp/oa-seq-frozen --phase profile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-sequence-frozen-profile
+          path: /tmp/oa-seq-frozen/profile.json
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-es
+      - name: Score exact frozen CTC and joint CTC and natural autoregressive on 690 presentations
+        run: python app/receptionist/oa_sequence_frozen_comparison.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-own-sequence --cache /tmp/oa-seq-cache --out /tmp/oa-seq-frozen --phase evaluate --challenge_en /tmp/oa-human-challenge-en --challenge_es /tmp/oa-human-challenge-es
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-own-sequence-frozen-evaluation
+          path: /tmp/oa-seq-frozen/evaluation.json
+          retention-days: 14
+          if-no-files-found: warn
