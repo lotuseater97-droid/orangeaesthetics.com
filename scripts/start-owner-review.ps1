@@ -1,5 +1,5 @@
 # Local synthetic review only. Run from the repository root on Windows.
-param([switch]$IncludeStaffRoles)
+param([switch]$IncludeStaffRoles,[switch]$IncludeMemberRoles)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -46,6 +46,7 @@ try {
     $env:OA_REVIEW_TLS_PASSPHRASE = $pfxPass
     $roles = @('owner')
     if ($IncludeStaffRoles) { $roles += @('manager','clinician','ma') }
+    if ($IncludeMemberRoles) { $roles += @('member','member2') }
     foreach ($role in $roles) {
         $secret = Read-Host ("Create a new temporary review password for " + $role + " (16+ characters; not your actual password)") -AsSecureString
         $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
@@ -53,12 +54,13 @@ try {
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $plain = $null; $secret.Dispose() }
     }
     $pfxPass = $null
-    Write-Host 'Open https://localhost:8790/login after the server prints that it is ready. Username: owner. Use the password you just created.'
+    Write-Host 'Open https://localhost:8790/login after the server prints that it is ready. All selected accounts use this same entrance.'
+    Write-Host ('Temporary usernames: ' + ($roles -join ', ') + '. Use the distinct passwords you just created.')
     & node app/server/owner-review-local.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Review launcher exited with an error.' }
 }
 finally {
-    foreach ($key in @('OA_OWNER_REVIEW','OA_DISPOSABLE_POSTGRES','OA_REVIEW_TLS_PFX','OA_REVIEW_TLS_PASSPHRASE','OA_REVIEW_PASSWORD_OWNER','OA_REVIEW_PASSWORD_MANAGER','OA_REVIEW_PASSWORD_CLINICIAN','OA_REVIEW_PASSWORD_MA')) { Remove-Item -LiteralPath ('Env:\' + $key) -ErrorAction SilentlyContinue }
+    foreach ($key in @('OA_OWNER_REVIEW','OA_DISPOSABLE_POSTGRES','OA_REVIEW_TLS_PFX','OA_REVIEW_TLS_PASSPHRASE','OA_REVIEW_PASSWORD_OWNER','OA_REVIEW_PASSWORD_MANAGER','OA_REVIEW_PASSWORD_CLINICIAN','OA_REVIEW_PASSWORD_MA','OA_REVIEW_PASSWORD_MEMBER','OA_REVIEW_PASSWORD_MEMBER2')) { Remove-Item -LiteralPath ('Env:\' + $key) -ErrorAction SilentlyContinue }
     if ($cert) {
         if ($trusted) { Remove-Item -LiteralPath ('Cert:\CurrentUser\Root\' + $cert.Thumbprint) -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath ('Cert:\CurrentUser\My\' + $cert.Thumbprint) -ErrorAction SilentlyContinue
