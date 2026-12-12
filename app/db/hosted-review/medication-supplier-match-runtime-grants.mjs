@@ -109,11 +109,39 @@ export function medicationSupplierMatchGrantPlan({roleName,organizationId,allowS
  'pending_review_count',(SELECT count(*) FROM oa_private.medication_supplier_match_current m WHERE m.organization_id=clinic AND m.status IN ('pending','release_pending')),
  'additional_expense_cents',0,'mode','synthetic_test','clinical_use_enabled',false) INTO output;
  RETURN output; END $med$;`,
+ `CREATE FUNCTION oa_private.read_medication_record_directory(p_actor uuid,p_kind text,p_after uuid,p_search text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $med$
+ DECLARE clinic constant uuid:=${org}; output jsonb;
+ BEGIN
+ IF current_database()<>'${database}' THEN RAISE EXCEPTION 'Disposable medication directory required'; END IF;
+ IF p_actor IS NULL OR p_kind IS NULL OR p_kind NOT IN ('products','suppliers','expenses','receipts') OR p_search IS NULL OR char_length(p_search)>80 OR p_search ~ '[[:cntrl:]]' THEN RETURN jsonb_build_object('error','VALIDATION'); END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('oa-medication-catalog:'||clinic::text,0));
+ PERFORM 1 FROM public.oa_team_members m JOIN oa_private.workforce_identities i ON i.id=m.user_id WHERE m.organization_id=clinic AND m.user_id=p_actor AND m.active AND i.active AND m.role IN ('owner','manager') FOR SHARE OF m,i;
+ IF NOT FOUND THEN RETURN jsonb_build_object('error','FORBIDDEN'); END IF;
+ WITH candidates AS (
+ SELECT i.id,jsonb_build_object('id',i.id,'sku',i.sku,'description',left(i.description,160),'catalog_status',COALESCE(c.status,'unmapped'),'catalog_revision',COALESCE(c.revision,0)) AS data
+ FROM public.oa_inventory_items i LEFT JOIN oa_private.medication_catalog_current c ON c.organization_id=i.organization_id AND c.item_id=i.id
+ WHERE p_kind='products' AND i.organization_id=clinic AND i.sku ~ '^FIXTURE-MED-[A-Z0-9_-]{1,60}$' AND (p_after IS NULL OR i.id>p_after) AND strpos(lower(concat_ws(' ',i.id::text,i.sku,i.description)),lower(p_search))>0
+ UNION ALL
+ SELECT v.id,jsonb_build_object('id',v.id,'name',left(v.name,160)) FROM public.oa_vendors v
+ WHERE p_kind='suppliers' AND v.organization_id=clinic AND (p_after IS NULL OR v.id>p_after) AND strpos(lower(concat_ws(' ',v.id::text,v.name)),lower(p_search))>0
+ UNION ALL
+ SELECT e.id,jsonb_build_object('id',e.id,'vendor_id',e.vendor_id,'vendor_name',left(v.name,160),'amount_cents',e.amount_cents,'incurred_on',e.incurred_on,'status',e.status,'match_status',COALESCE(m.status,'unmatched'),'match_revision',COALESCE(m.revision,0),'eligible_expense_evidence',COALESCE(e.category='iv_inventory' AND e.vendor_id IS NOT NULL AND e.status IN ('approved','paid'),false))
+ FROM public.oa_expenses e LEFT JOIN public.oa_vendors v ON v.organization_id=e.organization_id AND v.id=e.vendor_id LEFT JOIN oa_private.medication_supplier_match_current m ON m.organization_id=e.organization_id AND m.expense_id=e.id
+ WHERE p_kind='expenses' AND e.organization_id=clinic AND ((e.category='iv_inventory' AND e.vendor_id IS NOT NULL AND e.status IN ('approved','paid')) OR m.expense_id IS NOT NULL) AND (p_after IS NULL OR e.id>p_after) AND strpos(lower(concat_ws(' ',e.id::text,v.name,e.incurred_on::text,e.status,m.status)),lower(p_search))>0
+ UNION ALL
+ SELECT r.receipt_id,jsonb_build_object('id',r.receipt_id,'item_id',r.item_id,'sku',c.sku,'vendor_id',r.vendor_id,'vendor_name',left(v.name,160),'receipt_ref',r.receipt_ref,'lot',r.lot,'quantity',r.quantity,'total_cost_cents',r.total_cost_cents,'received_at',r.received_at,'legacy_expense_id',r.expense_id,'reserved_expense_id',m.expense_id,'match_status',COALESCE(m.status,'unmatched'))
+ FROM oa_private.medication_receipts r JOIN oa_private.medication_catalog_revisions c ON c.organization_id=r.organization_id AND c.item_id=r.item_id AND c.revision=r.catalog_revision JOIN public.oa_vendors v ON v.organization_id=r.organization_id AND v.id=r.vendor_id
+ LEFT JOIN oa_private.medication_supplier_match_current m ON m.organization_id=r.organization_id AND m.status IN ('pending','approved','release_pending') AND r.receipt_id=ANY(m.receipt_ids)
+ WHERE p_kind='receipts' AND r.organization_id=clinic AND (p_after IS NULL OR r.receipt_id>p_after) AND strpos(lower(concat_ws(' ',r.receipt_id::text,r.receipt_ref,c.sku,v.name,r.lot)),lower(p_search))>0
+ ), page AS (SELECT id,data FROM candidates ORDER BY id LIMIT 51), shown AS (SELECT id,data FROM page ORDER BY id LIMIT 50)
+ SELECT jsonb_build_object('kind',p_kind,'records',COALESCE((SELECT jsonb_agg(data ORDER BY id) FROM shown),'[]'::jsonb),'next_cursor',CASE WHEN (SELECT count(*) FROM page)>50 THEN (SELECT id FROM shown ORDER BY id DESC LIMIT 1) ELSE NULL END,'mode','synthetic_test','clinical_use_enabled',false) INTO output;
+ RETURN output; END $med$;`,
  `ALTER TABLE oa_private.medication_supplier_match_revisions ENABLE ROW LEVEL SECURITY;`,
  `REVOKE ALL ON oa_private.medication_supplier_match_revisions,oa_private.medication_supplier_match_current FROM PUBLIC,anon,authenticated;`,
- `REVOKE ALL ON FUNCTION oa_private.review_medication_supplier_match(uuid,uuid,uuid,integer,text,jsonb,text,timestamptz),oa_private.read_medication_supplier_coverage(uuid),oa_private.medication_expense_reserved(uuid) FROM PUBLIC,anon,authenticated;`,
+ `REVOKE ALL ON FUNCTION oa_private.review_medication_supplier_match(uuid,uuid,uuid,integer,text,jsonb,text,timestamptz),oa_private.read_medication_supplier_coverage(uuid),oa_private.read_medication_record_directory(uuid,text,uuid,text),oa_private.medication_expense_reserved(uuid) FROM PUBLIC,anon,authenticated;`,
  `CREATE POLICY medication_supplier_match_read ON oa_private.medication_supplier_match_revisions FOR SELECT TO ${role} USING(organization_id=${org});`,
  `GRANT SELECT ON oa_private.medication_supplier_match_revisions,oa_private.medication_supplier_match_current TO ${role};`,
- `GRANT EXECUTE ON FUNCTION oa_private.review_medication_supplier_match(uuid,uuid,uuid,integer,text,jsonb,text,timestamptz),oa_private.read_medication_supplier_coverage(uuid) TO ${role};`
+ `GRANT EXECUTE ON FUNCTION oa_private.review_medication_supplier_match(uuid,uuid,uuid,integer,text,jsonb,text,timestamptz),oa_private.read_medication_supplier_coverage(uuid),oa_private.read_medication_record_directory(uuid,text,uuid,text) TO ${role};`
  ];
 }

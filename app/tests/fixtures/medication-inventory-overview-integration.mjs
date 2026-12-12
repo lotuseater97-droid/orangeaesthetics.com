@@ -109,6 +109,8 @@ test('disposable medication startup verifies complete dedicated ACLs and denies 
  await drift('REVOKE EXECUTE ON FUNCTION oa_private.read_medication_inventory_overview(uuid,timestamptz) FROM '+med,'GRANT EXECUTE ON FUNCTION oa_private.read_medication_inventory_overview(uuid,timestamptz) TO '+med);
  await drift('GRANT SELECT (status) ON oa_private.medication_catalog_revisions TO '+callback,'REVOKE SELECT (status) ON oa_private.medication_catalog_revisions FROM '+callback,config);
  await drift('GRANT EXECUTE ON FUNCTION oa_private.read_medication_supplier_coverage(uuid) TO '+history,'REVOKE EXECUTE ON FUNCTION oa_private.read_medication_supplier_coverage(uuid) FROM '+history);
+ await drift('GRANT EXECUTE ON FUNCTION oa_private.read_medication_record_directory(uuid,text,uuid,text) TO '+history,'REVOKE EXECUTE ON FUNCTION oa_private.read_medication_record_directory(uuid,text,uuid,text) FROM '+history);
+ await drift('REVOKE EXECUTE ON FUNCTION oa_private.read_medication_record_directory(uuid,text,uuid,text) FROM '+med,'GRANT EXECUTE ON FUNCTION oa_private.read_medication_record_directory(uuid,text,uuid,text) TO '+med);
  await drift('GRANT SELECT ON oa_private.medication_catalog_current TO authenticated','REVOKE SELECT ON oa_private.medication_catalog_current FROM authenticated');
  await drift('ALTER TABLE oa_private.medication_threshold_revisions DISABLE ROW LEVEL SECURITY','ALTER TABLE oa_private.medication_threshold_revisions ENABLE ROW LEVEL SECURITY');
  assert.equal((await start(enabled)).medicationStartupVerified,true);
@@ -233,6 +235,26 @@ test('protected medication HTTP transport uses canonical services, reviewed oper
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,1);
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
  assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,3);
+ // Directory reads remain administrative, bounded and tenant fixed; no public-table grants.
+ const directory=(kind,search='',after=null)=>({kind,search,after});
+ for(const token of [null,member,weak,foreign])assert.equal((await call(root+'directory',token,directory('expenses'))).status,401);
+ for(const token of [clinician,ma])assert.equal((await call(root+'directory',token,directory('receipts'))).status,403);
+ assert.equal((await call(root+'directory',owner,directory('products'),off)).status,404);
+ for(const p of [directory('patients'),directory('products','x'.repeat(81)),directory('products','x','bad-cursor'),{...directory('products'),organization_id:f.ids.other}])assert.equal((await call(root+'directory',owner,p)).status,400);
+ const otherVendor=randomUUID(),extraVendors=Array.from({length:52},()=>randomUUID());
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) VALUES($1,$2,'Directory pagination foreign supplier')",[otherVendor,f.ids.other]);
+ await q("INSERT INTO public.oa_vendors(id,organization_id,name) SELECT id,$1,'Directory pagination supplier' FROM unnest($2::uuid[]) x(id)",[org,extraVendors]);
+ const page1=await post('directory',owner,directory('suppliers','Directory pagination'));assert.equal(page1.records.length,50);assert.ok(page1.next_cursor);
+ const page2=await post('directory',manager,directory('suppliers','Directory pagination',page1.next_cursor));assert.equal(page2.records.length,2);assert.equal(page2.next_cursor,null);
+ assert.deepEqual([...page1.records,...page2.records].map(r=>r.id).sort(),extraVendors.slice().sort());assert.ok(![...page1.records,...page2.records].some(r=>r.id===otherVendor));
+ assert.deepEqual((await post('directory',owner,directory('suppliers','%'))).records,[]);
+ const products=await post('directory',owner,directory('products','FIXTURE-MED-HTTP'));assert.deepEqual(products.records.map(r=>r.id).sort(),[sdv,mdv].sort());assert.ok(products.records.every(r=>r.catalog_status==='approved'&&r.catalog_revision===2));
+ const expenseEvidence=(await post('directory',manager,directory('expenses',expense))).records;assert.equal(expenseEvidence.length,1);assert.equal(expenseEvidence[0].amount_cents,1801);assert.equal(expenseEvidence[0].match_status,'approved');assert.equal(expenseEvidence[0].eligible_expense_evidence,true);
+ const receiptEvidence=(await post('directory',manager,directory('receipts','FIXTURE-MED-HTTP'))).records;assert.deepEqual(receiptEvidence.map(r=>r.id).sort(),[s.receipt_id,m.receipt_id].sort());assert.ok(receiptEvidence.every(r=>r.reserved_expense_id===expense&&r.match_status==='approved'&&r.vendor_id===vendor));assert.equal(receiptEvidence.reduce((n,r)=>n+r.total_cost_cents,0),1801);
+ assert.equal((await db.medicationCatalogPool.query("SELECT has_any_column_privilege(current_user,'public.oa_expenses','SELECT') AS readable")).rows[0].readable,false);
+ for(const pool of [db.runtimePool,db.historyPool,db.businessPool,db.businessWritePool])await assert.rejects(()=>pool.query('SELECT oa_private.read_medication_record_directory($1,$2,$3,$4)',[f.ids.owner,'expenses',null,'']),{code:'42501'});
+ assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,1);assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);assert.equal((await q('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,3);
  await q('UPDATE public.oa_team_members SET active=false WHERE organization_id=$1 AND user_id=$2',[org,f.ids.ma]);
+ assert.equal((await call(root+'directory',manager,directory('expenses'))).status,401);
  assert.equal((await call(root+'overview',manager)).status,401);
 });

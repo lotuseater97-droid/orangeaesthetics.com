@@ -28,11 +28,43 @@ export function renderMedicationValuation(parent,report){
  if(Object.hasOwn(report,'additional_expense_cents'))pair(s,'Additional expense posted',money(report.additional_expense_cents));
  parent.append(s);
 }
-function receiving(parent,catalog,write,status){
+
+function fillRecordReference(input,id){input.value=uuid(id);input.dispatchEvent(new Event('input',{bubbles:true}));}
+function directoryPicker(parent,{kind,title,read,status,onSelect,describe}){
+ const details=el('details','','medication-directory-picker');details.append(el('summary',title));
+ const search=namedField(details,'Search '+title.toLowerCase(),{required:false,maxLength:80}),result=el('div'),selection=el('p','','fine');
+ search.placeholder='Name, SKU, lot or reference';
+ const load=(after=null,query=search.value.trim())=>{
+  if(query.length>80||/[\u0000-\u001f\u007f-\u009f]/.test(query)){status('Enter a bounded record search.');return;}
+  result.replaceChildren();read(root+'directory',{kind,after,search:query},data=>{
+   if(!details.isConnected||data.kind!==kind)return;
+   result.replaceChildren();
+   if(!data.records.length)result.append(el('p','No matching canonical records.','fine'));
+   else{
+    const select=namedField(result,title+' record',{required:false,options:[['','Select existing record'],...data.records.map(r=>[r.id,describe(r)])]});
+    result.append(button('Choose '+title.toLowerCase()+' record',()=>{
+     const r=data.records.find(r=>r.id===select.value);if(!r){status('Select an existing canonical record first.');return;}
+     if(onSelect(r)!==false){selection.textContent='Selected: '+describe(r);details.open=false;}
+    }));
+   }
+   if(data.next_cursor)result.append(button('Next records',()=>load(data.next_cursor,query)));
+   if(after)result.append(button('First records',()=>load(null,query)));
+   result.append(el('p','Current evidence for review only. The server rechecks all eligibility, revisions and independent approvals when a reviewed action is submitted.','fine'));
+  });
+ };
+ details.append(button('Find '+title.toLowerCase(),()=>load()),result,selection);
+ search.addEventListener('input',()=>result.replaceChildren());
+ parent.append(details);
+}
+const describeExpense=r=>(r.vendor_name??'Supplier unavailable')+' · '+money(r.amount_cents)+' · '+r.incurred_on+' · '+human(r.status)+' / '+human(r.match_status)+(r.eligible_expense_evidence?'':' · stale evidence, review required')+' · '+r.id;
+const describeReceipt=r=>r.receipt_ref+' · '+r.sku+' · '+r.lot+' · '+(r.vendor_name??'Supplier unavailable')+' · '+money(r.total_cost_cents)+' · '+human(r.match_status)+(r.legacy_expense_id?' · existing expense link':'')+' · '+r.id;
+
+function receiving(parent,catalog,write,read,status){
  const approved=catalog.records.filter(r=>r.status==='approved'),s=section(parent,'Receive medication containers','medication-receiving');
  s.append(el('p','Only approved invented catalog evidence is eligible. Record the exact label, expiry and BUD; no clinical clearance is provided.','fine'));
  if(!approved.length){s.append(el('p','No approved medication products.'));return;}
  const f=el('form'),product=field(f,'Approved medication product',{options:[['','Select product'],...approved.map(r=>[r.item_id,r.sku+' · revision '+r.revision])]}),receipt=field(f,'Synthetic receipt reference',{pattern:'fixture-receipt-[a-z0-9_-]{1,70}'}),lot=field(f,'Synthetic lot',{pattern:'FIXTURE-LOT-[A-Z0-9_-]{1,8}'}),expiry=field(f,'Label expiration date',{type:'date'}),bud=field(f,'Label beyond-use timestamp (UTC)',{maxLength:24}),storage=field(f,'Synthetic storage evidence reference',{pattern:'fixture-storage-[a-z0-9_-]{1,60}'}),qty=field(f,'Number of containers',{type:'number',min:1,max:100,step:1}),serials=field(f,'Serials, comma separated (blank if none)',{required:false,maxLength:2800}),cost=field(f,'Total acquisition cost in cents (blank if unknown)',{type:'number',required:false,min:0,max:1000000000,step:1}),expense=field(f,'Existing expense reference (optional)',{required:false,maxLength:36}),review=reviewed(f);
+ directoryPicker(f,{kind:'expenses',title:'Receiving expense',read,status,describe:describeExpense,onSelect:r=>{if(!r.eligible_expense_evidence){status('Review current eligible expense evidence first.');return false;}fillRecordReference(expense,r.id);review.checked=false;}});
  formAction(f,'Receive reviewed containers',review,status,()=>{
   const r=approved.find(r=>r.item_id===product.value);if(!r)throw Error('Approved product required');const n=integer(qty.value,1,100);
   const refs=serials.value===''?Array(n).fill(null):serials.value.split(',').map(v=>v.trim()||null);if(refs.length!==n||refs.some(v=>v!==null&&!/^FIXTURE-SERIAL-[A-Z0-9_-]{1,5}$/.test(v)))throw Error('Exact serial list required');
@@ -63,6 +95,8 @@ function catalogReview(parent,catalog,write,read,status){
  s.append(el('p','Existing canonical inventory and supplier references only. Use invented label evidence in this review environment. Catalog mapping does not establish clinical authorization.','fine'));
  const f=el('form'),item=namedField(f,'Canonical inventory item reference',{maxLength:36}),vendor=namedField(f,'Canonical supplier reference',{maxLength:36}),label=namedField(f,'Synthetic label evidence reference',{pattern:'fixture-label-[a-z0-9_-]{1,60}'}),supplier=namedField(f,'Synthetic supplier product code',{pattern:'FIXTURE-MED-[A-Z0-9_-]{1,60}'}),gtin=namedField(f,'GTIN if verified (optional)',{required:false,maxLength:14,pattern:'[0-9]{14}'}),type=namedField(f,'Container classification',{options:[['','Select classification'],['sdv','Single-dose vial'],['mdv','Multi-dose vial']]}),unit=namedField(f,'Catalog quantity unit',{options:[['','Select exact unit'],['microliter','Microliter'],['each','Each']]}),quantity=namedField(f,'Exact quantity per container',{type:'number',min:1,max:999999999,step:1}),current=el('p','Enter an existing inventory reference to review its catalog state.','fine');
  f.append(current);item.addEventListener('input',()=>{const r=catalog.records.find(x=>x.item_id===item.value.toLowerCase());current.textContent=r?'Current catalog: '+r.sku+', '+r.status+', revision '+r.revision:'No matching catalog revision in this current snapshot. Server must verify the existing inventory reference.';});
+ directoryPicker(f,{kind:'products',title:'Catalog product',read,status,describe:r=>r.sku+' · '+r.description+' · '+human(r.catalog_status),onSelect:r=>{fillRecordReference(item,r.id);}});
+ directoryPicker(f,{kind:'suppliers',title:'Catalog supplier',read,status,describe:r=>r.name+' · '+r.id,onSelect:r=>{fillRecordReference(vendor,r.id);}});
  const check=reviewCurrentForm(f);
  formAction(f,'Propose catalog evidence',check,status,()=>{const id=uuid(item.value),r=catalog.records.find(x=>x.item_id===id);if(r&&!['retired','rejected'].includes(r.status))throw Error('Retire or review existing record first');write(root+'catalog/change',{item_id:id,request_id:crypto.randomUUID(),expected_revision:r?.revision??0,action:'propose',evidence:{vendor_id:uuid(vendor.value),label_ref:fixtureRef(label.value,'fixture-label-'),supplier_code:supplier.value,gtin:gtin.value||null,container_type:type.value,unit:unit.value,quantity_units:integer(quantity.value,1,999999999)},reviewed:true});});
  s.append(f,el('h3','Current records and retained revisions'));
@@ -192,11 +226,12 @@ function physicalCountReview(parent,v,qr,data,write,status){
 }
 
 
-function supplierReview(parent,selected,data,identified,receipt,write,status,selectExpense){
+function supplierReview(parent,selected,data,identified,receipt,write,read,status,selectExpense){
  const s=section(parent,'Medication supplier expense reconciliation','medication-supplier-review');
  s.append(el('p','Reconcile existing approved or paid IV inventory expenses against exact retained receipt lines. This review never creates a new expense, executes payment, changes stock or authorizes treatment. Review original synthetic invoice evidence before submitting.','fine'));
  const selector=el('form'),expense=namedField(selector,'Existing supplier expense reference',{maxLength:36,value:selected??''});
  selector.addEventListener('submit',e=>e.preventDefault());
+ directoryPicker(selector,{kind:'expenses',title:'Supplier expense',read,status,describe:describeExpense,onSelect:r=>{fillRecordReference(expense,r.id);}});
  selector.append(button('Load supplier expense review',()=>{try{if(!selector.reportValidity())return;selectExpense(uuid(expense.value));}catch{status('Enter an exact existing expense reference.');}}));s.append(selector);
  if(!selected||!data){s.append(el('p','Select an existing expense reference to load its retained match history.','fine'));return;}
  pair(s,'Selected expense',selected);
@@ -207,7 +242,9 @@ function supplierReview(parent,selected,data,identified,receipt,write,status,sel
  if(!current||['released','rejected'].includes(current.status)){
   const f=el('form'),receipts=namedField(f,'Existing receipt references (comma separated)',{maxLength:3699}),options=el('div');
   f.append(options);
-  const add=(id,label)=>{if(!id)return;options.append(button(label,()=>{try{const valid=uuid(id),ids=receipts.value.trim()?receipts.value.split(',').map(v=>uuid(v.trim())):[];if(!ids.includes(valid)){if(ids.length>=100)throw Error('Too many references');receipts.value=[...ids,valid].join(',');receipts.dispatchEvent(new Event('input',{bubbles:true}));}}catch{status('Review exact receipt references before adding another.');}}));};
+  const addReceipt=id=>{try{const valid=uuid(id),ids=receipts.value.trim()?receipts.value.split(',').map(v=>uuid(v.trim())):[];if(!ids.includes(valid)){if(ids.length>=100)throw Error('Too many references');receipts.value=[...ids,valid].join(',');receipts.dispatchEvent(new Event('input',{bubbles:true}));}return true;}catch{status('Review exact receipt references before adding another.');return false;}};
+  const add=(id,label)=>{if(id)options.append(button(label,()=>addReceipt(id)));};
+  directoryPicker(f,{kind:'receipts',title:'Supplier receipt',read,status,describe:describeReceipt,onSelect:r=>addReceipt(r.id)});
   if(identified?.status==='container_found')add(identified.container.receipt_id,'Add selected vial receipt');
   if(receipt?.receipt_id&&receipt.receipt_id!==identified?.container?.receipt_id)add(receipt.receipt_id,'Add latest received receipt');
   const reason=namedField(f,'Synthetic supplier match evidence reference',{pattern:'fixture-supplier-match-[a-z0-9_-]{1,60}'}),check=reviewCurrentForm(f);
@@ -244,8 +281,12 @@ export function renderMedicationWorkspace({parent,overview,catalog,recalls,ident
  s.append(el('p','Protected synthetic workspace. No actual administration, clinical clearance, real patient data or purchasing. Counts are containers; unlike medication units are never summed.','fine'));
  pair(s,'Inventory integrity',overview.integrity_ok?'Verified in synthetic ledger':'Review required');
  for(const [label,key] of [['Products','product_count'],['Physical remaining containers','physical_remaining_count'],['Unheld unopened containers','unheld_unopened_count'],['Held containers','held_count']])pair(s,label,overview.counts[key]);
- for(const [label,key] of [['Reorder review','reorder_product_count'],['Expiry review','expiry_review_count'],['Passed deadlines','deadline_passed_count'],['Recalled physical containers','recalled_physical_count'],['Pending inventory review','pending_inventory_review_count']])pair(s,label,overview.alerts[key]);
- table(s,['Product','Physical containers','Held','Reorder review','Exact quantity groups'],overview.products.map(p=>[p.description+' · '+p.sku,p.physical_remaining_count,p.held_count,p.alerts.reorder_review_needed?'Review needed':'—',p.quantity_groups.map(g=>g.unit).join(', ')]));
+ const alertBox=el('div','','medication-alerts');alertBox.id='medication-consolidated-alerts';alertBox.append(el('h3','Consolidated inventory review alerts'),el('p','Counts may overlap. Holds and review flags are not clearance, dose availability, purchasing instructions or notifications.','fine'));
+ const alertKeys=[['Inventory discrepancies','discrepancy_product_count'],['Passed deadlines','deadline_passed_count'],['Recalled physical containers','recalled_physical_count'],['Expiry review','expiry_review_count'],['Catalog evidence review','catalog_review_product_count'],['Pending inventory review','pending_inventory_review_count'],['Pending threshold review','pending_threshold_count'],['Reorder review','reorder_product_count']];
+ for(const [label,key] of alertKeys){const row=el('div','','medication-alert-row');row.append(el('span',label),el('strong',overview.alerts[key]??'Unavailable'));if(Number(overview.alerts[key])>0)row.classList.add('needs-review');alertBox.append(row);}
+ s.append(alertBox);
+ const flags=p=>{const a=p.alerts,labels=[];if(!p.integrity_ok)labels.push('Ledger discrepancy');if(a.recalled_physical_count>0)labels.push('Recalled '+a.recalled_physical_count);if(a.deadline_passed_count>0)labels.push('Passed deadline '+a.deadline_passed_count);if(a.expiry_review_count>0)labels.push('Expiry review '+a.expiry_review_count);if(a.catalog_review_needed)labels.push('Catalog review');if(a.pending_review_count>0)labels.push('Pending inventory review '+a.pending_review_count);if(p.threshold_review_pending)labels.push('Threshold decision pending');if(a.reorder_review_needed)labels.push('Reorder review');return labels.join(' · ')||'No listed review alerts';};
+ table(s,['Product','Physical containers','Held','Inventory review alerts','Exact quantity groups'],overview.products.map(p=>[p.description+' · '+p.sku,p.physical_remaining_count,p.held_count,flags(p),p.quantity_groups.map(g=>g.unit).join(', ')]));
  if(admin)renderMedicationValuation(s,overview);
  renderScanner();
  const found=section(parent,'Verified medication identification','medication-identified');
@@ -260,7 +301,7 @@ export function renderMedicationWorkspace({parent,overview,catalog,recalls,ident
  if(admin&&identified?.status==='container_found'&&corrections&&counts){correctionReview(parent,identified.container,code,history,corrections,write,status);physicalCountReview(parent,identified.container,code,counts,write,status);}
  if(receipt&&admin){const r=section(parent,'Saved receipt and individual vial codes','medication-receipt');pair(r,'Receipt reference',receipt.receipt_id);pair(r,'Lot',receipt.lot);r.append(el('p','Each code identifies a single synthetic container. No clinical authorization.','fine'));table(r,['Individual vial code','Position','Review','Label'],receipt.containers.map(v=>[v.qr,v.position,button('Review vial '+v.position,()=>selectCode(v.qr)),v.qr_matrix?button('Preview label for vial '+v.position,()=>previewVialLabel(parent,v.qr,v.qr_matrix,status)):'Unavailable']));}
  const c=section(parent,'Medication catalog','medication-catalog');table(c,['Product','Revision','Review status','Label evidence','Unit'],catalog.records.map(r=>[r.sku,r.revision,human(r.status),r.evidence?.label_ref,r.evidence?.unit]));
- if(admin){receiving(parent,catalog,write,status);catalogReview(parent,catalog,write,read,status);}
+ if(admin){receiving(parent,catalog,write,read,status);catalogReview(parent,catalog,write,read,status);}
  recallRegister(parent,catalog,recalls,admin,write,read,status,selectCode);
- if(admin){thresholdReview(parent,overview,catalog,write,read,status);supplierReview(parent,supplierExpense,supplierHistory,identified,receipt,write,status,selectExpense);}
+ if(admin){thresholdReview(parent,overview,catalog,write,read,status);supplierReview(parent,supplierExpense,supplierHistory,identified,receipt,write,read,status,selectExpense);}
 }

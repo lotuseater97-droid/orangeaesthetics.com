@@ -35,5 +35,10 @@ export function createHostedMedicationSupplierMatch({db,organizationId,allowSynt
   guard(actor);if(!uuid(expense))fail('VALIDATION','Exact expense identity required');
   return run(async({query:q})=>{await authorize(q,actor);const rows=(await q('SELECT result FROM oa_private.medication_supplier_match_revisions WHERE organization_id=$1 AND expense_id=$2 ORDER BY revision LIMIT 501',[org,expense])).rows;if(rows.length>500)fail('CONFLICT','Supplier match history requires bounded review');return {records:rows.map(r=>r.result),mode:'synthetic_test'};});
  }
- return Object.freeze({change,coverage,history});
+ async function directory(actor,p){
+  guard(actor);
+  if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).length!==3||!['kind','after','search'].every(k=>Object.hasOwn(p,k))||!['products','suppliers','expenses','receipts'].includes(p.kind)||!(p.after===null||uuid(p.after))||typeof p.search!=='string'||p.search.length>80||/[\u0000-\u001f\u007f-\u009f]/.test(p.search))fail('VALIDATION','Bounded exact directory request required');
+  return run(async({query:q})=>{await authorize(q,actor);return checked((await q('SELECT oa_private.read_medication_record_directory($1,$2,$3,$4) AS result',[actor.user_id,p.kind,p.after,p.search])).rows[0]?.result);});
+ }
+ return Object.freeze({change,coverage,history,directory});
 }

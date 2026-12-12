@@ -28,6 +28,7 @@ export const medicationRoutes=Object.freeze({
  '/api/staff/medications/physical-count':Object.freeze({"method":"POST","kind":"staff","medication":true,"action":"physicalCount","direct":true,"fields":["qr","count_id","request_id","expected_container_revision","action","observed_remaining","unit","source_ref","reviewed"]}),
  '/api/staff/medications/physical-count/history':Object.freeze({"method":"POST","kind":"staff","medication":true,"action":"physicalHistory","direct":true,"fields":["qr"]}),
  '/api/staff/medications/valuation':Object.freeze({"method":"GET","kind":"staff","medication":true,"action":"valuation","direct":true,"query":["item_id"]}),
+ '/api/staff/medications/directory':Object.freeze({"method":"POST","kind":"staff","medication":true,"action":"directory","direct":true,"fields":["kind","after","search"]}),
  '/api/staff/medications/supplier/coverage':Object.freeze({"method":"GET","kind":"staff","medication":true,"action":"supplierCoverage","direct":true}),
  '/api/staff/medications/supplier/change':Object.freeze({"method":"POST","kind":"staff","medication":true,"action":"supplierChange","direct":true,"fields":["expense_id","request_id","expected_revision","action","receipt_ids","reason_ref","reviewed"]}),
  '/api/staff/medications/supplier/history':Object.freeze({"method":"GET","kind":"staff","medication":true,"action":"supplierHistory","direct":true,"query":["expense_id"]}),
@@ -58,7 +59,7 @@ export function createHostedMedicationTransport({db,organizationId,now=Date.now,
   recalls:(actor,p)=>recall.list(actor,p?.after??null),recallRecord:(actor,p)=>recall.record(actor,p),recallAffected:(actor,p)=>recall.affected(actor,p.recall_id,p.after),
   correction:(actor,p)=>correction.change(actor,p),correctionHistory:(actor,p)=>correction.history(actor,code(p.qr)),
   physicalCount:(actor,p)=>physical.change(actor,p),physicalHistory:(actor,p)=>physical.history(actor,code(p.qr)),
-  valuation:(actor,p)=>valuation.read(actor,p.item_id),supplierCoverage:actor=>supplier.coverage(actor),supplierChange:(actor,p)=>supplier.change(actor,p),supplierHistory:(actor,p)=>supplier.history(actor,p.expense_id),
+  valuation:(actor,p)=>valuation.read(actor,p.item_id),supplierCoverage:actor=>supplier.coverage(actor),directory:(actor,p)=>supplier.directory(actor,p),supplierChange:(actor,p)=>supplier.change(actor,p),supplierHistory:(actor,p)=>supplier.history(actor,p.expense_id),
   overview:actor=>inventory.read(actor),thresholdChange:(actor,p)=>inventory.changeThreshold(actor,p),thresholdHistory:(actor,p)=>inventory.thresholdHistory(actor,p.item_id)
  });
  const result=Object.freeze({actions,inventory});brand.set(result,organizationId);return result;

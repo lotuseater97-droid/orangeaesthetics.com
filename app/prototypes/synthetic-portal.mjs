@@ -1907,7 +1907,7 @@ async function readMedicationEvidence(path,body,render){
  if(!hostedReview||!hostedMedication||view!=='medicationInventory'||busy||pending||typeof render!=='function')return;
  const endpoint=path.split('?')[0],base='/api/staff/medications/';
  const admin=['owner','manager'].includes(role);
- if(!((body===undefined&&endpoint===base+'recalls')||(body!==undefined&&endpoint===base+'recalls/affected')||(admin&&body===undefined&&[base+'catalog/history',base+'threshold/history'].includes(endpoint))))return;
+ if(!((body===undefined&&endpoint===base+'recalls')||(body!==undefined&&endpoint===base+'recalls/affected')||(admin&&body===undefined&&[base+'catalog/history',base+'threshold/history'].includes(endpoint))||(admin&&body!==undefined&&endpoint===base+'directory')))return;
  const stamp=epoch;stopCheckinCamera();lock(true);setStatus('Loading medication evidence…');
  try{const result=await api(path,body===undefined?{}:{method:'POST',body});if(stamp===epoch){render(result);setStatus('Medication evidence loaded.');}}
  catch(e){if(stamp===epoch){if(e.status===401){signout(errorText(e));return;}setStatus(errorText(e));}}

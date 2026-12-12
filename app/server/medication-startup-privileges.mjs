@@ -15,6 +15,7 @@ const routines={
  read_medication_valuation:'uuid, uuid, timestamp with time zone',
  review_medication_supplier_match:'uuid, uuid, uuid, integer, text, jsonb, text, timestamp with time zone',
  read_medication_supplier_coverage:'uuid',
+ read_medication_record_directory:'uuid, text, uuid, text',
  review_medication_threshold:'uuid, uuid, uuid, integer, text, integer, integer, text, timestamp with time zone',
  read_medication_inventory_overview:'uuid, timestamp with time zone',
  medication_item_ledger_matches:'uuid, uuid',

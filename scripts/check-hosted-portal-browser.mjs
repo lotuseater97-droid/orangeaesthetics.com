@@ -915,6 +915,33 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
   assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
   console.log('Protected medication vial labels passed: '+width+'px, exact local QR decode, explicit print, isolated Chromium print rendering, retained reprint, role denial and no new stock or financial events.');
 
+  // Real protected directory selectors fill existing form references; selection alone posts nothing.
+  await go(owner);
+  const chooseDirectory=async(page,scope,title,search,id)=>{
+   const picker=scope.locator('details.medication-directory-picker').filter({has:page.locator('summary').filter({hasText:new RegExp('^'+title+'$')})});
+   await picker.locator('summary').click();await picker.getByLabel('Search '+title.toLowerCase(),{exact:true}).fill(search);
+   await picker.getByRole('button',{name:'Find '+title.toLowerCase(),exact:true}).click();await wait(page,'Medication evidence loaded.');
+   await picker.getByLabel(title+' record',{exact:true}).selectOption(id);await picker.getByRole('button',{name:'Choose '+title.toLowerCase()+' record',exact:true}).click();
+  };
+  await chooseDirectory(owner,cat(owner),'Catalog product',reviewSku,reviewItem);assert.equal(await cat(owner).getByLabel('Canonical inventory item reference',{exact:true}).inputValue(),reviewItem);
+  await chooseDirectory(owner,cat(owner),'Catalog supplier','Invented browser supplier',vendor);assert.equal(await cat(owner).getByLabel('Canonical supplier reference',{exact:true}).inputValue(),vendor);
+  await chooseDirectory(owner,owner.locator('#medication-receiving'),'Receiving expense',expense,expense);assert.equal(await owner.locator('#medication-receiving').getByLabel('Existing expense reference (optional)',{exact:true}).inputValue(),expense);
+  await go(manager);await chooseDirectory(manager,supplier(manager),'Supplier expense',expense,expense);assert.equal(await supplier(manager).getByLabel('Existing supplier expense reference',{exact:true}).inputValue(),expense);
+  await supplier(manager).getByRole('button',{name:'Load supplier expense review',exact:true}).click();await wait(manager,'Hosted review records loaded.');
+  await chooseDirectory(manager,supplier(manager),'Supplier receipt','fixture-receipt-browser',firstReceipt);
+  await chooseDirectory(manager,supplier(manager),'Supplier receipt','fixture-receipt-supplier-second',secondReceipt);
+  const input=supplier(manager).getByLabel('Existing receipt references (comma separated)',{exact:true});assert.deepEqual((await input.inputValue()).split(',').sort(),receiptIds.slice().sort());
+  const alerts=manager.locator('#medication-consolidated-alerts');assert.match(await alerts.innerText(),/Recalled physical containers\s+1/);assert.match(await alerts.innerText(),/Reorder review/);assert.match(await manager.locator('#medication-overview').innerText(),/Recalled 1/);
+  for(const page of [clinician,ma]){await go(page);assert.equal(await page.locator('.medication-directory-picker').count(),0);assert.equal(await page.locator('#medication-consolidated-alerts').count(),1);}
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,2);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_container_events')).rows[0].n,5);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_supplier_match_revisions')).rows[0].n,8);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,2);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+  for(const page of [owner,manager,clinician,ma])await layout(page);
+  console.log('Protected medication record selection passed: '+width+'px, canonical product/supplier/expense/receipt search and selection, multi-line reference fill, consolidated alerts, staff privacy and no selection mutations.');
+
+
 
 
  }finally{await Promise.all(contexts.map(c=>c.close().catch(()=>{})));server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();}
