@@ -28,6 +28,7 @@ test('one branded OIDC entrance has no public credentials or role selection',asy
  assert.doesNotMatch(html,/name="role"|name="password"|<script|<iframe/);
  assert.match(r.headers.get('content-security-policy'),/form-action 'self' https:\/\/identity\.example\.invalid/);
  assert.equal(r.headers.get('cache-control'),'no-store');
+ assert.equal(r.headers.get('referrer-policy'),'same-origin');
  assert.equal((await get(portal,'/login?next=https://foreign.example.invalid')).status,400);
  assert.equal((await get(portal,'/portal')).headers.get('location'),origin+'/login');
  assert.equal((await get(portal,'/portal.mjs')).status,401);
@@ -67,7 +68,7 @@ test('callback cleans both success and error URLs and preserves opaque cookies',
  const good=await get(portal,'/auth/callback?code=fictional&state=fictional',{'sec-fetch-site':'cross-site'});
  assert.equal(good.status,303);assert.equal(good.headers.get('location'),origin+'/auth/complete');assert.deepEqual(good.headers.getSetCookie(),[session]);
  const complete=await get(portal,'/auth/complete',{'sec-fetch-site':'cross-site'});
- assert.equal(complete.status,200);assert.match(await complete.text(),/href="\/portal">Continue to portal/);
+ assert.equal(complete.status,200);assert.equal(complete.headers.get('referrer-policy'),'no-referrer');assert.match(await complete.text(),/href="\/portal">Continue to portal/);
  const bad=await get(portal,'/auth/callback?bad=private-provider-value');
  assert.equal(bad.status,303);assert.equal(bad.headers.get('location'),origin+'/login?status=retry');assert.deepEqual(bad.headers.getSetCookie(),[clearAttempt]);assert.equal(await bad.text(),'');
  assert.match(await (await get(portal,'/login?status=retry')).text(),/Unable to complete sign-in/);
