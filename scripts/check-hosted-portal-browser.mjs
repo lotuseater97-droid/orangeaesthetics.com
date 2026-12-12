@@ -826,5 +826,73 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
   for(const page of [owner,manager,clinician,ma])await layout(page);
   console.log('Protected medication correction and physical shortage review passed: '+width+'px, independent rejection and approval, unchanged physical stock on correction, held shortage, retained history, separate conserved costs, staff isolation and no new expense or payment.');
 
+  // Supplier review uses existing expense evidence and two actual retained receipts.
+  const firstReceipt=(await db.query('SELECT receipt_id FROM oa_private.medication_receipts WHERE item_id=$1',[item])).rows[0].receipt_id;
+  await identify(owner,code);assert.match(await owner.locator('#medication-identified').innerText(),new RegExp(firstReceipt));
+  const rr2=owner.locator('#medication-receiving');
+  await rr2.getByLabel('Approved medication product').selectOption(reviewItem);
+  await rr2.getByLabel('Synthetic receipt reference').fill('fixture-receipt-supplier-second');
+  await rr2.getByLabel('Synthetic lot').fill('FIXTURE-LOT-S');
+  await rr2.getByLabel('Label expiration date').fill(new Date(at+90*86400000).toISOString().slice(0,10));
+  await rr2.getByLabel('Label beyond-use timestamp (UTC)').fill(new Date(at+5*86400000).toISOString());
+  await rr2.getByLabel('Synthetic storage evidence reference').fill('fixture-storage-browser');
+  await rr2.getByLabel('Number of containers').fill('1');
+  await rr2.getByLabel('Total acquisition cost in cents (blank if unknown)').fill('600');
+  await rr2.getByLabel(review).check();await rr2.getByRole('button',{name:'Receive reviewed containers'}).click();await wait(owner,'Synthetic action saved.');
+  const secondReceipt=(await db.query('SELECT receipt_id FROM oa_private.medication_receipts WHERE item_id=$1',[reviewItem])).rows[0].receipt_id;
+  assert.match(await owner.locator('#medication-receipt').innerText(),new RegExp(secondReceipt));
+  const expense=randomUUID(),duplicateExpense=randomUUID();
+  for(const id of [expense,duplicateExpense])await db.query("INSERT INTO public.oa_expenses(id,organization_id,vendor_id,category,amount_cents,incurred_on,status) VALUES($1,$2,$3,'iv_inventory',1600,CURRENT_DATE,'approved')",[id,org,vendor]);
+  const supplier=page=>page.locator('#medication-supplier-review'),supplierCoverage=page=>page.locator('#medication-overview .medication-summary');
+  const selectExpense=async(page,id)=>{const s=supplier(page);await s.getByLabel('Existing supplier expense reference',{exact:true}).fill(id);await s.getByRole('button',{name:'Load supplier expense review',exact:true}).click();await wait(page,'Hosted review records loaded.');};
+  const matchForm=async(page,ids,result,convenience=false)=>{const s=supplier(page),form=s.locator('form').filter({has:page.getByRole('button',{name:'Propose supplier match',exact:true})});
+   if(convenience){await form.getByRole('button',{name:'Add selected vial receipt',exact:true}).click();await form.getByRole('button',{name:'Add latest received receipt',exact:true}).click();assert.deepEqual((await form.getByLabel('Existing receipt references (comma separated)',{exact:true}).inputValue()).split(',').sort(),ids.slice().sort());}
+   else await form.getByLabel('Existing receipt references (comma separated)',{exact:true}).fill(ids.join(','));
+   await form.getByLabel('Synthetic supplier match evidence reference',{exact:true}).fill('fixture-supplier-match-browser');
+   await form.getByLabel(review).check();await form.getByRole('button',{name:'Propose supplier match',exact:true}).click();await wait(page,result);
+  };
+  const supplierDecision=async(page,title,result)=>{const form=supplier(page).locator('form').filter({has:page.getByRole('button',{name:title,exact:true})});
+   await form.getByLabel('Synthetic supplier review evidence reference',{exact:true}).fill('fixture-supplier-match-'+title.toLowerCase().replaceAll(' ','-'));
+   await form.getByLabel(review).check();await form.getByRole('button',{name:title,exact:true}).click();await wait(page,result);
+  };
+  const success='Synthetic action saved.',conflict='Record changed or request conflicts. Refresh and review.',forbidden='This action is not permitted.',receiptIds=[firstReceipt,secondReceipt];
+  await selectExpense(owner,expense);
+  assert.match(await supplierCoverage(owner).innerText(),/Unmatched known receipt acquisitions: \$16\.00/);
+  await matchForm(owner,[firstReceipt],conflict);
+  await matchForm(owner,receiptIds,success,true);
+  await supplierDecision(owner,'Approve supplier match',forbidden);
+  await selectExpense(manager,duplicateExpense);await matchForm(manager,receiptIds,conflict);
+  await selectExpense(manager,expense);await supplierDecision(manager,'Reject supplier match',success);
+  await selectExpense(owner,expense);await matchForm(owner,receiptIds,success);
+  await selectExpense(manager,expense);await supplierDecision(manager,'Approve supplier match',success);
+  assert.match(await supplierCoverage(manager).innerText(),/Matched supplier expenses: \$16\.00/);
+  assert.match(await supplierCoverage(manager).innerText(),/Unmatched known receipt acquisitions: \$0\.00/);
+  assert.match(await supplier(manager).innerText(),/Match status: approved/);
+  await selectExpense(owner,expense);await supplierDecision(owner,'Propose supplier match release',success);
+  await supplierDecision(owner,'Approve supplier release',forbidden);
+  await selectExpense(manager,expense);await supplierDecision(manager,'Reject supplier release',success);
+  assert.match(await supplierCoverage(manager).innerText(),/Matched supplier expenses: \$16\.00/);
+  await supplierDecision(manager,'Propose supplier match release',success);
+  await selectExpense(owner,expense);await supplierDecision(owner,'Approve supplier release',success);
+  assert.match(await supplier(owner).innerText(),/Match status: released/);
+  assert.equal(await owner.locator('#medication-supplier-history tbody tr').count(),8);
+  assert.match(await supplierCoverage(owner).innerText(),/Matched supplier expenses: \$0\.00/);
+  assert.match(await supplierCoverage(owner).innerText(),/Unmatched known receipt acquisitions: \$16\.00/);
+  for(const page of [clinician,ma]){await go(page);assert.equal(await supplier(page).count(),0);assert.equal(await supplierCoverage(page).count(),0);const denied=await page.evaluate(async()=> (await fetch('/api/staff/medications/supplier/coverage',{credentials:'same-origin'})).status);assert.equal(denied,403);}
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_supplier_match_revisions')).rows[0].n,8);
+  const retained=(await db.query('SELECT result FROM oa_private.medication_supplier_match_revisions ORDER BY revision')).rows.map(r=>r.result);
+  assert.deepEqual(retained.map(r=>r.status),['pending','rejected','pending','approved','release_pending','approved','release_pending','released']);
+  assert.ok(retained.every(r=>r.amount_cents===1600&&r.additional_expense_cents===0&&r.payment_execution===false&&r.clinical_use_enabled===false&&r.receipt_ids.slice().sort().join(',')===receiptIds.slice().sort().join(',')));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,2);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,2);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_container_events')).rows[0].n,5);
+  await owner.locator('[data-view="overview"]').click();await wait(owner,'Hosted review records loaded.');
+  assert.match(await owner.locator('.medication-summary').innerText(),/Unmatched known receipt acquisitions: \$16\.00/);assert.match(await owner.locator('.medication-summary').innerText(),/Additional expense posted: \$0\.00/);
+  await go(owner);assert.equal(await supplier(owner).getByLabel('Existing supplier expense reference',{exact:true}).inputValue(),'');
+  for(const page of [owner,manager,clinician,ma])await layout(page);
+  console.log('Protected medication supplier review passed: '+width+'px, exact multi-line receipts, conflict and self-approval denial, independent rejection/approval and release, retained history, unmatched coverage, staff isolation and no duplicate posting.');
+
+
  }finally{await Promise.all(contexts.map(c=>c.close().catch(()=>{})));server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();}
 }

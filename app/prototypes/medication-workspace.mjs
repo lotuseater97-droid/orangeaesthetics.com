@@ -22,7 +22,7 @@ export function renderMedicationValuation(parent,report){
  pair(s,'As of',report.as_of);
  if(report.valuation===null)s.append(el('p','Valuation unavailable until discrepancies are resolved.'));
  else if(report.valuation){const v=report.valuation;table(s,['Value','Known subtotal','Complete total'],[['Acquisition',money(v.known_acquisition_cents),money(v.acquisition_cents)],['Simulated consumption',money(v.known_used_cents),money(v.used_cents)],['Physical waste',money(v.known_physical_waste_cents),money(v.physical_waste_cents)],['Inventory shortage',money(v.known_shortage_cents),money(v.shortage_cents)],['Remaining inventory',money(v.known_remaining_cents),money(v.remaining_cents)]]);pair(s,'Containers with unknown acquisition cost',v.unknown_cost_containers);}
- if(report.supplier_coverage){pair(s,'Matched supplier expenses',money(report.supplier_coverage.matched_expense_cents));}
+ if(report.supplier_coverage){const c=report.supplier_coverage;const coverage=el('div');coverage.append(el('h3','Supplier expense coverage (nonadditive)'));pair(coverage,'Matched supplier expenses',money(c.matched_expense_cents));pair(coverage,'Matched receipt acquisitions',money(c.matched_receipt_cents));pair(coverage,'Unmatched known receipt acquisitions',money(c.unmatched_known_receipt_cents));pair(coverage,'Unmatched existing supplier expenses',money(c.unmatched_expense_cents));pair(coverage,'Receipt containers with unknown cost',c.unknown_receipt_containers);pair(coverage,'Pending supplier reviews',c.pending_review_count);pair(coverage,'Invalid active matches requiring review',c.invalid_active_match_count);coverage.append(el('p','Matched expenses and matched receipt acquisitions describe the same evidence, not two expenses.','fine'));s.append(coverage);}
  if(Object.hasOwn(report,'additional_expense_cents'))pair(s,'Additional expense posted',money(report.additional_expense_cents));
  parent.append(s);
 }
@@ -189,7 +189,39 @@ function physicalCountReview(parent,v,qr,data,write,status){
  reviewHistory(s,'Retained physical shortage history','medication-count-history',data.records,'count');
 }
 
-export function renderMedicationWorkspace({parent,overview,catalog,recalls,identified,history,corrections,counts,code,receipt,role,write,read,status,selectCode,renderScanner}){
+
+function supplierReview(parent,selected,data,identified,receipt,write,status,selectExpense){
+ const s=section(parent,'Medication supplier expense reconciliation','medication-supplier-review');
+ s.append(el('p','Reconcile existing approved or paid IV inventory expenses against exact retained receipt lines. This review never creates a new expense, executes payment, changes stock or authorizes treatment. Review original synthetic invoice evidence before submitting.','fine'));
+ const selector=el('form'),expense=namedField(selector,'Existing supplier expense reference',{maxLength:36,value:selected??''});
+ selector.addEventListener('submit',e=>e.preventDefault());
+ selector.append(button('Load supplier expense review',()=>{try{if(!selector.reportValidity())return;selectExpense(uuid(expense.value));}catch{status('Enter an exact existing expense reference.');}}));s.append(selector);
+ if(!selected||!data){s.append(el('p','Select an existing expense reference to load its retained match history.','fine'));return;}
+ pair(s,'Selected expense',selected);
+ const current=data.records.at(-1);
+ if(current){
+  pair(s,'Match status',human(current.status));pair(s,'Current review revision',current.revision);pair(s,'Retained supplier reference',current.vendor_id);pair(s,'Retained matched amount',money(current.amount_cents));pair(s,'Retained receipt references',current.receipt_ids.join(', '));pair(s,'Proposer reference',current.proposer_id);pair(s,'Retained reason',current.reason_ref);
+ }else s.append(el('p','No retained match history for this reference. This does not verify that an expense exists or is eligible.','fine'));
+ if(!current||['released','rejected'].includes(current.status)){
+  const f=el('form'),receipts=namedField(f,'Existing receipt references (comma separated)',{maxLength:3699}),options=el('div');
+  f.append(options);
+  const add=(id,label)=>{if(!id)return;options.append(button(label,()=>{try{const valid=uuid(id),ids=receipts.value.trim()?receipts.value.split(',').map(v=>uuid(v.trim())):[];if(!ids.includes(valid)){if(ids.length>=100)throw Error('Too many references');receipts.value=[...ids,valid].join(',');receipts.dispatchEvent(new Event('input',{bubbles:true}));}}catch{status('Review exact receipt references before adding another.');}}));};
+  if(identified?.status==='container_found')add(identified.container.receipt_id,'Add selected vial receipt');
+  if(receipt?.receipt_id&&receipt.receipt_id!==identified?.container?.receipt_id)add(receipt.receipt_id,'Add latest received receipt');
+  const reason=namedField(f,'Synthetic supplier match evidence reference',{pattern:'fixture-supplier-match-[a-z0-9_-]{1,60}'}),check=reviewCurrentForm(f);
+  formAction(f,'Propose supplier match',check,status,()=>{const ids=receipts.value.split(',').map(v=>uuid(v.trim()));if(!ids.length||ids.length>100||new Set(ids).size!==ids.length)throw Error('Unique receipt references required');write(root+'supplier/change',{expense_id:selected,request_id:crypto.randomUUID(),expected_revision:current?.revision??0,action:'propose',receipt_ids:ids,reason_ref:fixtureRef(reason.value,'fixture-supplier-match-'),reviewed:true});});s.append(f);
+ }else if(['pending','approved','release_pending'].includes(current.status)){
+  const f=el('form');f.append(el('p',current.status==='approved'?'Propose a release of this exact retained match. Coverage is retained until a different authorized administrator approves the release.':'A different authorized administrator must independently decide this exact retained proposal. The server rechecks eligibility and the current revision.','fine'));
+  const reason=namedField(f,'Synthetic supplier review evidence reference',{pattern:'fixture-supplier-match-[a-z0-9_-]{1,60}'}),check=reviewCurrentForm(f);
+  const actions=current.status==='pending'?[['approve','Approve supplier match'],['reject','Reject supplier match']]:current.status==='approved'?[['propose_release','Propose supplier match release']]:[['approve_release','Approve supplier release'],['reject_release','Reject supplier release']];
+  for(const [action,title] of actions)formAction(f,title,check,status,()=>write(root+'supplier/change',{expense_id:selected,request_id:crypto.randomUUID(),expected_revision:current.revision,action,receipt_ids:current.receipt_ids,reason_ref:fixtureRef(reason.value,'fixture-supplier-match-'),reviewed:true}));s.append(f);
+ }
+ const h=el('div');h.id='medication-supplier-history';h.append(el('h3','Retained supplier reconciliation history'));
+ table(h,['Revision','Action','Status','Supplier','Amount','Receipt references','Reason','Actor','Proposer','Request','Recorded'],data.records.map(r=>[r.revision,human(r.action),human(r.status),r.vendor_id,money(r.amount_cents),r.receipt_ids.join(', '),r.reason_ref,r.actor_id,r.proposer_id,r.request_id,r.occurred_at]));
+ s.append(h);
+}
+
+export function renderMedicationWorkspace({parent,overview,catalog,recalls,identified,history,corrections,counts,supplierExpense,supplierHistory,code,receipt,role,write,read,status,selectCode,selectExpense,renderScanner}){
  const admin=['owner','manager'].includes(role);
  const s=section(parent,'Medication stock and alerts','medication-overview');
  s.append(el('p','Protected synthetic workspace. No actual administration, clinical clearance, real patient data or purchasing. Counts are containers; unlike medication units are never summed.','fine'));
@@ -204,7 +236,7 @@ export function renderMedicationWorkspace({parent,overview,catalog,recalls,ident
  else if(identified.status==='mapped_for_review'){pair(found,'Verified catalog match',identified.sku);pair(found,'Catalog revision',identified.revision);found.append(el('p','Mapping is for review only. No clinical authorization.','fine'));}
  else if(identified.status==='container_found'){
   const v=identified.container;pair(found,'Medication',v.sku);pair(found,'Label evidence',v.label_ref);pair(found,'Lot',v.lot);pair(found,'Expiration',v.expires_on);pair(found,'Beyond-use deadline',v.bud_at);pair(found,'Opened',v.opened_at);pair(found,'Reviewed discard deadline',v.discard_at);pair(found,'State',human(v.state));pair(found,'Hold reason',human(v.hold_reason));pair(found,'Remaining quantity',v.remaining_units+' '+v.unit);pair(found,'Used quantity (simulated)',v.used_units+' '+v.unit);pair(found,'Non-use loss quantity',v.wasted_units+' '+v.unit);pair(found,'Container revision',v.revision);
-  if(admin)pair(found,'Acquisition cost',money(v.acquisition_cost_cents));
+  if(admin){pair(found,'Acquisition cost',money(v.acquisition_cost_cents));pair(found,'Retained receipt reference',v.receipt_id);}
   lifecycle(found,v,role,code,write,status);found.append(el('h3','Retained container history'));
   table(found,['Revision','Action','State','Time','Event reference','Shortage quantity'],(history?.records??[]).map(r=>[r.revision,human(r.action),human(r.state),r.occurred_at,r.request_id,r.result?.inventory_loss_delta??'—']));
  }else found.append(el('p','Unresolved medication code. Verify the exact label manually. No stock action or clinical authorization.'));
@@ -213,5 +245,5 @@ export function renderMedicationWorkspace({parent,overview,catalog,recalls,ident
  const c=section(parent,'Medication catalog','medication-catalog');table(c,['Product','Revision','Review status','Label evidence','Unit'],catalog.records.map(r=>[r.sku,r.revision,human(r.status),r.evidence?.label_ref,r.evidence?.unit]));
  if(admin){receiving(parent,catalog,write,status);catalogReview(parent,catalog,write,read,status);}
  recallRegister(parent,catalog,recalls,admin,write,read,status,selectCode);
- if(admin)thresholdReview(parent,overview,catalog,write,read,status);
+ if(admin){thresholdReview(parent,overview,catalog,write,read,status);supplierReview(parent,supplierExpense,supplierHistory,identified,receipt,write,status,selectExpense);}
 }
