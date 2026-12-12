@@ -1,0 +1,142 @@
+name: Receptionist independent seventh original speech acquisition
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_public_seventh_split_acquisition.py'
+      - '.github/workflows/receptionist-public-seventh-split-acquisition.yml'
+  workflow_dispatch:
+concurrency:
+  group: receptionist-public-seventh-split-acquisition
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  human-asr:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [en, es]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU training, public corpus decoding and training-only phonetic frontend
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install 'numpy==2.2.6' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Test experimental ASR split and learned heads
+        run: python app/receptionist/oa_public_expansion_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-en-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-es-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-en
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-en-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-es
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-es-v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-expansion-receipt
+          run-id: 48773290604
+          github-token: ${{ github.token }}
+          path: /tmp/oa-increment-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-next-acquisition-receipt
+          run-id: 48776521000
+          github-token: ${{ github.token }}
+          path: /tmp/oa-second-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-third-acquisition-receipt
+          run-id: 48779729114
+          github-token: ${{ github.token }}
+          path: /tmp/oa-third-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-fourth-acquisition-receipt
+          run-id: 48783843111
+          github-token: ${{ github.token }}
+          path: /tmp/oa-fourth-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-fifth-acquisition-receipt
+          run-id: 48847309004
+          github-token: ${{ github.token }}
+          path: /tmp/oa-fifth-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-sixth-language-receipt-en
+          run-id: 48911107810
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sixth-en-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-sixth-language-receipt-es
+          run-id: 48911107810
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sixth-es-receipt
+      - name: Discover unused verified train recordings after independently accepted sixth receipts
+        run: python app/receptionist/oa_public_seventh_split_acquisition.py --public-human-asr-only --lang ${{ matrix.lang }} --prior /tmp/oa-human-prior --guided /tmp/oa-human-guided --sources app/receptionist/oa-human-sources.json --cache /tmp/oa-human-public-cache --pilot /tmp/oa-human-pilot --en_v4 /tmp/oa-human-en-v4 --es_v4 /tmp/oa-human-es-v4 --en_v5 /tmp/oa-human-en-v5 --es_v5 /tmp/oa-human-es-v5 --challenge_en /tmp/oa-human-challenge-en --challenge_es /tmp/oa-human-challenge-es --first_increment /tmp/oa-increment-receipt --second_increment /tmp/oa-second-receipt --third_increment /tmp/oa-third-receipt --fourth_increment /tmp/oa-fourth-receipt --fifth_increment /tmp/oa-fifth-receipt --sixth_en /tmp/oa-sixth-en-receipt --sixth_es /tmp/oa-sixth-es-receipt --out /tmp/oa-seventh-expansion
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-public-seventh-language-receipt-${{ matrix.lang }}
+          path: /tmp/oa-seventh-expansion/
+          retention-days: 14
