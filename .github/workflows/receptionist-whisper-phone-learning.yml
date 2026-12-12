@@ -1,0 +1,93 @@
+name: Receptionist native16 paired clean and telephone continuation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_whisper_phone_*.py'
+      - '.github/workflows/receptionist-whisper-phone-learning.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-whisper-phone-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  paired:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU libraries
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y libsndfile1 espeak-ng
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Test paired genuine learning and exact optimizer recovery
+        run: python app/receptionist/oa_whisper_phone_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-whisper-frontend-probe
+          run-id: 48948125204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-frontend-control
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-whisper-pilot-native16-training
+          run-id: 48950172618
+          github-token: ${{ github.token }}
+          path: /tmp/oa-native-parent
+      - name: Require exact clean feature replay and seal new telephone features
+        run: python app/receptionist/oa_whisper_phone_learning.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --control /tmp/oa-frontend-control --parent /tmp/oa-native-parent --cache /tmp/oa-phone-cache --store /tmp/oa-phone-store --out /tmp/oa-phone-learning --phase prepare
+      - name: Continue retained native16 optimizer on 256 paired updates
+        run: python app/receptionist/oa_whisper_phone_learning.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --control /tmp/oa-frontend-control --parent /tmp/oa-native-parent --cache /tmp/oa-phone-cache --store /tmp/oa-phone-store --out /tmp/oa-phone-learning --phase first
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-native16-phone-midpoint
+          path: /tmp/oa-phone-learning/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Restore exact next update and complete all paired original presentations
+        run: python app/receptionist/oa_whisper_phone_learning.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --control /tmp/oa-frontend-control --parent /tmp/oa-native-parent --cache /tmp/oa-phone-cache --store /tmp/oa-phone-store --out /tmp/oa-phone-learning --phase finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-native16-phone-training
+          path: /tmp/oa-phone-learning/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-human-challenge-es
+      - name: Frozen comparison on the identical retained human and clinic cohorts
+        run: python app/receptionist/oa_whisper_phone_learning.py --public-human-asr-only --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --control /tmp/oa-frontend-control --parent /tmp/oa-native-parent --cache /tmp/oa-phone-cache --store /tmp/oa-phone-store --out /tmp/oa-phone-learning --phase evaluate --challenge_en /tmp/oa-human-challenge-en --challenge_es /tmp/oa-human-challenge-es
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-native16-phone-evaluation
+          path: /tmp/oa-phone-learning/evaluation.json
+          retention-days: 14
+          if-no-files-found: warn
