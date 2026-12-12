@@ -1,5 +1,6 @@
 // Mandatory explicit integration suite in the isolated PostgreSQL CI jobs.
 // No opt-out/skip; requires a disposable service, never a hosted account.
+import './fixtures/portal-authorization-attempts-integration.mjs';
 import './fixtures/registered-iv-integration.mjs';
 import './fixtures/workforce-roster-integration.mjs';
 import './fixtures/workforce-calendar-integration.mjs';
