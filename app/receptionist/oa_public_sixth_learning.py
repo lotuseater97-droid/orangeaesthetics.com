@@ -145,10 +145,10 @@ def main():
     verify_state(a.masked/"weights.pt",MASK,a.masked/"checkpoint.pt",MASK_OPT,masked)
     lms=[]
     for l in LANGS:
-        lm=NeuralLM(len(pieces.table[l]));w,o,_=LM[l]
-        saved=verify_state(a.language/(l+"-weights.pt"),w,a.language/(l+"-checkpoint.pt"),o,lm)
+        language_model=NeuralLM(len(pieces.table[l]));w,o,_=LM[l]
+        saved=verify_state(a.language/(l+"-weights.pt"),w,a.language/(l+"-checkpoint.pt"),o,language_model)
         if saved["lang"]!=l or saved["subwordsSha256"]!=VOCAB or saved["sourceManifestSha256"]!=DATA:raise ValueError("Changed exact own language source")
-        lm.requires_grad_(True);lms.append(lm)
+        language_model.requires_grad_(True);lms.append(language_model)
     net=TransferJoint(retained,masked,lms)
     # Exact Adam moments retained in the existing groups; a new group is
     # appended for new fusion, CTC and sentence learning only.
