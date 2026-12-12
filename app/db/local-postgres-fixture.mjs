@@ -27,14 +27,15 @@ export function requireDisposableConfig(env=process.env){
  if(providerKeys.some(k=>env[k])||env.STRIPE_LIVEMODE==='true'||Object.keys(env).some(k=>/^PG(?:HOST|PORT|DATABASE|USER|PASSWORD|PASSFILE|SERVICE|OPTIONS|SSL|REQUIREPEER|CHANNELBINDING|GSS|TARGETSESSIONATTRS)/.test(k)&&env[k]))throw Error('Remove external/provider PostgreSQL configuration before local fixture');
  return Object.freeze({host:'127.0.0.1',port:55432,database:controlDatabase,user:adminUser,password:adminPassword,ssl:false,connectionTimeoutMillis:5000,statement_timeout:15000,query_timeout:20000,max:4});
 }
-const safeName=value=>{if(!/^oa_fixture_(?:db|owner|runtime|checkin|history|retail|time|business|businesswrite|ivreview|roster|calendar|medcatalog)_[a-f0-9]{24}$/.test(value))throw Error('Invalid generated fixture identity');return '"'+value+'"';};
+const safeName=value=>{if(!/^oa_fixture_(?:db|owner|runtime|checkin|history|retail|time|business|businesswrite|ivreview|roster|calendar|medcatalog|portalauth)_[a-f0-9]{24}$/.test(value))throw Error('Invalid generated fixture identity');return '"'+value+'"';};
 async function transaction(pool,work){
  const c=await pool.connect();let discard=false;
  try{await c.query('BEGIN');const result=await work(c);await c.query('COMMIT');return result;}
  catch(error){try{await c.query('ROLLBACK');}catch{discard=true;}throw error;}
  finally{c.release(discard);}
 }
-export async function startDisposablePostgres({env=process.env,schemaMode='local-demo',registeredIv=false,workforceRoster=false,workforceCalendar=false,medicationCatalog=false}={}){
+export async function startDisposablePostgres({env=process.env,schemaMode='local-demo',registeredIv=false,workforceRoster=false,workforceCalendar=false,medicationCatalog=false,portalAuth=false}={}){
+ if(typeof portalAuth!=='boolean'||portalAuth&&schemaMode!=='hosted-operational-candidate')throw Error('Explicit disposable portal authentication composition required');
  if(typeof medicationCatalog!=='boolean'||medicationCatalog&&schemaMode!=='hosted-operational-candidate')throw Error('Explicit disposable medication catalog required');
  if(typeof workforceCalendar!=='boolean'||workforceCalendar&&schemaMode!=='hosted-operational-candidate')throw Error('Explicit disposable combined workforce calendar required');
  if(typeof workforceRoster!=='boolean'||workforceRoster&&schemaMode!=='hosted-operational-candidate')throw Error('Explicit disposable combined workforce roster required');
@@ -43,11 +44,12 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
  if(!['local-demo','hosted-candidate','hosted-callback-candidate','hosted-schedule-candidate','hosted-checkin-candidate','hosted-membership-candidate','hosted-retail-candidate','hosted-time-candidate','hosted-operational-candidate'].includes(schemaMode))throw Error('Unknown disposable schema mode');
  const selectedPaths=schemaMode==='local-demo'?sqlPaths:schemaMode==='hosted-operational-candidate'?hostedOperationalPaths:schemaMode==='hosted-time-candidate'?hostedTimePaths:schemaMode==='hosted-retail-candidate'?hostedRetailPaths:['hosted-checkin-candidate','hosted-membership-candidate'].includes(schemaMode)?hostedCheckinPaths:schemaMode==='hosted-schedule-candidate'?hostedSchedulePaths:schemaMode==='hosted-callback-candidate'?hostedCallbackPaths:hostedCandidatePaths;
  const admin=new Pool(config);
+ let portalAuthRole,portalAuthPool,createdPortalAuth=false;
  let database,owner,runtimeRole,checkinRole,historyRole,retailRole,timeRole,businessRole,businessWriteRole,createdBusinessWrite=false,createdBusiness=false,createdTime=false,createdRetail=false,createdDatabase=false,createdOwner=false,createdRuntime=false,createdCheckin=false,createdHistory=false,pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,timePool,businessPool,businessWritePool,ivReviewRole,ivReviewPool,createdIvReview=false,rosterRole,rosterPool,createdRoster=false,calendarRole,calendarPool,createdCalendar=false,medicationCatalogRole,medicationCatalogPool,createdMedicationCatalog=false,closed=false;
  const close=async()=>{
   if(closed)return;closed=true;
   const errors=[];
-  for(const p of [pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,timePool,businessPool,businessWritePool,ivReviewPool,rosterPool,calendarPool,medicationCatalogPool])if(p)try{await p.end();}catch(e){errors.push(e);}
+  for(const p of [pool,inspectionPool,runtimePool,checkinPool,historyPool,retailPool,timePool,businessPool,businessWritePool,ivReviewPool,rosterPool,calendarPool,medicationCatalogPool,portalAuthPool])if(p)try{await p.end();}catch(e){errors.push(e);}
   if(createdDatabase)try{
    // pool.end() closes sockets, but server-side disconnect may still be in flight.
    // Never forcibly terminate a connection during ordinary fixture teardown.
@@ -62,6 +64,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
    const remaining=await admin.query('SELECT 1 FROM pg_database WHERE datname=$1',[database]);
    if(remaining.rows.length!==0)throw Error('Fixture database cleanup not confirmed');
   }catch(e){errors.push(e);}
+  if(createdPortalAuth)try{await admin.query('DROP ROLE '+safeName(portalAuthRole));const remaining=await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[portalAuthRole]);if(remaining.rows.length!==0)throw Error('Fixture portal authentication role cleanup not confirmed');}catch(e){errors.push(e);}
   if(createdMedicationCatalog)try{await admin.query('DROP ROLE '+safeName(medicationCatalogRole));}catch(e){errors.push(e);}
   if(createdCalendar)try{await admin.query('DROP ROLE '+safeName(calendarRole));}catch(e){errors.push(e);}
   if(createdRoster)try{await admin.query('DROP ROLE '+safeName(rosterRole));}catch(e){errors.push(e);}
@@ -150,6 +153,11 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
    await admin.query("CREATE ROLE "+safeName(medicationCatalogRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+medPassword+"'");createdMedicationCatalog=true;
    medicationCatalogPool=new Pool({...config,database,user:medicationCatalogRole,password:medPassword,max:4});
   }
+  if(portalAuth){
+   portalAuthRole='oa_fixture_portalauth_'+suffix;const authPassword=randomBytes(24).toString('hex');
+   await admin.query("CREATE ROLE "+safeName(portalAuthRole)+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD '"+authPassword+"'");createdPortalAuth=true;
+   portalAuthPool=new Pool({...config,database,user:portalAuthRole,password:authPassword,max:4});
+  }
   // Separate admin connection only for SET LOCAL ROLE negative browser tests.
   const asBrowserRole=async(role,work)=>{
    if(!['anon','authenticated'].includes(role)||typeof work!=='function')throw TypeError('Invalid fixture browser role');
@@ -160,7 +168,7 @@ export async function startDisposablePostgres({env=process.env,schemaMode='local
     return work((sql,values=[])=>client.query(sql,values));
    });
   };
-  const fixture=Object.freeze({mode:'disposable-postgres',schemaMode,database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close,...(runtimePool?{runtimePool,runtimeRole}:{}),...(checkinPool?{checkinPool,checkinRole}:{}),...(historyPool?{historyPool,historyRole}:{}),...(retailPool?{retailPool,retailRole}:{}),...(timePool?{timePool,timeRole}:{}),...(businessPool?{businessPool,businessRole}:{}) ,...(businessWritePool?{businessWritePool,businessWriteRole}:{}),...(ivReviewPool?{ivReviewPool,ivReviewRole}:{}),...(rosterPool?{rosterPool,rosterRole}:{}),...(calendarPool?{calendarPool,calendarRole}:{}),...(medicationCatalogPool?{medicationCatalogPool,medicationCatalogRole}:{})});
+  const fixture=Object.freeze({mode:'disposable-postgres',schemaMode,database,query:(sql,values=[])=>pool.query(sql,values),pool,migrate,asBrowserRole,close,...(runtimePool?{runtimePool,runtimeRole}:{}),...(checkinPool?{checkinPool,checkinRole}:{}),...(historyPool?{historyPool,historyRole}:{}),...(retailPool?{retailPool,retailRole}:{}),...(timePool?{timePool,timeRole}:{}),...(businessPool?{businessPool,businessRole}:{}) ,...(businessWritePool?{businessWritePool,businessWriteRole}:{}),...(ivReviewPool?{ivReviewPool,ivReviewRole}:{}),...(rosterPool?{rosterPool,rosterRole}:{}),...(calendarPool?{calendarPool,calendarRole}:{}),...(medicationCatalogPool?{medicationCatalogPool,medicationCatalogRole}:{}),...(portalAuthPool?{portalAuthPool,portalAuthRole}:{})});
   if(schemaMode==='local-demo')localFixtures.add(fixture);if(registeredIv)registeredIvFixtures.add(fixture);if(workforceRoster)workforceRosterFixtures.add(fixture);if(workforceCalendar)workforceCalendarFixtures.add(fixture);if(medicationCatalog)medicationCatalogFixtures.add(fixture);return fixture;
  }catch(error){try{await close();}catch(cleanup){throw new AggregateError([error,cleanup],'Fixture setup and teardown failed');}throw error;}
 }

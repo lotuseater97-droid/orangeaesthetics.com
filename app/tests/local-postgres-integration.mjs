@@ -3,6 +3,7 @@
 import './fixtures/portal-authorization-attempts-integration.mjs';
 import './fixtures/portal-sessions-integration.mjs';
 import './fixtures/hosted-oidc-session-integration.mjs';
+import './fixtures/hosted-oidc-portal-integration.mjs';
 import './fixtures/registered-iv-integration.mjs';
 import './fixtures/workforce-roster-integration.mjs';
 import './fixtures/workforce-calendar-integration.mjs';

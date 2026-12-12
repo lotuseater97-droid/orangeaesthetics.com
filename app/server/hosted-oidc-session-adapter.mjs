@@ -103,6 +103,7 @@ function build(options,synthetic,dependencies={}){
    (payload.at_hash===undefined||payload.at_hash===digest(accessToken).subarray(0,16).toString('base64url'));
  };
  return Object.freeze({
+  origin,authorizationOrigin:identity.origin,
   // The requested kind only chooses an IdP audience. No account role can
   // be assigned here. The canonical database still decides all authority.
   async begin(request,kind){
@@ -159,6 +160,7 @@ function build(options,synthetic,dependencies={}){
     const value=readCookie(request,sessionCookie);return value?await endHandle(digest(value)):false;
    }catch{return false;}
   },
+  clearAuthorizationCookie:()=>clear(attemptCookie),
   clearSessionCookie:()=>clear(sessionCookie)
  });
 }

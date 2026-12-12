@@ -30,3 +30,10 @@ test('authorization grant draft rejects implicit, mixed, unsafe and injection-sh
   assert.throws(()=>portalAuthorizationGrantPlan(bad),TypeError);
  }
 });
+
+test('composition rehearsal requires its own exact-suffix authentication login',()=>{
+ const plan={...rehearsal,mode:'disposable_composition_rehearsal',roleName:'oa_fixture_portalauth_'+suffix};
+ assert.ok(portalAuthorizationGrantPlan(plan).join('\n').includes(plan.roleName));
+ for(const roleName of [rehearsal.roleName,'oa_fixture_portalauth_'+'b'.repeat(24),'oa_fixture_checkin_'+suffix])assert.throws(()=>portalAuthorizationGrantPlan({...plan,roleName}),TypeError);
+ assert.throws(()=>portalAuthorizationGrantPlan({...plan,mode:'disposable_rehearsal'}),TypeError);
+});

@@ -8,8 +8,9 @@ const disposableDb=/^oa_fixture_db_([a-f0-9]{24})$/;
 export function portalAuthorizationGrantPlan({mode,database,roleName,organizationId}={}){
  const suffix=typeof database==='string'?disposableDb.exec(database)?.[1]:null;
  const rehearsal=mode==='disposable_rehearsal'&&!!suffix&&roleName==='oa_fixture_runtime_'+suffix;
+ const composition=mode==='disposable_composition_rehearsal'&&!!suffix&&roleName==='oa_fixture_portalauth_'+suffix;
  const staging=mode==='staging_design'&&typeof database==='string'&&stageDb.test(database)&&typeof roleName==='string'&&stageRole.test(roleName);
- if(!(rehearsal||staging)||typeof organizationId!=='string'||!uuid.test(organizationId))throw TypeError('Explicit dedicated authorization database, service login and clinic required');
+ if(!(rehearsal||composition||staging)||typeof organizationId!=='string'||!uuid.test(organizationId))throw TypeError('Explicit dedicated authorization database, service login and clinic required');
  const role='"'+roleName+'"',org="'"+organizationId+"'::uuid";
  return [
   "DO $review$ BEGIN\n"+

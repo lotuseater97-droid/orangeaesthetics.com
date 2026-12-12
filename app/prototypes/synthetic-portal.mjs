@@ -5,6 +5,7 @@ import {parseMedicationCode} from '/medication-code.mjs';
 import {createMedicationScanner} from '/medication-camera.mjs';
 import {renderMedicationWorkspace,renderMedicationValuation} from '/medication-workspace.mjs';
 const hostedReview=document.documentElement.dataset.mode==='hosted-review';
+const oidcEntrance=hostedReview&&document.documentElement.dataset.oidcEntrance==='true';
 let hostedViews=[],hostedDrafts=false,hostedRegisterWrites=false,hostedInvoiceReview=false,hostedMedication=false,medicationCode='',medicationReceipt=null,medicationSupplierExpense='';
 const $=id=>document.getElementById(id);
 const nav=$('workspace-nav'),content=$('content'),status=$('status'),login=$('login-panel'),workspace=$('workspace'),retry=$('retry-write');
@@ -1992,7 +1993,7 @@ $('member-login-form').addEventListener('submit',async event=>{
  finally{memberLock(false);if(stamp===epoch)busy=false;}
 });
 $('sign-out').addEventListener('click',async()=>{
- if(hostedReview){signout('Ending protected session…');try{const response=await fetch('/api/private/logout',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error'});if(!response.ok||(await response.json()).signed_out!==true)throw Error('Revocation unconfirmed');setStatus('Signed out. Protected session ended.');}catch{setStatus('Workspace cleared. Server session termination could not be confirmed; contact your session provider.');}return;}
+ if(hostedReview){signout('Ending protected session…');try{const response=await fetch('/api/private/logout',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error'});if(!response.ok||(await response.json()).signed_out!==true)throw Error('Revocation unconfirmed');setStatus('Signed out. Protected session ended.');if(oidcEntrance)location.replace('/login');}catch{setStatus('Workspace cleared. Server session termination could not be confirmed; contact your session provider.');}return;}
  const revoke=registeredMember?token:'';
  signout(revoke?'Signing out…':'Signed out.');
  if(revoke){
