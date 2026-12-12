@@ -734,7 +734,7 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
    await c.locator('form').first().getByLabel(review).check();await c.getByRole('button',{name:'Propose catalog evidence',exact:true}).click();await wait(owner,'Synthetic action saved.');
   };
   const pickCatalog=async page=>{await cat(page).getByLabel('Catalog record to review',{exact:true}).selectOption(reviewItem);};
-  const decideCatalog=async(page,title,result)=>{await pickCatalog(page);const c=cat(page);await c.locator('form').filter({has:c.getByRole('button',{name:title,exact:true})}).getByLabel(review).check();await c.getByRole('button',{name:title,exact:true}).click();await wait(page,result);};
+  const decideCatalog=async(page,title,result)=>{await pickCatalog(page);const c=cat(page);await c.locator('form').filter({has:page.getByRole('button',{name:title,exact:true})}).getByLabel(review).check();await c.getByRole('button',{name:title,exact:true}).click();await wait(page,result);};
   await go(owner);await proposeCatalog();
   await decideCatalog(owner,'Approve catalog proposal','This action is not permitted.');
   await identify(ma,reviewSku);assert.match(await ma.locator('#medication-identified').innerText(),/Unresolved medication code/);
@@ -746,8 +746,8 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
   await identify(ma,reviewSku);assert.match(await ma.locator('#medication-identified').innerText(),/Verified catalog match: FIXTURE-MED-REVIEW/);
   // Reorder decisions use the canonical current revision, and never post an expense or movement.
   const pickThreshold=async page=>{await threshold(page).getByLabel('Reorder threshold product',{exact:true}).selectOption(item);};
-  const proposeThreshold=async value=>{await pickThreshold(owner);const p=threshold(owner);await p.getByLabel('Proposed reorder threshold',{exact:true}).fill(String(value));await p.getByLabel('Synthetic threshold reason reference',{exact:true}).fill('fixture-threshold-browser');await p.locator('form').filter({has:p.getByRole('button',{name:'Propose reorder threshold',exact:true})}).getByLabel(review).check();await p.getByRole('button',{name:'Propose reorder threshold',exact:true}).click();await wait(owner,'Synthetic action saved.');};
-  const decideThreshold=async(page,title,result)=>{await pickThreshold(page);const p=threshold(page);await p.locator('form').filter({has:p.getByRole('button',{name:title,exact:true})}).getByLabel(review).check();await p.getByRole('button',{name:title,exact:true}).click();await wait(page,result);};
+  const proposeThreshold=async value=>{await pickThreshold(owner);const p=threshold(owner);await p.getByLabel('Proposed reorder threshold',{exact:true}).fill(String(value));await p.getByLabel('Synthetic threshold reason reference',{exact:true}).fill('fixture-threshold-browser');await p.locator('form').filter({has:owner.getByRole('button',{name:'Propose reorder threshold',exact:true})}).getByLabel(review).check();await p.getByRole('button',{name:'Propose reorder threshold',exact:true}).click();await wait(owner,'Synthetic action saved.');};
+  const decideThreshold=async(page,title,result)=>{await pickThreshold(page);const p=threshold(page);await p.locator('form').filter({has:page.getByRole('button',{name:title,exact:true})}).getByLabel(review).check();await p.getByRole('button',{name:title,exact:true}).click();await wait(page,result);};
   await go(owner);await proposeThreshold(3);await decideThreshold(owner,'Approve threshold proposal','This action is not permitted.');
   assert.equal((await db.query('SELECT reorder_threshold FROM public.oa_inventory_items WHERE id=$1',[item])).rows[0].reorder_threshold,1);
   await go(manager);await decideThreshold(manager,'Reject threshold proposal','Synthetic action saved.');
