@@ -98,7 +98,7 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords,
     if(!await authorizedOwner(headers,session))return json(res,403,'FORBIDDEN');
     if(method==='GET'){session.last=sessionNow();return adminPage(200);}
     if(method!=='POST')return json(res,405,'METHOD_NOT_ALLOWED');
-    if(!/^application\\/x-www-form-urlencoded(?:;|$)/i.test(headers.get('content-type')??''))return json(res,400,'VALIDATION');
+    if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(headers.get('content-type')??''))return json(res,400,'VALIDATION');
    }
    const accountPage=(status,message='',view=accountView,code='')=>answer(res,status,loginHtml(message,view,code),{'referrer-policy':['created','recovered','activated'].includes(view)?'no-referrer':'same-origin'});
    if(accountView&&!url.search){
