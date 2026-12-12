@@ -40,8 +40,9 @@ try{
   assert.equal(submitted.headers().location,'/portal');await p.waitForURL(origin+'/portal');
   await p.waitForFunction(()=>document.getElementById('status').textContent==='Hosted review records loaded.');
   const response=await p.request.get(origin+'/api/private/session');assert.equal(response.status(),200);
-  const session=await response.json();assert.equal(session.role,role==='member2'?'member':role);
-  assert.equal(session.registeredMember,['member','member2'].includes(role));
+  const session=await response.json();const isMember=['member','member2'].includes(role)||role.startsWith('demo-');
+  assert.equal(session.role,isMember?'member':role);
+  assert.equal(session.registeredMember,isMember);
   assert.ok(session.workspaces.length>0);
   const cookies=await c.cookies();assert.equal(cookies.length,1);assert.equal(cookies[0].httpOnly,true);assert.equal(cookies[0].secure,true);assert.equal(cookies[0].sameSite,'Strict');
   assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,'']);
@@ -156,11 +157,78 @@ try{
  assert.ok(roster.history.some(r=>r.staff_id===receptionistId&&r.result.roster_active===false));
  await member.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status);await member.c.close();await receptionist.c.close();
  await ownerContext.close();
+ // Actual local-only registration and recovery through the shared browser entrance.
+ const makePassword=()=>randomBytes(24).toString('base64url');
+ const formPost=(ctx,path,form)=>ctx.request.post(origin+path,{form,headers:{origin}});
+ const register=async(width,name)=>{
+  passwords[name]=makePassword();
+  const c=await context(width),p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));
+  await p.goto(origin+'/login');await p.getByRole('link',{name:'Create a fictional patient account',exact:true}).click();
+  await p.getByLabel('Fictional username',{exact:true}).fill(name);
+  await p.getByLabel('New review password',{exact:true}).fill(passwords[name]);
+  const [response]=await Promise.all([p.waitForResponse(r=>r.url()===origin+'/register'&&r.request().method()==='POST'),p.getByRole('button',{name:'Create patient account',exact:true}).click()]);
+  assert.equal(response.status(),201);assert.equal(response.headers()['referrer-policy'],'no-referrer');
+  const code=await p.locator('#recovery-code').innerText();assert.match(code,/^[A-Za-z0-9_-]{43}$/);
+  assert.equal(new URL(p.url()).search,'');assert.ok(!p.url().includes(code));
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,'']);
+  assert.equal((await c.request.get(origin+'/api/private/session')).status(),401);
+  await c.close();return code;
+ };
+ const firstName='demo-registration-a',secondName='demo-registration-b';
+ const originalCode=await register(1280,firstName),otherCode=await register(375,secondName);
+ assert.notEqual(originalCode,otherCode);
+ assert.equal((await formPost(anonymous,'/register',{username:firstName,password:makePassword()})).status(),409);
+ assert.equal((await formPost(anonymous,'/register',{username:'owner',password:makePassword()})).status(),400);
+ assert.equal((await formPost(anonymous,'/register',{username:'demo-escalation',password:makePassword(),role:'owner'})).status(),400);
+ assert.equal((await anonymous.request.post(origin+'/register',{form:{username:'demo-cross-site',password:makePassword()},headers:{origin:'https://foreign.example.invalid'}})).status(),403);
+ const first=await signIn(firstName,1280),second=await signIn(secondName,375),duplicate=await signIn(firstName,375);
+ for(const person of [first,second,duplicate]){
+  const {dashboard}=await (await person.p.request.get(origin+'/api/member/dashboard')).json();
+  assert.equal(dashboard.appointments.length,0);assert.equal(dashboard.orders.length,0);
+  await denied(await person.p.request.get(origin+'/api/owner/membership-review'));
+ }
+ const retainedRequest=await post(first.p,'/api/member/service-requests/create',{service_code:'laser',callback_phone:'202-555-0102',request_id:crypto.randomUUID()});
+ assert.equal(retainedRequest.status(),200);const {request:createdRequest}=await retainedRequest.json();
+ const otherRequests=await second.p.request.get(origin+'/api/member/service-requests');assert.equal(otherRequests.status(),200);
+ assert.equal((await otherRequests.json()).requests.records.length,0);
+ const oldQr=await post(first.p,'/api/member/check-in/issue',{});assert.equal(oldQr.status(),200);
+ const {credential:oldCredential}=await oldQr.json();
+ const previousPassword=passwords[firstName],newPassword=makePassword();
+ const recoveryContext=await context(375),recoveryPage=await recoveryContext.newPage();recoveryPage.on('pageerror',e=>errors.push(e.message));
+ await recoveryPage.goto(origin+'/login');await recoveryPage.getByRole('link',{name:'Recover a patient account',exact:true}).click();
+ await recoveryPage.getByLabel('Fictional username',{exact:true}).fill(firstName);
+ await recoveryPage.getByLabel('One-time recovery code',{exact:true}).fill(originalCode);
+ await recoveryPage.getByLabel('New review password',{exact:true}).fill(newPassword);
+ const [recoveryResponse]=await Promise.all([recoveryPage.waitForResponse(r=>r.url()===origin+'/recover'&&r.request().method()==='POST'),recoveryPage.getByRole('button',{name:'Reset patient password',exact:true}).click()]);
+ assert.equal(recoveryResponse.status(),200);assert.equal(recoveryResponse.headers()['referrer-policy'],'no-referrer');
+ const nextCode=await recoveryPage.locator('#recovery-code').innerText();assert.match(nextCode,/^[A-Za-z0-9_-]{43}$/);assert.notEqual(nextCode,originalCode);
+ assert.equal(new URL(recoveryPage.url()).search,'');assert.ok(!recoveryPage.url().includes(nextCode));
+ assert.deepEqual(await recoveryPage.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,'']);
+ assert.equal((await recoveryContext.request.get(origin+'/api/private/session')).status(),401);
+ for(const person of [first,duplicate]){
+  assert.equal((await person.p.request.get(origin+'/api/private/session')).status(),401);
+  assert.equal((await person.p.request.get(origin+'/api/member/dashboard')).status(),401);
+  await person.c.close();
+ }
+ const scanManager=await signIn('manager',375);
+ const staleQr=await post(scanManager.p,'/api/staff/check-in/scan',{token:oldCredential.token});assert.ok([401,403,404,409].includes(staleQr.status()));
+ assert.equal((await formPost(anonymous,'/recover',{username:firstName,recovery:originalCode,password:makePassword()})).status(),401);
+ assert.equal((await formPost(anonymous,'/recover',{username:secondName,recovery:nextCode,password:makePassword()})).status(),401);
+ assert.equal((await formPost(anonymous,'/recover',{username:'owner',recovery:nextCode,password:makePassword()})).status(),400);
+ assert.equal((await formPost(anonymous,'/login',{username:firstName,password:previousPassword})).status(),401);
+ passwords[firstName]=newPassword;
+ const recovered=await signIn(firstName,375),saved=await recovered.p.request.get(origin+'/api/member/service-requests');
+ assert.equal(saved.status(),200);assert.equal((await saved.json()).requests.records.find(r=>r.id===createdRequest.id).status,'new');
+ assert.equal((await second.p.request.get(origin+'/api/private/session')).status(),200);
+ for(const person of [recovered,second,scanManager]){assert.equal(await person.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);await person.c.close();}
+ await recoveryContext.close();
  const expired=await signIn('member',375);clockOffset=31*60*1000;
  assert.equal((await expired.p.request.get(origin+'/api/private/session')).status(),401);
  assert.equal((await expired.p.request.get(origin+'/api/member/dashboard')).status(),401);await expired.c.close();
- for(let i=0;i<5;i++){const response=await anonymous.request.post(origin+'/login',{form:{username:'owner',password:'incorrect-review-password'},headers:{origin}});assert.equal(response.status(),401);}
+ // One old-password rejection above plus four incorrect owner passwords is the unchanged five-failure limit.
+ for(let i=0;i<4;i++){const response=await anonymous.request.post(origin+'/login',{form:{username:'owner',password:'incorrect-review-password'},headers:{origin}});assert.equal(response.status(),401);}
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner},headers:{origin}})).status(),429);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- console.log('Unified local review launcher passed: actual restricted PostgreSQL, one HTTPS login, desktop/mobile owner, manager, clinician, MA, receptionist and two separate members; receptionist explicit permission isolation, own employee records, callback, QR arrival, retained offboarding and revoked access; prior patient, medication and session safeguards.');
+ console.log('Unified local review launcher passed: actual restricted PostgreSQL, one HTTPS login, desktop/mobile owner, manager, clinician, MA, receptionist and two separate members; receptionist explicit permission isolation, own employee records, callback, QR arrival, retained offboarding and revoked access; prior patient, medication and session safeguards; actual fictional registration and one-time recovery, canonical session and QR revocation, replay and privilege denial.');
 }finally{await browser?.close();await runtime?.close();await rm(temp,{recursive:true,force:true});}
