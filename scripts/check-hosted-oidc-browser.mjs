@@ -85,6 +85,24 @@ async function scenario(tls,width,group){
   };
   const adapter=createSyntheticOidcSessionAdapter(config,{keySet,fetchToken});
   portal=await createHostedOidcPortal({mode:'review_candidate',adapter,application});
+  // Playwright's APIRequestContext is a separate Node HTTP client and
+  // does not use Chromium's host resolver. Probe via real Chromium tabs
+  // instead, including while the login document has script-free CSP.
+  // Verify the actual outgoing cookie so denial cannot be a false positive
+  // caused by a missing Strict cookie or the absence of a replayed handle.
+  const browserGet=async(p,path)=>{
+   const c=p.context(),probe=await c.newPage();
+   try{
+    await probe.goto(origin+'/login',{waitUntil:'domcontentloaded'});
+    const expected=(await c.cookies(origin)).map(x=>x.name+'='+x.value).sort();
+    const response=await probe.goto(origin+path,{waitUntil:'domcontentloaded'});
+    assert.ok(response);assert.equal(response.url(),origin+path);
+    const sent=(await response.request().allHeaders()).cookie??'';
+    assert.deepEqual(sent.split(';').map(x=>x.trim()).filter(Boolean).sort(),expected,'Browser GET must transmit exactly the current portal cookies');
+    const status=response.status(),body=await response.text();
+    return {status:()=>status,json:async()=>JSON.parse(body)};
+   }finally{await probe.close();}
+  };
   const open=async(subject,{bad=false}={})=>{
    const kind=subject.startsWith('member')?'member':'workforce';
    const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900},serviceWorkers:'block'});
@@ -110,8 +128,8 @@ async function scenario(tls,width,group){
    const p=await c.newPage();p.on('pageerror',()=>errors.push('Browser script error'));
    await p.goto(origin+'/');await p.getByRole('heading',{name:'Welcome back',exact:true}).waitFor();
    assert.equal(p.url(),origin+'/login');await responsive(p);
-   assert.equal((await p.request.get(origin+'/api/private/session')).status(),401);
-   assert.equal((await p.request.get(origin+'/portal.mjs')).status(),401);
+   assert.equal((await browserGet(p,'/api/private/session')).status(),401);
+   assert.equal((await browserGet(p,'/portal.mjs')).status(),401);
    const [start]=await Promise.all([p.waitForResponse(r=>r.url()===origin+'/auth/start'&&r.request().method()==='POST'),p.getByRole('button',{name:kind==='member'?'Patient sign in':'Staff sign in',exact:true}).click()]);
    assert.equal(start.status(),303,'Actual browser form must start authorization');
    assert.equal((await start.request().allHeaders()).origin,origin,'Strict same-origin POST proof');
@@ -127,7 +145,7 @@ async function scenario(tls,width,group){
    assert.equal(callback.headers().location,origin+(bad?'/login?status=retry':'/auth/complete'));
    if(bad){
     await p.waitForURL(origin+'/login?status=retry');await p.getByRole('alert').waitFor();
-    assert.deepEqual(await c.cookies(origin),[]);assert.equal((await p.request.get(origin+'/api/private/session')).status(),401);
+    assert.deepEqual(await c.cookies(origin),[]);assert.equal((await browserGet(p,'/api/private/session')).status(),401);
     await c.close();return null;
    }
    await p.waitForURL(origin+'/auth/complete');await p.getByRole('heading',{name:'Continue to your portal',exact:true}).waitFor();await responsive(p);
@@ -137,19 +155,19 @@ async function scenario(tls,width,group){
    assert.equal(continued.status(),200);assert.equal((await continued.request().allHeaders())['sec-fetch-site'],'same-origin');
    await p.waitForURL(origin+'/portal');await loaded(p);await responsive(p);
    assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,'']);
-   const response=await p.request.get(origin+'/api/private/session');assert.equal(response.status(),200);
+   const response=await browserGet(p,'/api/private/session');assert.equal(response.status(),200);
    const session=await response.json(),role=kind==='member'?'member':subject;
    assert.equal(session.role,role);assert.equal(session.registeredMember,kind==='member');
    assert.deepEqual(await p.locator('#workspace-nav button').evaluateAll(nodes=>nodes.map(n=>n.dataset.view)),session.workspaces);
    const html=await p.content();
    for(const token of tokens){assert.ok(!html.includes(token));assert.ok(!JSON.stringify(session).includes(token));}
-   if(role!=='owner')assert.ok([401,403].includes((await p.request.get(origin+'/api/owner/membership-review')).status()));
+   if(role!=='owner')assert.ok([401,403].includes((await browserGet(p,'/api/owner/membership-review')).status()));
    if(kind==='member'){
     assert.equal(await p.locator('[data-view="staffCheckin"]').count(),0);
-    const dashboard=await p.request.get(origin+'/api/member/dashboard');assert.equal(dashboard.status(),200);
+    const dashboard=await browserGet(p,'/api/member/dashboard');assert.equal(dashboard.status(),200);
     assert.equal((await dashboard.json()).dashboard.appointments.length,subject==='member'?1:0);
    }else{
-    assert.equal((await p.request.get(origin+'/api/member/dashboard')).status(),401);
+    assert.equal((await browserGet(p,'/api/member/dashboard')).status(),401);
    }
    return {c,p,session,cookie};
   };
@@ -159,8 +177,8 @@ async function scenario(tls,width,group){
    assert.equal(response.status(),200);
    assert.deepEqual(await response.json(),{signed_out:true});
    await p.waitForURL(origin+'/login');await p.getByRole('heading',{name:'Welcome back',exact:true}).waitFor();
-   assert.deepEqual(await c.cookies(origin),[]);assert.equal((await p.request.get(origin+'/api/private/session')).status(),401);
-   await c.addCookies([cookie]);assert.equal((await p.request.get(origin+'/api/private/session')).status(),401);
+   assert.deepEqual(await c.cookies(origin),[]);assert.equal((await browserGet(p,'/api/private/session')).status(),401);
+   await c.addCookies([cookie]);assert.equal((await browserGet(p,'/api/private/session')).status(),401);
    await c.close();
   };
   if(group==='qr'){
