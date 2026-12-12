@@ -165,6 +165,9 @@ test('protected medication HTTP transport uses canonical services, reviewed oper
  const s=await post('receive',owner,rp),m=await post('receive',manager,mp);assert.deepEqual(await post('receive',owner,rp),s);
  const [single,quarantine]=s.containers.map(v=>v.qr),[multi,held]=m.containers.map(v=>v.qr);assert.equal(new Set([single,quarantine,multi,held]).size,4);
  const stock=await post('container',ma,{qr:single});assert.equal(stock.container.remaining_units,10000);assert.equal(stock.clinical_use_enabled,false);assert.equal(Object.hasOwn(stock.container,'acquisition_cost_cents'),false);
+ assert.equal(Object.hasOwn(stock.container,'qr_matrix'),false);assert.equal(Object.hasOwn((await post('container',clinician,{qr:single})).container,'qr_matrix'),false);
+ for(const c of [...s.containers,...m.containers]){assert.equal(c.qr_matrix.length,33);assert.ok(c.qr_matrix.every(row=>/^[01]{33}$/.test(row)));assert.deepEqual((await post('container',owner,{qr:c.qr})).container.qr_matrix,c.qr_matrix);assert.deepEqual((await post('identify',manager,{code:c.qr})).container.qr_matrix,c.qr_matrix);}
+ assert.equal(new Set([...s.containers,...m.containers].map(c=>c.qr_matrix.join(''))).size,4);
  assert.equal((await post('identify',clinician,{code:single})).status,'container_found');
  const ev=(qr,action,revision,patch={})=>({qr,action,expected_revision:revision,request_id:randomUUID(),quantity_units:null,unit:null,discard_at:null,policy_ref:null,session_ref:null,reason_ref:'fixture-event-http',reviewed:true,...patch});
  const open=qr=>ev(qr,'open',0,{discard_at:new Date(at+60000).toISOString(),policy_ref:'fixture-policy-http',session_ref:'fixture-session-http'});

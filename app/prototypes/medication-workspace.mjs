@@ -1,3 +1,5 @@
+import {drawCheckinQr} from '/checkin-camera.mjs';
+import {parseMedicationCode} from '/medication-code.mjs';
 // Synthetic protected medication workspace. Only canonical server responses identify stock.
 // No persisted browser data, actual administration, clinical clearance or automatic writes.
 const root='/api/staff/medications/';
@@ -221,6 +223,21 @@ function supplierReview(parent,selected,data,identified,receipt,write,status,sel
  s.append(h);
 }
 
+
+function previewVialLabel(parent,code,matrix,status){
+ if(!CSS.supports('selector(:has(*))')){status('Isolated label printing is unavailable in this browser. Use a supported browser.');return;}
+ if(parseMedicationCode(code).kind!=='clinic_vial'){status('Verified vial identity required.');return;}
+ const canvas=el('canvas');canvas.setAttribute('role','img');canvas.setAttribute('aria-label','QR code for the selected synthetic medication vial');
+ try{drawCheckinQr(canvas,matrix);}catch{status('Verified label matrix unavailable. Review the vial again.');return;}
+ parent.querySelector('#medication-print-sheet')?.remove();
+ const s=el('section','','panel medication-panel medication-label-preview');s.id='medication-print-sheet';s.tabIndex=-1;
+ const controls=el('div','','medication-label-controls');controls.append(el('h2','Individual vial label preview'),el('p','Synthetic label only. Suggested 50 × 30 mm stock; verify printer size, margins and legibility locally. Never cover the original manufacturer label, concentration, lot, expiration or instructions. A QR code only identifies a retained container.','fine'));
+ const label=el('div','','medication-label');label.append(canvas);
+ const text=el('div','','medication-label-text');text.append(el('strong','SYNTHETIC — NOT FOR CLINICAL USE'),el('span',code,'medication-label-code'));label.append(text);
+ controls.append(button('Print this vial label',()=>{if(!s.isConnected||parent.querySelector('#medication-print-sheet')!==s)return;try{window.print();}catch{status('Browser printing unavailable. Review the label.');}}),button('Close label preview',()=>s.remove()));
+ s.append(controls,label);parent.prepend(s);s.focus();s.scrollIntoView({block:'start'});
+}
+
 export function renderMedicationWorkspace({parent,overview,catalog,recalls,identified,history,corrections,counts,supplierExpense,supplierHistory,code,receipt,role,write,read,status,selectCode,selectExpense,renderScanner}){
  const admin=['owner','manager'].includes(role);
  const s=section(parent,'Medication stock and alerts','medication-overview');
@@ -236,12 +253,12 @@ export function renderMedicationWorkspace({parent,overview,catalog,recalls,ident
  else if(identified.status==='mapped_for_review'){pair(found,'Verified catalog match',identified.sku);pair(found,'Catalog revision',identified.revision);found.append(el('p','Mapping is for review only. No clinical authorization.','fine'));}
  else if(identified.status==='container_found'){
   const v=identified.container;pair(found,'Medication',v.sku);pair(found,'Label evidence',v.label_ref);pair(found,'Lot',v.lot);pair(found,'Expiration',v.expires_on);pair(found,'Beyond-use deadline',v.bud_at);pair(found,'Opened',v.opened_at);pair(found,'Reviewed discard deadline',v.discard_at);pair(found,'State',human(v.state));pair(found,'Hold reason',human(v.hold_reason));pair(found,'Remaining quantity',v.remaining_units+' '+v.unit);pair(found,'Used quantity (simulated)',v.used_units+' '+v.unit);pair(found,'Non-use loss quantity',v.wasted_units+' '+v.unit);pair(found,'Container revision',v.revision);
-  if(admin){pair(found,'Acquisition cost',money(v.acquisition_cost_cents));pair(found,'Retained receipt reference',v.receipt_id);}
+  if(admin){pair(found,'Acquisition cost',money(v.acquisition_cost_cents));pair(found,'Retained receipt reference',v.receipt_id);if(v.qr_matrix)found.append(button('Preview retained vial label',()=>previewVialLabel(parent,code,v.qr_matrix,status)));}
   lifecycle(found,v,role,code,write,status);found.append(el('h3','Retained container history'));
   table(found,['Revision','Action','State','Time','Event reference','Shortage quantity'],(history?.records??[]).map(r=>[r.revision,human(r.action),human(r.state),r.occurred_at,r.request_id,r.result?.inventory_loss_delta??'—']));
  }else found.append(el('p','Unresolved medication code. Verify the exact label manually. No stock action or clinical authorization.'));
  if(admin&&identified?.status==='container_found'&&corrections&&counts){correctionReview(parent,identified.container,code,history,corrections,write,status);physicalCountReview(parent,identified.container,code,counts,write,status);}
- if(receipt&&admin){const r=section(parent,'Saved receipt and individual vial codes','medication-receipt');pair(r,'Receipt reference',receipt.receipt_id);pair(r,'Lot',receipt.lot);r.append(el('p','Each code identifies a single synthetic container. No clinical authorization.','fine'));table(r,['Individual vial code','Position','Review'],receipt.containers.map(v=>[v.qr,v.position,button('Review vial '+v.position,()=>selectCode(v.qr))]));}
+ if(receipt&&admin){const r=section(parent,'Saved receipt and individual vial codes','medication-receipt');pair(r,'Receipt reference',receipt.receipt_id);pair(r,'Lot',receipt.lot);r.append(el('p','Each code identifies a single synthetic container. No clinical authorization.','fine'));table(r,['Individual vial code','Position','Review','Label'],receipt.containers.map(v=>[v.qr,v.position,button('Review vial '+v.position,()=>selectCode(v.qr)),v.qr_matrix?button('Preview label for vial '+v.position,()=>previewVialLabel(parent,v.qr,v.qr_matrix,status)):'Unavailable']));}
  const c=section(parent,'Medication catalog','medication-catalog');table(c,['Product','Revision','Review status','Label evidence','Unit'],catalog.records.map(r=>[r.sku,r.revision,human(r.status),r.evidence?.label_ref,r.evidence?.unit]));
  if(admin){receiving(parent,catalog,write,status);catalogReview(parent,catalog,write,read,status);}
  recallRegister(parent,catalog,recalls,admin,write,read,status,selectCode);

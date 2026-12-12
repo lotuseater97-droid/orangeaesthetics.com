@@ -2,6 +2,7 @@
 import {isDisposableMedicationCatalogPostgres} from '../db/local-postgres-fixture.mjs';
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {parseMedicationCode} from './medication-code.mjs';
+import {encodeMedicationVialQr} from './local-checkin-qr.mjs';
 import {BusinessError} from './business-api.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -34,7 +35,8 @@ export function createHostedMedicationReceiving({db,organizationId,allowSyntheti
    const result=(await q('SELECT oa_private.receive_medication_containers($1,$2,$3,$4,$5,$6,$7::date,$8::timestamptz,$9,$10::jsonb,$11,$12,$13) AS result',[actor.user_id,p.item_id,p.request_id,p.catalog_revision,p.receipt_ref,p.lot,p.expires_on,p.bud_at,p.storage_ref,JSON.stringify(p.serials),p.total_cost_cents,p.expense_id,at])).rows[0]?.result;
    if(!result||typeof result!=='object')throw new BusinessError('INTERNAL','Medication receipt unavailable');
    if(result.error)throw new BusinessError(['VALIDATION','CONFLICT','FORBIDDEN','NOT_FOUND'].includes(result.error)?result.error:'INTERNAL','Medication receipt held for review');
-   return result;
+   // Presentation evidence only, derived deterministically from each retained identity.
+   return {...result,containers:result.containers.map(v=>({...v,qr_matrix:encodeMedicationVialQr(v.qr)}))};
   });
  }
  async function lookupContainer(actor,raw){
@@ -46,7 +48,7 @@ export function createHostedMedicationReceiving({db,organizationId,allowSyntheti
    if(rows.length!==1)return {status:'unresolved'};
    const {acquisition_cost_cents,used_cost_cents,wasted_cost_cents,...v}=rows[0],at=new Date(now());if(!Number.isFinite(+at))invalid();
    const expired=Date.parse(v.hold_at)<=+at;
-   return {status:'container_found',container:{...v,...(admin.includes(actor.role)?{acquisition_cost_cents,used_cost_cents,wasted_cost_cents}:{}),hold_reason:['depleted','discarded','missing'].includes(v.state)?v.state:v.lot_recalled?'lot_recalled':['expired','quarantined','recalled'].includes(v.state)?v.state:expired?(v.opened_at?'expiry_bud_or_in_use':'expiry_or_bud'):v.catalog_current!==true?'catalog_changed':'clinical_use_disabled'},mode:'synthetic_test',clinical_use_enabled:false};
+   return {status:'container_found',container:{...v,...(admin.includes(actor.role)?{acquisition_cost_cents,used_cost_cents,wasted_cost_cents,qr_matrix:encodeMedicationVialQr('oam1_'+v.vial_id)}:{}),hold_reason:['depleted','discarded','missing'].includes(v.state)?v.state:v.lot_recalled?'lot_recalled':['expired','quarantined','recalled'].includes(v.state)?v.state:expired?(v.opened_at?'expiry_bud_or_in_use':'expiry_or_bud'):v.catalog_current!==true?'catalog_changed':'clinical_use_disabled'},mode:'synthetic_test',clinical_use_enabled:false};
   });
  }
  return Object.freeze({receive,lookupContainer});

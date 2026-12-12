@@ -715,6 +715,18 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
   await r.getByRole('button',{name:'Receive reviewed containers'}).click();await wait(owner,'Review the invented medication evidence first.');
   await r.getByLabel(review).check();await r.getByRole('button',{name:'Receive reviewed containers'}).click();await wait(owner,'Synthetic action saved.');
   const receipt=owner.locator('#medication-receipt');assert.equal(await receipt.getByRole('button',{name:'Review vial 1'}).count(),1);const code=(await receipt.locator('tbody tr td').first().innerText()).trim();assert.match(code,/^oam1_/);
+
+  // One verified receipt label, then a retained reprint after leaving and re-entering the workspace.
+  const preview=page=>page.locator('#medication-print-sheet');
+  const decodeLabel=page=>page.evaluate(async()=>{const canvas=document.querySelector('#medication-print-sheet canvas'),ctx=canvas.getContext('2d'),{default:decode}=await import('/checkin-decoder.mjs');return decode(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,{inversionAttempts:'dontInvert'})?.data;});
+  await owner.locator('#medication-receipt').getByRole('button',{name:'Preview label for vial 1',exact:true}).click();
+  assert.equal(await decodeLabel(owner),code);assert.match(await preview(owner).innerText(),/SYNTHETIC — NOT FOR CLINICAL USE/);await layout(owner);
+  await owner.evaluate(()=>{window.__fixturePrintCount=0;window.print=()=>{window.__fixturePrintCount++;};});
+  await preview(owner).getByRole('button',{name:'Print this vial label',exact:true}).click();assert.equal(await owner.evaluate(()=>window.__fixturePrintCount),1);
+  await owner.emulateMedia({media:'print'});
+  assert.equal(await owner.evaluate(()=>{const visible=e=>getComputedStyle(e).display!=='none';return visible(document.querySelector('#medication-print-sheet .medication-label'))&&!visible(document.querySelector('#medication-overview'))&&!visible(document.querySelector('.medication-label-controls'))&&!visible(document.querySelector('aside'))&&!visible(document.querySelector('.banner'))&&!visible(document.querySelector('#status'))&&[...document.querySelector('#content').children].filter(visible).every(e=>e.id==='medication-print-sheet');}),true);
+  const printed=await owner.pdf({width:'50mm',height:'30mm',margin:{top:0,right:0,bottom:0,left:0},printBackground:true});assert.equal(printed.subarray(0,5).toString(),'%PDF-');assert.ok(printed.length>1000);
+  await owner.emulateMedia({media:'screen'});await preview(owner).getByRole('button',{name:'Close label preview',exact:true}).click();assert.equal(await preview(owner).count(),0);
   await receipt.getByRole('button',{name:'Review vial 1'}).click();await wait(owner,'Hosted review records loaded.');assert.match(await owner.locator('#medication-identified').innerText(),/Remaining quantity: 10000 microliter/);
   await identify(ma,code);assert.doesNotMatch(await ma.locator('#medication-identified').innerText(),/Acquisition cost/);assert.equal(await ma.locator('.medication-lifecycle-form').count(),0);
   await identify(clinician,code);let life=clinician.locator('.medication-lifecycle-form');await life.getByRole('combobox',{name:/^Inventory action/}).selectOption('open');await life.getByLabel('Reviewed discard deadline (UTC)').fill(new Date(at+60000).toISOString());await life.getByLabel('Synthetic opening policy reference').fill('fixture-policy-browser');await life.getByLabel('Synthetic session reference').fill('fixture-session-browser');await life.getByLabel('Synthetic event reason reference').fill('fixture-event-browser');await life.getByLabel(review).check();await life.getByRole('button',{name:'Save reviewed inventory action'}).click();await wait(clinician,'Synthetic action saved.');
@@ -892,6 +904,17 @@ async function checkMedicationWorkspace({width,browser,tls,output,errors,externa
   await go(owner);assert.equal(await supplier(owner).getByLabel('Existing supplier expense reference',{exact:true}).inputValue(),'');
   for(const page of [owner,manager,clinician,ma])await layout(page);
   console.log('Protected medication supplier review passed: '+width+'px, exact multi-line receipts, conflict and self-approval denial, independent rejection/approval and release, retained history, unmatched coverage, staff isolation and no duplicate posting.');
+
+  // Reprint only a current protected lookup; preview and code do not persist after navigation.
+  await identify(manager,code);await manager.locator('#medication-identified').getByRole('button',{name:'Preview retained vial label',exact:true}).click();assert.equal(await decodeLabel(manager),code);await layout(manager);
+  await go(manager);assert.equal(await preview(manager).count(),0);
+  for(const page of [clinician,ma]){await identify(page,code);assert.equal(await page.getByRole('button',{name:'Preview retained vial label',exact:true}).count(),0);assert.equal(await preview(page).count(),0);}
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_inventory_movements')).rows[0].n,2);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM oa_private.medication_container_events')).rows[0].n,5);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_expenses')).rows[0].n,2);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM public.oa_payments')).rows[0].n,0);
+  console.log('Protected medication vial labels passed: '+width+'px, exact local QR decode, explicit print, isolated Chromium print rendering, retained reprint, role denial and no new stock or financial events.');
+
 
 
  }finally{await Promise.all(contexts.map(c=>c.close().catch(()=>{})));server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await db.close();}

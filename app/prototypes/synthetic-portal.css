@@ -26,3 +26,21 @@ form{display:grid;gap:10px;max-width:600px}label{font-weight:600;font-size:13px}
 
 /* Protected synthetic medication workspace. */
 .medication-panel,.medication-summary{overflow-wrap:anywhere;min-width:0}.medication-panel form{max-width:640px}.medication-panel form label{display:grid;gap:5px}.medication-panel form .guest-optin{display:flex;gap:10px}.medication-panel form label[hidden]{display:none}.medication-panel form button{white-space:normal}.medication-summary{border-top:1px solid var(--line);margin-top:18px;padding-top:12px}.medication-panel .table-scroll{max-width:100%}.medication-panel p{margin:7px 0}.medication-panel input,.medication-panel select{max-width:100%}
+
+/* One selected opaque vial label; no other portal data on the print surface. */
+.medication-label-preview{min-width:0}.medication-label-controls button{margin:8px 8px 8px 0}.medication-label{box-sizing:border-box;width:50mm;max-width:100%;height:30mm;display:grid;grid-template-columns:24mm minmax(0,1fr);align-items:center;gap:1mm;padding:1mm;background:white;color:black;border:1px solid #aeb8b3;overflow:hidden;break-inside:avoid}.medication-label canvas{display:block;width:24mm;height:24mm;max-width:100%;image-rendering:pixelated;background:white}.medication-label-text{display:grid;gap:1mm;min-width:0;line-height:1.15;font:6pt/1.2 system-ui,sans-serif;overflow-wrap:anywhere}.medication-label-text strong{font-size:6.5pt}.medication-label-code{font:5.5pt/1.15 monospace;overflow-wrap:anywhere;word-break:break-all}
+@media print{
+ body:has(#medication-print-sheet){margin:0!important;padding:0!important;background:white!important;color:black!important}
+ body:has(#medication-print-sheet) > :not(.shell),
+ body:has(#medication-print-sheet) .shell > :not(main),
+ body:has(#medication-print-sheet) main > :not(#workspace),
+ body:has(#medication-print-sheet) #workspace > :not(#content),
+ body:has(#medication-print-sheet) #content > :not(#medication-print-sheet),
+ #medication-print-sheet .medication-label-controls{display:none!important}
+ body:has(#medication-print-sheet) .shell,
+ body:has(#medication-print-sheet) main,
+ body:has(#medication-print-sheet) #workspace,
+ body:has(#medication-print-sheet) #content,
+ #medication-print-sheet{display:block!important;width:auto!important;min-height:0!important;max-width:none!important;padding:0!important;margin:0!important;border:0!important;background:white!important;box-shadow:none!important}
+ #medication-print-sheet .medication-label{width:50mm!important;max-width:none!important;height:30mm!important;margin:0!important;border:0!important;print-color-adjust:exact;-webkit-print-color-adjust:exact;break-inside:avoid}
+}
