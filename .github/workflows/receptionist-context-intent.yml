@@ -1,0 +1,160 @@
+name: Receptionist independent word-sequence intent diagnostic
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_context_intent_*'
+      - '.github/workflows/receptionist-context-intent.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test app/receptionist/tests/own-dialogue-v4.test.mjs app/receptionist/tests/own-context-regional.test.mjs app/receptionist/tests/own-context-guard.test.mjs app/receptionist/tests/own-context-hypothetical.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-language-v4-model
+          run-id: 48517709358
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v3-model
+          run-id: 48741755903
+          github-token: ${{ github.token }}
+          path: /tmp/oa-preferred
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v9-data
+          run-id: 48771311837
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v9-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-v9-model
+          run-id: 48771311837
+          github-token: ${{ github.token }}
+          path: /tmp/oa-v9
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-family-data
+          run-id: 48777198258
+          github-token: ${{ github.token }}
+          path: /tmp/oa-order-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-family-model
+          run-id: 48777198258
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prior-order
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-hypothetical-data
+          run-id: 48779522196
+          github-token: ${{ github.token }}
+          path: /tmp/oa-hypothetical-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-hypothetical-model
+          run-id: 48779522196
+          github-token: ${{ github.token }}
+          path: /tmp/oa-hypothetical-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-selectivity-data
+          run-id: 48784211579
+          github-token: ${{ github.token }}
+          path: /tmp/oa-selectivity-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-selectivity-model
+          run-id: 48784211579
+          github-token: ${{ github.token }}
+          path: /tmp/oa-selectivity-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-hard-replay-data
+          run-id: 48847890226
+          github-token: ${{ github.token }}
+          path: /tmp/oa-hard-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-hard-replay-model
+          run-id: 48847890226
+          github-token: ${{ github.token }}
+          path: /tmp/oa-hard-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-veto-data
+          run-id: 48852787382
+          github-token: ${{ github.token }}
+          path: /tmp/oa-veto-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-veto-model
+          run-id: 48852787382
+          github-token: ${{ github.token }}
+          path: /tmp/oa-veto-model
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-sequence-data
+          run-id: 48911571193
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sequence-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-sequence-model
+          run-id: 48911571193
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sequence-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-sequence2-data
+          run-id: 48938533468
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sequence2-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-sequence2-model
+          run-id: 48938533468
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sequence2-model
+      - name: Seal separate new held families and retained evaluation inventory before learning
+        run: node app/receptionist/oa_context_intent_eval.mjs --prepare-synthetic /tmp/oa-v4 /tmp/oa-preferred /tmp/oa-v9 /tmp/oa-v9-data /tmp/oa-prior-order /tmp/oa-order-data /tmp/oa-hypothetical-data /tmp/oa-selectivity-data /tmp/oa-hard-model /tmp/oa-hard-data /tmp/oa-veto-data /tmp/oa-veto-model /tmp/oa-sequence-data /tmp/oa-sequence-parent /tmp/oa-sequence2-data /tmp/oa-sequence2-model /tmp/oa-intent-held /tmp/oa-intent-model
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-context-intent-held
+          path: /tmp/oa-intent-held/
+          retention-days: 14
+      - name: Install CPU numeric learning libraries
+        run: |
+          python -m pip install 'numpy==2.2.6'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - name: Learn independent word-sequence classifier from pinned training data only
+        run: |
+          mkdir /tmp/oa-intent-train-only
+          cp /tmp/oa-sequence2-data/train.json /tmp/oa-sequence2-data/pairs.json /tmp/oa-intent-train-only/
+          python app/receptionist/oa_context_intent_learn.py --synthetic --mode train --data /tmp/oa-intent-train-only --out /tmp/oa-intent-model
+      - name: Independently score frozen model
+        run: python app/receptionist/oa_context_intent_learn.py --synthetic --mode score --held /tmp/oa-intent-held --out /tmp/oa-intent-model
+      - name: Compare unchanged diagnostic guard and every retained model
+        run: node app/receptionist/oa_context_intent_eval.mjs --compare-synthetic /tmp/oa-v4 /tmp/oa-preferred /tmp/oa-v9 /tmp/oa-v9-data /tmp/oa-prior-order /tmp/oa-order-data /tmp/oa-hypothetical-data /tmp/oa-selectivity-data /tmp/oa-hard-model /tmp/oa-hard-data /tmp/oa-veto-data /tmp/oa-veto-model /tmp/oa-sequence-data /tmp/oa-sequence-parent /tmp/oa-sequence2-data /tmp/oa-sequence2-model /tmp/oa-intent-held /tmp/oa-intent-model
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-context-intent-model
+          path: /tmp/oa-intent-model/
+          retention-days: 14
+          if-no-files-found: warn
