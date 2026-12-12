@@ -16,7 +16,7 @@ import {createPostgresTransactionRunner} from '../../lib/postgres-transaction-ru
 import {businessLocalTime} from '../../lib/business-local-time.mjs';
 const u=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const i=Object.freeze({org:u(1),other:u(2),owner:u(3),clinician:u(5),ma:u(6),contact:u(10),a1:u(50),room:u(60)});
-export async function seedHostedOperationalFixture({db,allowedOrigin,at=Date.now(),browserWindows=false,publicIntake=false,businessRecords=false,businessDrafts=false,invoiceReview=false,memberCart=false,guestRetail=false,membershipPeriods=false,memberOrders=false,registeredIv=false,workforceRoster=false,workforceCoverage=false}={}){
+export async function seedHostedOperationalFixture({db,allowedOrigin,at=Date.now(),browserWindows=false,publicIntake=false,businessRecords=false,businessDrafts=false,invoiceReview=false,memberCart=false,guestRetail=false,membershipPeriods=false,memberOrders=false,registeredIv=false,workforceRoster=false,workforceCoverage=false,browserIdentityOrigin=null}={}){
  if(typeof workforceCoverage!=='boolean'||workforceCoverage&&(!workforceRoster||!db?.calendarRole))throw Error('Dedicated combined workforce coverage fixture required');
  if(typeof workforceRoster!=='boolean'||workforceRoster&&!db?.rosterRole)throw Error('Dedicated workforce roster fixture required');
  if(typeof registeredIv!=='boolean'||registeredIv&&(!memberOrders||!db?.ivReviewRole))throw Error('Dedicated registered IV review fixture required');
@@ -25,7 +25,15 @@ export async function seedHostedOperationalFixture({db,allowedOrigin,at=Date.now
  if(invoiceReview&&!businessDrafts)throw Error('Invoice review requires draft writer');
  if(db?.mode!=='disposable-postgres'||db.schemaMode!=='hosted-operational-candidate'||!/^oa_fixture_[a-z0-9_]+$/.test(db.database??''))throw Error('Dedicated disposable combined fixture required');
  if(businessDrafts&&!businessRecords)throw Error('Draft review requires business records');
- const q=db.query,issuer='https://identity.example.invalid',memberId=u(300),catalog=u(301),sku='neocutis_bio_serum_firm_30ml';
+ // The optional browser-only issuer uses the same dedicated disposable auth
+ // fixture and an exact fictional HTTPS host with a valid nondefault port.
+ // It must never be used to seed an external provider or existing database.
+ if(browserIdentityOrigin!==null){
+  if(!db.portalAuthPool||!/^https:\/\/identity\.example\.invalid:[1-9]\d{0,4}$/.test(browserIdentityOrigin))throw Error('Dedicated fictional browser issuer required');
+  const u=new URL(browserIdentityOrigin);
+  if(u.origin!==browserIdentityOrigin||!u.port)throw Error('Dedicated fictional browser issuer required');
+ }
+ const q=db.query,issuer=browserIdentityOrigin??'https://identity.example.invalid',memberId=u(300),catalog=u(301),sku='neocutis_bio_serum_firm_30ml';
  const {publicKey,privateKey}=await generateKeyPair('RS256');
  const issue=(sub,aud='workforce',mfa=true,sid)=>new SignJWT({amr:mfa?['pwd','mfa']:['pwd'],...(sid?{sid}:{}),role:'owner',organization_id:i.other}).setProtectedHeader({alg:'RS256'}).setSubject(sub).setIssuer(issuer).setAudience(aud).setIssuedAt().setExpirationTime('10m').sign(privateKey);
  await q("INSERT INTO public.oa_organizations(id,name) VALUES($1,'Synthetic clinic'),($2,'Other clinic')",[i.org,i.other]);

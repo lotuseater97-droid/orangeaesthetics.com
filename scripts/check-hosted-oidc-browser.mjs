@@ -1,7 +1,7 @@
 // Actual Chromium synthetic OIDC acceptance, CI only. No deployed listener,
-// real IdP or credentials. The portal uses actual loopback HTTPS; Playwright
-// fulfills only the fictional .invalid IdP navigation and all other origins
-// are blocked. TLS trust exception is confined to these generated test contexts.
+// real IdP or credentials. Two exact fictional hosts share an ephemeral
+// loopback HTTPS listener; both browser navigations are actual network requests.
+// All other origins are blocked. TLS exception applies only to these test contexts.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:https';
 import {execFileSync} from 'node:child_process';
@@ -20,7 +20,7 @@ import {createSyntheticOidcSessionAdapter} from '../app/server/hosted-oidc-sessi
 import {createHostedOidcPortal} from '../app/server/hosted-oidc-portal.mjs';
 
 // Distinct registrable sites are required for actual SameSite cookie proof.
-const host='preview.orange-review.invalid',issuer='https://identity.example.invalid';
+const host='preview.orange-review.invalid',identityHost='identity.example.invalid';
 const hash=x=>createHash('sha256').update(x).digest();
 const escaped=x=>x.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const loaded=p=>p.waitForFunction(()=>document.getElementById('status')?.textContent==='Hosted review records loaded.');
@@ -28,18 +28,40 @@ const responsive=async p=>assert.ok(await p.evaluate(()=>document.documentElemen
 const temp=await mkdtemp(join(tmpdir(),'oa-oidc-browser-'));
 let browser;
 async function scenario(tls,width,group){
- let db,server,portal,origin;
+ let db,server,portal,origin,issuer,plannedIdentity=null;
  const contexts=[],errors=[],external=[],tokens=new Set(),pending=new Map();
- const audit={starts:0,callbacks:0,exchanges:0};
+ const audit={starts:0,callbacks:0,exchanges:0,providerVisits:0};
  try{
   db=await startDisposablePostgres({schemaMode:'hosted-operational-candidate',portalAuth:true});
   // The bridge is test-only, exact loopback Host, bounded input, no trusted
   // forwarding headers, and does not replace browser Origin/cookie metadata.
   server=createServer({...tls,minVersion:'TLSv1.2',requestTimeout:15000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
    try{
-    if(!portal||req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(origin).host||!req.url?.startsWith('/')||req.url.startsWith('//')||req.url.includes('\\')||req.url.length>8192||Object.keys(req.headers).some(k=>k==='forwarded'||k.startsWith('x-forwarded-'))){res.writeHead(403);res.end();return;}
-    const url=new URL(origin+req.url);
-    if(url.origin!==origin){res.writeHead(403);res.end();return;}
+    if(!portal||req.socket.remoteAddress!=='127.0.0.1'||![new URL(origin).host,new URL(issuer).host].includes(req.headers.host)||!req.url?.startsWith('/')||req.url.startsWith('//')||req.url.includes('\\')||req.url.length>8192||Object.keys(req.headers).some(k=>k==='forwarded'||k.startsWith('x-forwarded-'))){res.writeHead(403);res.end();return;}
+    const isProvider=req.headers.host===new URL(issuer).host;
+    const targetOrigin=isProvider?issuer:origin,url=new URL(targetOrigin+req.url);
+    if(url.origin!==targetOrigin){res.writeHead(403);res.end();return;}
+    if(isProvider){
+     // Real cross-site HTTPS navigation; no dependence on Playwright intercepting
+     // a redirect. The synthetic identity is selected solely by this harness.
+     if(url.pathname!=='/authorize'||req.method!=='GET'){res.writeHead(404);res.end();return;}
+     const planned=plannedIdentity,params=url.searchParams;
+     assert.ok(planned,'Unexpected fictional provider navigation');
+     assert.ok(!req.headers.cookie,'Portal host-only cookies must not reach IdP');
+     assert.equal(params.get('client_id'),config.clientId);
+     assert.equal(params.get('audience'),planned.kind);
+     assert.equal(params.get('redirect_uri'),origin+'/auth/callback');
+     assert.equal(params.get('response_type'),'code');
+     assert.equal(params.get('code_challenge_method'),'S256');
+     for(const field of ['state','nonce','code_challenge'])assert.ok(params.getAll(field).length===1&&/^[A-Za-z0-9_-]{43}$/.test(params.get(field)),'Invalid fictional authorization '+field);
+     const code=randomBytes(24).toString('base64url');
+     pending.set(code,{...planned,challenge:params.get('code_challenge'),nonce:params.get('nonce')});
+     plannedIdentity=null;audit.providerVisits++;
+     const callback=origin+'/auth/callback?'+new URLSearchParams({code,state:params.get('state'),iss:issuer});
+     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'"});
+     res.end('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fictional identity provider</title></head><body><h1>Fictional identity provider</h1><p>Browser rehearsal only. No real MFA.</p><a href="'+escaped(callback)+'">Continue fictional sign in</a></body></html>');
+     return;
+    }
     let size=0;const parts=[];
     for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413);res.end();return;}parts.push(chunk);}
     if(url.pathname==='/auth/start')audit.starts++;
@@ -53,7 +75,9 @@ async function scenario(tls,width,group){
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',()=>{server.off('error',reject);resolve();});});
   origin='https://'+host+':'+server.address().port;
-  const f=await seedHostedOperationalFixture({db,allowedOrigin:origin});
+  issuer='https://'+identityHost+':'+server.address().port;
+  const f=await seedHostedOperationalFixture({db,allowedOrigin:origin,browserIdentityOrigin:issuer});
+  assert.equal(f.issuer,issuer);
   const q=db.query,tx=createPostgresTransactionRunner({pool:db.pool}),org=f.ids.org;
   const receptionist=randomUUID(),member2=randomUUID(),contact2=randomUUID();
   await q("INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,'receptionist',true)",[receptionist,issuer]);
@@ -107,22 +131,13 @@ async function scenario(tls,width,group){
    const kind=subject.startsWith('member')?'member':'workforce';
    const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900},serviceWorkers:'block'});
    contexts.push(c);
-   let identityVisits=0;
+   const visitsBefore=audit.providerVisits;
+   // The resolver denies all other hostnames, including redirect targets.
+   // Observe actual browser requests as well as direct Playwright routing.
+   c.on('request',request=>{const u=new URL(request.url());if(![origin,issuer].includes(u.origin))external.push(request.resourceType());});
    await c.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
-    if(url.origin===origin)return route.continue();
-    if(url.origin===issuer&&url.pathname==='/authorize'&&request.isNavigationRequest()&&request.method()==='GET'){
-     identityVisits++;
-     const params=url.searchParams;
-     assert.equal(params.get('client_id'),config.clientId);assert.equal(params.get('audience'),kind);assert.equal(params.get('redirect_uri'),origin+'/auth/callback');
-     assert.equal(params.get('response_type'),'code');assert.equal(params.get('code_challenge_method'),'S256');
-     assert.match(params.get('state'),/^[A-Za-z0-9_-]{43}$/);assert.match(params.get('nonce'),/^[A-Za-z0-9_-]{43}$/);assert.match(params.get('code_challenge'),/^[A-Za-z0-9_-]{43}$/);
-     assert.ok(!(await request.allHeaders()).cookie,'Portal host-only cookies must not reach IdP');
-     const code=randomBytes(24).toString('base64url');
-     pending.set(code,{subject,kind,bad,challenge:params.get('code_challenge'),nonce:params.get('nonce')});
-     const callback=origin+'/auth/callback?'+new URLSearchParams({code,state:params.get('state'),iss:issuer});
-     return route.fulfill({status:200,contentType:'text/html; charset=utf-8',headers:{'cache-control':'no-store','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'"},body:'<!doctype html><html lang="en"><title>Fictional identity provider</title><h1>Fictional identity provider</h1><p>Browser rehearsal only. No real MFA.</p><a href="'+escaped(callback)+'">Continue fictional sign in</a></html>'});
-    }
+    if([origin,issuer].includes(url.origin))return route.continue();
     external.push(request.resourceType());return route.abort();
    });
    const p=await c.newPage();p.on('pageerror',()=>errors.push('Browser script error'));
@@ -130,11 +145,16 @@ async function scenario(tls,width,group){
    assert.equal(p.url(),origin+'/login');await responsive(p);
    assert.equal((await browserGet(p,'/api/private/session')).status(),401);
    assert.equal((await browserGet(p,'/portal.mjs')).status(),401);
+   assert.equal(plannedIdentity,null);plannedIdentity={subject,kind,bad};
    const [start]=await Promise.all([p.waitForResponse(r=>r.url()===origin+'/auth/start'&&r.request().method()==='POST'),p.getByRole('button',{name:kind==='member'?'Patient sign in':'Staff sign in',exact:true}).click()]);
    assert.equal(start.status(),303,'Actual browser form must start authorization');
    assert.equal((await start.request().allHeaders()).origin,origin,'Strict same-origin POST proof');
-   await p.getByRole('heading',{name:'Fictional identity provider',exact:true}).waitFor();
-   assert.equal(new URL(p.url()).origin,issuer);assert.equal(identityVisits,1);
+   try{await p.getByRole('heading',{name:'Fictional identity provider',exact:true}).waitFor();}catch(e){
+    // Redacted diagnostic: no query, state, code, cookie or token values.
+    let stage='other';try{const u=new URL(p.url());stage=u.origin===issuer?'provider':u.origin===origin?'portal':'other';}catch{}
+    console.error('Fictional provider navigation failed: '+stage+'; provider visits='+audit.providerVisits+'; bridge errors='+errors.length);throw e;
+   }
+   assert.equal(new URL(p.url()).origin,issuer);assert.equal(audit.providerVisits,visitsBefore+1);
    const transient=await c.cookies(origin);
    assert.equal(transient.length,1);assert.equal(transient[0].name,'__Host-oa-staging-auth');assert.equal(transient[0].httpOnly,true);assert.equal(transient[0].secure,true);assert.equal(transient[0].sameSite,'Lax');assert.equal(transient[0].domain,host);assert.equal(transient[0].path,'/');
    const [callback]=await Promise.all([p.waitForResponse(r=>new URL(r.url()).origin===origin&&new URL(r.url()).pathname==='/auth/callback'),p.getByRole('link',{name:'Continue fictional sign in',exact:true}).click()]);
@@ -207,12 +227,12 @@ async function scenario(tls,width,group){
    assert.equal(retired.revocation_reason,'logout');assert.equal(retired.token_ciphertext,null);
    await logout(reception);await logout(owner);
    await open('owner',{bad:true});
-   assert.equal(audit.starts,4);assert.equal(audit.callbacks,4);assert.equal(audit.exchanges,4);
+   assert.equal(audit.starts,4);assert.equal(audit.callbacks,4);assert.equal(audit.exchanges,4);assert.equal(audit.providerVisits,4);
   }else{
    for(const subject of ['manager','clinician','ma','member-other']){const account=await open(subject);await logout(account);}
-   assert.equal(audit.starts,4);assert.equal(audit.callbacks,4);assert.equal(audit.exchanges,4);
+   assert.equal(audit.starts,4);assert.equal(audit.callbacks,4);assert.equal(audit.exchanges,4);assert.equal(audit.providerVisits,4);
   }
-  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.equal(pending.size,0);
+  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.equal(pending.size,0);assert.equal(plannedIdentity,null);
   console.log('Synthetic OIDC Chromium '+width+'px '+group+': passed');
  }finally{
   for(const c of contexts)await c.close();
@@ -221,9 +241,9 @@ async function scenario(tls,width,group){
  }
 }
 try{
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(temp,'key.pem'),'-out',join(temp,'cert.pem'),'-days','1','-subj','/CN='+host,'-addext','subjectAltName=DNS:'+host],{stdio:'ignore'});
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(temp,'key.pem'),'-out',join(temp,'cert.pem'),'-days','1','-subj','/CN='+host,'-addext','subjectAltName=DNS:'+host+',DNS:'+identityHost],{stdio:'ignore'});
  const tls={key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))};
- browser=await chromium.launch({args:['--host-resolver-rules=MAP '+host+' 127.0.0.1','--no-proxy-server','--disable-background-networking']});
+ browser=await chromium.launch({args:['--host-resolver-rules=MAP '+host+' 127.0.0.1, MAP '+identityHost+' 127.0.0.1, MAP * ~NOTFOUND','--no-proxy-server','--disable-background-networking']});
  for(const width of [1280,375])for(const group of ['qr','other-roles'])await scenario(tls,width,group);
  console.log('Hosted OIDC Chromium acceptance passed: all six canonical roles, two fictional members, desktop/mobile, cross-site binding, Strict cookie, confirmed logout, stale handle and QR replay denial, missing MFA claim rejection. No real provider or physical camera proof.');
 }finally{if(browser)await browser.close();await rm(temp,{recursive:true,force:true});}
