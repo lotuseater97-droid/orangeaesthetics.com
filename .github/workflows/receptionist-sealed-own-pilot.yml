@@ -1,0 +1,126 @@
+name: Receptionist sealed feature joint continuation and frozen CTC
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_sealed_own_pilot.py'
+      - '.github/workflows/receptionist-sealed-own-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-sealed-own-pilot
+  cancel-in-progress: false
+jobs:
+  joint:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sealed-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sealed-parent
+      - name: Verify decoder migration control
+        run: python app/receptionist/oa_joint_capacity_migration.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-exact-training-features
+          run-id: 49036553071
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sealed-features
+      - name: Verify all exact training-only files and migrate the 512-step joint optimizer
+        run: python app/receptionist/oa_sealed_own_pilot.py --public-human-asr-only --pilot /tmp/oa-sealed-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-sealed-parent --archive /tmp/oa-sealed-features --out /tmp/oa-sealed-out --kind joint --phase prepare
+      - name: Continue original joint optimizer for 256 updates
+        run: python app/receptionist/oa_sealed_own_pilot.py --public-human-asr-only --pilot /tmp/oa-sealed-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-sealed-parent --archive /tmp/oa-sealed-features --out /tmp/oa-sealed-out --kind joint --phase first
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-sealed-own-joint-midpoint
+          path: /tmp/oa-sealed-out/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Restore exact interrupted next step and complete all 6152 original recordings
+        run: python app/receptionist/oa_sealed_own_pilot.py --public-human-asr-only --pilot /tmp/oa-sealed-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-sealed-parent --archive /tmp/oa-sealed-features --out /tmp/oa-sealed-out --kind joint --phase finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-sealed-own-joint-training
+          path: /tmp/oa-sealed-out/
+          retention-days: 14
+          if-no-files-found: warn
+  frozen-ctc:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sealed-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sealed-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-exact-held-features-evaluation-only
+          run-id: 49036553071
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sealed-features
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-frozen-evaluation
+          run-id: 48952412102
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sealed-baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-human-pilot-ctc-training
+          run-id: 48952973694
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sealed-ctc
+      - name: Verify all held-only feature identities and score completed frozen CTC
+        run: python app/receptionist/oa_sealed_own_pilot.py --public-human-asr-only --pilot /tmp/oa-sealed-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-sealed-parent --archive /tmp/oa-sealed-features --out /tmp/oa-sealed-out --kind ctc --phase evaluate --checkpoint-sha dd55efc971efb86e4f20584a35ca6e24dc961da501610ac801776849221a56e2 --candidate /tmp/oa-sealed-ctc --baseline /tmp/oa-sealed-baseline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-sealed-own-ctc-evaluation
+          path: /tmp/oa-sealed-out/
+          retention-days: 14
+          if-no-files-found: warn
