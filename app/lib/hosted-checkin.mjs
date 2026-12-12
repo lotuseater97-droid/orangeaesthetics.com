@@ -18,7 +18,7 @@ export function createHostedCheckin(config={}){
  const run=createPostgresTransactionRunner({pool}),attempts=[];
  function limit(){const at=now();while(attempts.length&&attempts[0]<=at-60000)attempts.shift();if(attempts.length>=120)fail('RATE_LIMIT','Too many check-in attempts');attempts.push(at);}
  function staff(actor){
-  if(actor?.organization_id!==org||actor.active!==true||actor.mfaVerified!==true||!uuid.test(actor.user_id??'')||!['owner','manager','clinician','ma'].includes(actor.role))fail('FORBIDDEN','Verified staff required');
+  if(actor?.organization_id!==org||actor.active!==true||actor.mfaVerified!==true||!uuid.test(actor.user_id??'')||!['owner','manager','clinician','ma','receptionist'].includes(actor.role))fail('FORBIDDEN','Verified staff required');
   return actor.user_id;
  }
  function member(actor){

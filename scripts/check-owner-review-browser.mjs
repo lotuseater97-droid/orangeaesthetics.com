@@ -12,7 +12,7 @@ let runtime,browser;
 try{
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(temp,'key.pem'),'-out',join(temp,'cert.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],{stdio:'ignore'});
  const tls={key:await readFile(join(temp,'key.pem')),cert:await readFile(join(temp,'cert.pem'))};
- const passwords=Object.fromEntries(['owner','manager','clinician','ma','member','member2'].map(r=>[r,randomBytes(24).toString('base64url')]));
+ const passwords=Object.fromEntries(['owner','manager','clinician','ma','receptionist','member','member2'].map(r=>[r,randomBytes(24).toString('base64url')]));
  await assert.rejects(()=>startOwnerReview({env:{OA_DISPOSABLE_POSTGRES:'1'},tls,passwords,port:0}),/Explicit local owner review/);
  await assert.rejects(()=>startOwnerReview({env:{OA_OWNER_REVIEW:'1',OA_DISPOSABLE_POSTGRES:'1',DATABASE_URL:'blocked'},tls,passwords,port:0}),/Remove external/);
  await assert.rejects(()=>startOwnerReview({env:{OA_OWNER_REVIEW:'1',OA_DISPOSABLE_POSTGRES:'1'},tls,passwords:{owner:'short'},port:0}),/Distinct temporary/);
@@ -65,6 +65,9 @@ try{
  const {c:ownerContext,p:ownerPage}=await signIn('owner',1280);
  const readOwnerHistory=async()=>{const r=await ownerPage.request.get(origin+'/api/owner/membership-review');assert.equal(r.status(),200);const {review}=await r.json();return review.records.map(({member_id,appointments,orders,invoices,receipts})=>({member_id,appointments,orders,invoices,receipts}));};
  const historyBefore=await readOwnerHistory();
+ const post=(p,path,data)=>p.request.post(origin+path,{data,headers:{origin}});
+ const denied=async response=>assert.ok([401,403].includes(response.status()),'Privileged operation must be denied: '+new URL(response.url()).pathname+' status '+response.status());
+ let receptionistId;
  for(const width of [1280,375]){
   for(const role of ['manager','clinician','ma']){
    const {c,p,session}=await signIn(role,width);
@@ -75,6 +78,32 @@ try{
    await p.locator('[data-view="medicationInventory"]').click();await p.waitForFunction(()=>document.getElementById('status').textContent==='Hosted review records loaded.');
    if(role!=='manager'){assert.equal(await p.locator('#medication-receiving').count(),0);assert.equal(await p.locator('.medication-summary').count(),0);}
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+   assert.equal(await p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);
+   assert.equal((await p.request.get(origin+'/api/private/session')).status(),401);await c.close();
+  }
+  {
+   const {c,p,session}=await signIn('receptionist',width);
+   const allowed=['callbacks','schedule','reception','staffCheckin','staffTime','workforceCalendar'];
+   assert.deepEqual(session.workspaces,allowed);
+   assert.equal(session.medicationInventoryEnabled,undefined);
+   assert.equal(session.businessDraftsEnabled,false);assert.equal(session.businessRegistersWriteEnabled,false);assert.equal(session.businessInvoiceReviewEnabled,false);
+   assert.deepEqual(await p.locator('#workspace-nav button').evaluateAll(nodes=>nodes.map(n=>n.dataset.view)),allowed);
+   for(const view of allowed){
+    await p.locator('[data-view="'+view+'"]').click();await p.waitForFunction(()=>document.getElementById('status').textContent==='Hosted review records loaded.');
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+   }
+   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   const calendarResponse=await p.request.get(origin+'/api/staff/workforce-calendar?'+new URLSearchParams({date:today,view:'week'}));
+   assert.equal(calendarResponse.status(),200);
+   const calendar=await calendarResponse.json();assert.equal(calendar.role,'receptionist');assert.deepEqual(calendar.staff.map(s=>s.staff_id),[calendar.self_id]);
+   if(receptionistId)assert.equal(calendar.self_id,receptionistId);receptionistId=calendar.self_id;
+   const clock=await p.request.get(origin+'/api/staff/time');assert.equal(clock.status(),200);assert.equal((await clock.json()).clock.staff_id,receptionistId);
+   const roster=await ownerPage.request.get(origin+'/api/staff/roster');assert.equal(roster.status(),200);
+   const other=(await roster.json()).records.find(r=>r.role==='manager').staff_id;
+   await denied(await p.request.get(origin+'/api/staff/time/week?'+new URLSearchParams({staff_id:other,week_start:'2026-12-07'})));
+   for(const path of ['/api/staff/roster','/api/owner/time','/api/owner/membership-review','/api/owner/financial-report?period=month','/api/owner/records?collection=tasks','/api/staff/retail/pickups','/api/owner/retail/stock','/api/staff/medications/overview','/api/clinician/registered-iv','/api/member/dashboard','/review-samples'])await denied(await p.request.get(origin+path));
+   await denied(await post(p,'/api/staff/medications/identify',{code:'synthetic-not-a-drug'}));
+   await denied(await post(p,'/api/staff/workforce-calendar/planning',{staff_id:other,record_id:other,request_id:crypto.randomUUID(),expected_revision:0,action:'availability_replace',state:{rules:[]},review_note:'Fictional cross-staff denial',reviewed:true}));
    assert.equal(await p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status),200);
    assert.equal((await p.request.get(origin+'/api/private/session')).status(),401);await c.close();
   }
@@ -100,6 +129,32 @@ try{
   }
  }
  assert.deepEqual(await readOwnerHistory(),historyBefore);
+ // Functional reception operations, using actual existing fictional member and retained records.
+ const member=await signIn('member',1280),receptionist=await signIn('receptionist',1280);
+ const req=await post(member.p,'/api/member/service-requests/create',{service_code:'laser',callback_phone:'202-555-0101',request_id:crypto.randomUUID()});
+ assert.equal(req.status(),200);const request=(await req.json()).request;
+ assert.equal(request.status,'new');
+ const changed=await post(receptionist.p,'/api/staff/service-requests/change',{id:request.id,from_status:'new',to_status:'contacted'});
+ assert.equal(changed.status(),200);assert.equal((await changed.json()).request.status,'contacted');
+ const queue=await receptionist.p.request.get(origin+'/api/staff/service-requests');assert.equal(queue.status(),200);
+ assert.equal((await queue.json()).requests.records.find(r=>r.id===request.id).status,'contacted');
+ const issued=await post(member.p,'/api/member/check-in/issue',{});assert.equal(issued.status(),200);
+ const {credential}=await issued.json();const scan=await post(receptionist.p,'/api/staff/check-in/scan',{token:credential.token});assert.equal(scan.status(),200);
+ const {checkin}=await scan.json();assert.equal(checkin.identity_verified,false);assert.equal(checkin.eligibility_verified,false);assert.equal(checkin.clinical_clearance,'not_granted');assert.equal(checkin.redemption,'disabled');
+ const reception=await receptionist.p.request.get(origin+'/api/staff/reception');assert.equal(reception.status(),200);
+ const {reception:day}=await reception.json();const match=day.unlinked.find(r=>r.id===checkin.id);assert.ok(match);assert.equal(match.candidates.length,1);
+ const arrival=await post(receptionist.p,'/api/staff/reception/arrive',{appointment_id:match.candidates[0].appointment_id,scan_id:checkin.id,reviewed:true});
+ assert.equal(arrival.status(),200);assert.equal((await arrival.json()).arrival.method,'qr');
+ const arrived=await receptionist.p.request.get(origin+'/api/staff/reception');
+ assert.equal((await arrived.json()).reception.records.find(r=>r.id===match.candidates[0].appointment_id).arrival.method,'qr');
+ await denied(await post(receptionist.p,'/api/owner/roster/change',{staff_id:receptionistId,request_id:crypto.randomUUID(),expected_role:'receptionist',expected_active:true,expected_revision:0,to_role:'manager',to_active:true,review_note:'Fictional escalation denial',reviewed:true}));
+ const offboard=await post(ownerPage,'/api/owner/roster/change',{staff_id:receptionistId,request_id:crypto.randomUUID(),expected_role:'receptionist',expected_active:true,expected_revision:0,to_role:'receptionist',to_active:false,review_note:'Synthetic receptionist offboarding acceptance',reviewed:true});
+ assert.equal(offboard.status(),200);const offboardRecord=(await offboard.json()).record;assert.equal(offboardRecord.roster_active,false);
+ await denied(await receptionist.p.request.get(origin+'/api/private/session'));await denied(await receptionist.p.request.get(origin+'/api/staff/reception'));
+ const retained=await ownerPage.request.get(origin+'/api/staff/roster');assert.equal(retained.status(),200);const roster=await retained.json();
+ assert.equal(roster.records.find(r=>r.staff_id===receptionistId).access_active,false);
+ assert.ok(roster.history.some(r=>r.staff_id===receptionistId&&r.result.roster_active===false));
+ await member.p.evaluate(async()=> (await fetch('/api/private/logout',{method:'POST'})).status);await member.c.close();await receptionist.c.close();
  await ownerContext.close();
  const expired=await signIn('member',375);clockOffset=31*60*1000;
  assert.equal((await expired.p.request.get(origin+'/api/private/session')).status(),401);
@@ -107,5 +162,5 @@ try{
  for(let i=0;i<5;i++){const response=await anonymous.request.post(origin+'/login',{form:{username:'owner',password:'incorrect-review-password'},headers:{origin}});assert.equal(response.status(),401);}
  assert.equal((await anonymous.request.post(origin+'/login',{form:{username:'owner',password:passwords.owner},headers:{origin}})).status(),429);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- console.log('Unified local review launcher passed: actual restricted PostgreSQL, one HTTPS login, desktop/mobile owner, manager, clinician, MA and two separate members; role and member isolation, read-only history, session expiry, logout and stale cookie denial; prior workforce, medication and login safeguards.');
+ console.log('Unified local review launcher passed: actual restricted PostgreSQL, one HTTPS login, desktop/mobile owner, manager, clinician, MA, receptionist and two separate members; receptionist explicit permission isolation, own employee records, callback, QR arrival, retained offboarding and revoked access; prior patient, medication and session safeguards.');
 }finally{await browser?.close();await runtime?.close();await rm(temp,{recursive:true,force:true});}

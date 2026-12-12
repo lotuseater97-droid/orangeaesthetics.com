@@ -25,21 +25,21 @@ const routes=Object.freeze({
  '/api/member/guest-retail/paid-link':{method:'POST',kind:'member',history:true,guestRetail:true,guestOrders:true,action:'guestPaidLink',fields:['draft_id','checkout_token','reviewed'],response:'link'},
  '/api/member/service-requests':{method:'GET',kind:'member',action:'own'},
  '/api/member/service-requests/create':{method:'POST',kind:'member',action:'request',fields:['service_code','callback_phone','request_id']},
- '/api/staff/service-requests':{method:'GET',kind:'staff',action:'queue'},
- '/api/staff/service-requests/summary':{method:'GET',kind:'staff',action:'summary'},
- '/api/staff/service-requests/change':{method:'POST',kind:'staff',action:'change',fields:['id','from_status','to_status']},
- '/api/staff/service-requests/slots':{method:'GET',kind:'staff',schedule:true,action:'callbackSlots',query:['id','date'],response:'options'},
- '/api/staff/service-requests/book':{method:'POST',kind:'staff',schedule:true,action:'bookCallback',fields:['id','starts_at','resource','agreed'],response:'appointment'},
- '/api/staff/schedule':{method:'GET',kind:'staff',schedule:true,action:'list',query:['date'],response:'schedule'},
- '/api/staff/schedule/reschedule-slots':{method:'GET',kind:'staff',schedule:true,action:'rescheduleSlots',query:['appointment_id','date'],response:'options'},
- '/api/staff/schedule/reschedule':{method:'POST',kind:'staff',schedule:true,action:'reschedule',fields:['request_id','appointment_id','expected_starts_at','expected_resource','expected_revision','starts_at','resource','review_note','reviewed','agreed'],response:'appointment'},
- '/api/staff/schedule/handoff':{method:'POST',kind:'staff',schedule:true,action:'handoff',fields:['request_id','appointment_id','expected_status','expected_resource','resource','review_note','reviewed','agreed'],response:'appointment'},
- '/api/staff/schedule/change':{method:'POST',kind:'staff',schedule:true,action:'change',fields:['appointment_id','from_status','to_status','resource'],response:'appointment'},
- '/api/staff/reception':{method:'GET',kind:'staff',schedule:true,action:'reception',response:'reception'},
- '/api/staff/reception/arrive':{method:'POST',kind:'staff',schedule:true,action:'arrive',fields:['appointment_id','scan_id','reviewed'],response:'arrival'},
+ '/api/staff/service-requests':{receptionist:true,method:'GET',kind:'staff',action:'queue'},
+ '/api/staff/service-requests/summary':{receptionist:true,method:'GET',kind:'staff',action:'summary'},
+ '/api/staff/service-requests/change':{receptionist:true,method:'POST',kind:'staff',action:'change',fields:['id','from_status','to_status']},
+ '/api/staff/service-requests/slots':{receptionist:true,method:'GET',kind:'staff',schedule:true,action:'callbackSlots',query:['id','date'],response:'options'},
+ '/api/staff/service-requests/book':{receptionist:true,method:'POST',kind:'staff',schedule:true,action:'bookCallback',fields:['id','starts_at','resource','agreed'],response:'appointment'},
+ '/api/staff/schedule':{receptionist:true,method:'GET',kind:'staff',schedule:true,action:'list',query:['date'],response:'schedule'},
+ '/api/staff/schedule/reschedule-slots':{receptionist:true,method:'GET',kind:'staff',schedule:true,action:'rescheduleSlots',query:['appointment_id','date'],response:'options'},
+ '/api/staff/schedule/reschedule':{receptionist:true,method:'POST',kind:'staff',schedule:true,action:'reschedule',fields:['request_id','appointment_id','expected_starts_at','expected_resource','expected_revision','starts_at','resource','review_note','reviewed','agreed'],response:'appointment'},
+ '/api/staff/schedule/handoff':{receptionist:true,method:'POST',kind:'staff',schedule:true,action:'handoff',fields:['request_id','appointment_id','expected_status','expected_resource','resource','review_note','reviewed','agreed'],response:'appointment'},
+ '/api/staff/schedule/change':{receptionist:true,method:'POST',kind:'staff',schedule:true,action:'change',fields:['appointment_id','from_status','to_status','resource'],response:'appointment'},
+ '/api/staff/reception':{receptionist:true,method:'GET',kind:'staff',schedule:true,action:'reception',response:'reception'},
+ '/api/staff/reception/arrive':{receptionist:true,method:'POST',kind:'staff',schedule:true,action:'arrive',fields:['appointment_id','scan_id','reviewed'],response:'arrival'},
  '/api/member/check-in/issue':{method:'POST',kind:'member',checkin:true,action:'issue',fields:[],response:'credential'},
- '/api/staff/check-in/scan':{method:'POST',kind:'staff',checkin:true,action:'scan',fields:['token'],response:'checkin'},
- '/api/staff/check-in/history':{method:'GET',kind:'staff',checkin:true,action:'list',direct:true},
+ '/api/staff/check-in/scan':{receptionist:true,method:'POST',kind:'staff',checkin:true,action:'scan',fields:['token'],response:'checkin'},
+ '/api/staff/check-in/history':{receptionist:true,method:'GET',kind:'staff',checkin:true,action:'list',direct:true},
  '/api/member/dashboard':{method:'GET',kind:'member',history:true,action:'dashboard',response:'dashboard'},
  '/api/member/cart':{method:'GET',kind:'member',history:true,cart:true,action:'cartRead',response:'cart'},
  '/api/member/cart/update':{method:'POST',kind:'member',history:true,cart:true,action:'cartChange',fields:['operation','items','expected_revision'],response:'cart'},
@@ -53,26 +53,26 @@ const routes=Object.freeze({
  '/api/owner/retail/release':{method:'POST',kind:'staff',retail:true,owner:true,action:'release',fields:['invoice_id','reviewed'],response:'release'},
  '/api/owner/retail/return':{method:'POST',kind:'staff',retail:true,owner:true,action:'recordReturn',fields:['invoice_id','sku','quantity','disposition','reason','request_id','reviewed'],response:'return'},
  '/api/staff/roster':{method:'GET',kind:'staff',roster:true,action:'list',direct:true},
- '/api/staff/workforce-calendar':{method:'GET',kind:'staff',calendar:true,action:'list',query:['date','view'],direct:true},
+ '/api/staff/workforce-calendar':{receptionist:true,method:'GET',kind:'staff',calendar:true,action:'list',query:['date','view'],direct:true},
  '/api/staff/workforce-calendar/shift':{method:'POST',kind:'staff',calendar:true,action:'change',fields:['staff_id','shift_id','request_id','expected_revision','action','local_start','local_end','review_note','reviewed'],response:'record'},
  '/api/staff/workforce-calendar/shift-history':{method:'GET',kind:'staff',calendar:true,action:'history',query:['shift_id'],direct:true},
- '/api/staff/workforce-calendar/planning':{method:'POST',kind:'staff',calendar:true,action:'changePlanning',fields:['staff_id','record_id','request_id','expected_revision','action','state','review_note','reviewed'],response:'record'},
- '/api/staff/workforce-calendar/planning-history':{method:'GET',kind:'staff',calendar:true,action:'planningHistory',query:['kind','record_id'],direct:true},
+ '/api/staff/workforce-calendar/planning':{receptionist:true,method:'POST',kind:'staff',calendar:true,action:'changePlanning',fields:['staff_id','record_id','request_id','expected_revision','action','state','review_note','reviewed'],response:'record'},
+ '/api/staff/workforce-calendar/planning-history':{receptionist:true,method:'GET',kind:'staff',calendar:true,action:'planningHistory',query:['kind','record_id'],direct:true},
  '/api/owner/roster/change':{method:'POST',kind:'staff',roster:true,owner:true,action:'change',fields:['staff_id','request_id','expected_role','expected_active','expected_revision','to_role','to_active','review_note','reviewed'],response:'record'},
  '/api/clinician/registered-iv':{method:'GET',kind:'staff',ivReview:true,action:'list',direct:true},
  '/api/clinician/registered-iv/review':{method:'POST',kind:'staff',ivReview:true,action:'recordRequest',fields:['review_id','member_id','order_id','line_id','appointment_id','identity_reviewed','clinical_reviewed','single_base_reviewed','clinical_checks'],response:'review'},
  '/api/clinician/registered-iv/complete':{method:'POST',kind:'staff',ivReview:true,action:'complete',fields:['review_id','member_id','order_id','line_id','appointment_id','reviewed_completion'],response:'completion'},
- '/api/staff/time':{method:'GET',kind:'staff',time:true,action:'own',direct:true},
- '/api/staff/time/clock':{method:'POST',kind:'staff',time:true,action:'clock',fields:['action','request_id','off_duty_reviewed'],response:'clock'},
- '/api/staff/time/correction':{method:'POST',kind:'staff',time:true,action:'requestCorrection',fields:['request_id','date','kind','reason'],response:'correction'},
- '/api/staff/time/week':{method:'GET',kind:'staff',time:true,action:'preview',query:['staff_id','week_start'],response:'preview'},
+ '/api/staff/time':{receptionist:true,method:'GET',kind:'staff',time:true,action:'own',direct:true},
+ '/api/staff/time/clock':{receptionist:true,method:'POST',kind:'staff',time:true,action:'clock',fields:['action','request_id','off_duty_reviewed'],response:'clock'},
+ '/api/staff/time/correction':{receptionist:true,method:'POST',kind:'staff',time:true,action:'requestCorrection',fields:['request_id','date','kind','reason'],response:'correction'},
+ '/api/staff/time/week':{receptionist:true,method:'GET',kind:'staff',time:true,action:'preview',query:['staff_id','week_start'],response:'preview'},
  '/api/owner/time':{method:'GET',kind:'staff',time:true,owner:true,action:'owner',direct:true},
  '/api/owner/time/correction':{method:'POST',kind:'staff',time:true,owner:true,action:'decideCorrection',fields:['staff_id','request_id','correction_id','decision','note','operation','instant','start','end','original','replacement'],response:'correction'},
  '/api/owner/time/offboard-correction':{method:'POST',kind:'staff',time:true,owner:true,action:'offboardCorrectionRequest',fields:['staff_id','request_id','date','kind','reason','reviewed'],response:'correction'},
  '/api/owner/time/rate':{method:'POST',kind:'staff',time:true,owner:true,action:'rate',fields:['staff_id','request_id','effective_date','hourly_cents','reason'],response:'rate'},
  '/api/owner/time/rate-correction':{method:'POST',kind:'staff',time:true,owner:true,action:'rateCorrection',fields:['staff_id','request_id','effective_date','expected_rate_id','hourly_cents','review_note','reviewed'],response:'rate'},
- '/api/staff/time/submit':{method:'POST',kind:'staff',time:true,action:'submit',fields:['week_start','request_id'],response:'sheet'},
- '/api/staff/time/sheets':{method:'GET',kind:'staff',time:true,action:'sheets',direct:true},
+ '/api/staff/time/submit':{receptionist:true,method:'POST',kind:'staff',time:true,action:'submit',fields:['week_start','request_id'],response:'sheet'},
+ '/api/staff/time/sheets':{receptionist:true,method:'GET',kind:'staff',time:true,action:'sheets',direct:true},
  '/api/owner/time/offboard-submit':{method:'POST',kind:'staff',time:true,owner:true,action:'offboardSubmit',fields:['staff_id','week_start','request_id','expected_time_digest','review_note','reviewed'],response:'sheet'},
  '/api/owner/time/decide':{method:'POST',kind:'staff',time:true,owner:true,action:'decideSheet',fields:['id','request_id','decision','note','meal_premium_days','rest_premium_days','reviewed'],response:'sheet'},
  '/api/owner/time/overnight-review':{method:'POST',kind:'staff',time:true,owner:true,action:'reviewOvernight',fields:['staff_id','week_start','request_id','expected_review_id','evidence_digest','review_note','reviewed'],response:'review'},
@@ -121,7 +121,8 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
   if(result.rows.length!==1)fail('UNAUTHENTICATED','Active mapped identity required');
   const row=result.rows[0];
   if(row.organization_id!==organizationId||!uuid.test(row.user_id??''))fail('FORBIDDEN','Invalid clinic identity');
-  if(kind==='staff'&&!(route.ivReview?['clinician']:(route.history||route.owner)?['owner']:(route.checkin||route.time||route.session||route.calendar||route.medication)?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role))fail('FORBIDDEN','Callback staff access required');
+  // Reception never inherits manager or general staff capabilities; every route is explicitly opted in.
+  if(kind==='staff'&&!(row.role==='receptionist'?(route.session===true||route.receptionist===true):(route.ivReview?['clinician']:(route.history||route.owner)?['owner']:(route.checkin||route.time||route.session||route.calendar||route.medication)?['owner','manager','clinician','ma']:['owner','manager']).includes(row.role)))fail('FORBIDDEN','Callback staff access required');
   return {user_id:row.user_id,organization_id:organizationId,role:kind==='staff'?row.role:'member',active:true,mfaVerified:kind==='staff',hostedMember:kind==='member',...((route.checkin||route.history||route.session)&&kind==='member'?{sessionHash:identity.sessionHash,sessionExpiresAt:identity.expiresAt}:{})};
  }
  return Object.freeze({async handle(request){
@@ -171,10 +172,10 @@ export function createHostedCallbackCore({pool,organizationId,allowedOrigin,work
     let identity;
     try{identity=await actor('staff',credential,route);}
     catch(error){if(!(error instanceof BusinessError)||error.code!=='UNAUTHENTICATED')throw error;identity=await actor('member',credential,route);await history.verifySession(identity);}
-    const staff=identity.role!=='member',administrative=['owner','manager'].includes(identity.role),owner=identity.role==='owner';
+    const staff=identity.role!=='member',administrative=['owner','manager'].includes(identity.role),reception=identity.role==='receptionist',owner=identity.role==='owner';
     let clock=owner;
     if(staff&&!owner){try{await time.own(identity);clock=true;}catch(error){if(!(error instanceof BusinessError)||error.code!=='FORBIDDEN')throw error;}}
-    return response(200,{mode:'hosted_candidate',role:identity.role,registeredMember:!staff,...(staff&&medicationTransport?{medicationInventoryEnabled:true}:{}),staffCheckinEnabled:staff,scheduleEnabled:administrative,staffTimekeeping:clock,businessDraftsEnabled:owner&&businessDraftsEnabled,businessRegistersWriteEnabled:administrative&&businessDraftsEnabled,businessInvoiceReviewEnabled:owner&&businessInvoiceReviewEnabled,workspaces:staff?[...(administrative?['callbacks','schedule','reception','pickups']:[]),'staffCheckin',...(clock?['staffTime']:[]),...(workforceRoster&&administrative?['workforceRoster']:[]),...(workforceCalendar?['workforceCalendar']:[]),...(registeredIvReview&&identity.role==='clinician'?['paidIv']:[]),...(owner?['membershipReview','retailStock',...(guest?['customers']:[])]:[]),...(owner&&businessInvoiceReviewEnabled?['overview']:[]),...(businessRecordsEnabled&&owner?['businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks']:businessRecordsEnabled&&identity.role==='manager'?['tasks']:[])]:['membership','benefits','memberVisits','receipts','memberCheckin',...(allowSyntheticMemberCart?['cart']:[]),...(guest?['guestHistory']:[])]});
+    return response(200,{mode:'hosted_candidate',role:identity.role,registeredMember:!staff,...(staff&&!reception&&medicationTransport?{medicationInventoryEnabled:true}:{}),staffCheckinEnabled:staff,scheduleEnabled:administrative||reception,staffTimekeeping:clock,businessDraftsEnabled:owner&&businessDraftsEnabled,businessRegistersWriteEnabled:administrative&&businessDraftsEnabled,businessInvoiceReviewEnabled:owner&&businessInvoiceReviewEnabled,workspaces:staff?[...(administrative||reception?['callbacks','schedule','reception']:[]),...(administrative?['pickups']:[]),'staffCheckin',...(clock?['staffTime']:[]),...(workforceRoster&&administrative?['workforceRoster']:[]),...(workforceCalendar?['workforceCalendar']:[]),...(registeredIvReview&&identity.role==='clinician'?['paidIv']:[]),...(owner?['membershipReview','retailStock',...(guest?['customers']:[])]:[]),...(owner&&businessInvoiceReviewEnabled?['overview']:[]),...(businessRecordsEnabled&&owner?['businessContacts','businessCatalog','invoices','payments','expenses','vendors','tasks']:businessRecordsEnabled&&identity.role==='manager'?['tasks']:[])]:['membership','benefits','memberVisits','receipts','memberCheckin',...(allowSyntheticMemberCart?['cart']:[]),...(guest?['guestHistory']:[])]});
    }
    const identity=await actor(route.kind,authorization.slice(7),route);
    const value=await (route.medication?medicationTransport.actions:route.calendar?workforceCalendar:route.roster?workforceRoster:route.ivReview?registeredIvReview:route.time?time:route.retail?retail:route.history?history:route.guestRetail?guest:route.checkin?checkin:route.schedule?schedule:service)[route.action](identity,payload);

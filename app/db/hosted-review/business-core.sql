@@ -29,7 +29,7 @@ CREATE TABLE public.oa_team_members (
  id uuid primary key default gen_random_uuid(),
  organization_id uuid not null references public.oa_organizations(id),
  user_id uuid not null references oa_private.workforce_identities(id),
- role text not null check (role in ('owner','manager','clinician','ma')),
+ role text not null check (role in ('owner','manager','clinician','ma','receptionist')),
  active boolean not null default true,
  created_at timestamptz not null default now(),
  unique(organization_id,user_id)

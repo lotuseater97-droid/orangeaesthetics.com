@@ -78,7 +78,7 @@ export function workforcePlanningGrantPlan({roleName,organizationId,allowSynthet
  PERFORM pg_advisory_xact_lock(hashtextextended('oa-hosted-schedule:'||clinic::text,0));
  SELECT m.role INTO actor_role FROM public.oa_team_members m JOIN oa_private.workforce_identities i ON i.id=m.user_id
  WHERE m.organization_id=clinic AND m.user_id=p_actor AND m.active AND i.active FOR SHARE OF m,i;
- IF NOT FOUND OR actor_role NOT IN ('owner','manager','clinician','ma') THEN RETURN jsonb_build_object('error','FORBIDDEN'); END IF;
+ IF NOT FOUND OR actor_role NOT IN ('owner','manager','clinician','ma','receptionist') THEN RETURN jsonb_build_object('error','FORBIDDEN'); END IF;
  IF (p_action='leave_request' AND (p_actor<>p_staff OR actor_role='owner'))
  OR (p_action='leave_decide' AND (actor_role NOT IN ('owner','manager') OR p_actor=p_staff))
  OR (p_action='availability_replace' AND p_actor<>p_staff AND actor_role NOT IN ('owner','manager'))
@@ -91,7 +91,7 @@ export function workforcePlanningGrantPlan({roleName,organizationId,allowSynthet
  END IF;
  SELECT m.role,(m.active AND i.active) INTO target_role,target_active FROM public.oa_team_members m JOIN oa_private.workforce_identities i ON i.id=m.user_id
  WHERE m.organization_id=clinic AND m.user_id=p_staff FOR SHARE OF m,i;
- IF NOT FOUND OR target_role NOT IN ('manager','clinician','ma') THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
+ IF NOT FOUND OR target_role NOT IN ('manager','clinician','ma','receptionist') THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
  IF NOT target_active THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  -- Only the owner reviews another manager's leave; no self approval or rejection.
  IF p_action='leave_decide' AND actor_role='manager' AND target_role='manager' THEN RETURN jsonb_build_object('error','FORBIDDEN'); END IF;

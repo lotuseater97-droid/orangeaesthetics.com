@@ -13,7 +13,7 @@ import {createHostedMedicationCatalog} from '../lib/hosted-medication-catalog.mj
 import {createHostedMedicationReceiving} from '../lib/hosted-medication-receiving.mjs';
 import {hashHostedSession} from '../lib/hosted-subject-verifier.mjs';
 
-const roles=['owner','manager','clinician','ma','member','member2'];
+const roles=['owner','manager','clinician','ma','receptionist','member','member2'];
 const memberAccounts=new Set(['member','member2']);
 const cookieName='__Host-oa-review';
 const maxSessionAge=8*60*60*1000,idleAge=30*60*1000;
@@ -116,6 +116,12 @@ export async function startOwnerReview({env=process.env,tls,port=8790,passwords,
    await db.query("INSERT INTO orange_app.members(id,auth_subject,display_name,status) VALUES($1,'member2','Second fictional review member','active')",[memberId]);
    await db.query("INSERT INTO oa_private.member_business_links(organization_id,member_id,contact_id,issuer,active) VALUES($1,$2,$3,$4,true)",[org,memberId,contactId,f.issuer]);
    memberIds.set('member2',memberId);
+  }
+  if(credentials.has('receptionist')){
+   const receptionistId=randomUUID();
+   await db.query("INSERT INTO oa_private.workforce_identities(id,issuer,subject,active) VALUES($1,$2,'receptionist',true)",[receptionistId,f.issuer]);
+   await db.query("INSERT INTO public.oa_team_members(organization_id,user_id,role) VALUES($1,$2,'receptionist')",[org,receptionistId]);
+   await db.query("INSERT INTO oa_private.staff_time_profiles(organization_id,staff_id,workweek_policy) VALUES($1,$2,'standard_hourly_pacific_monday')",[org,receptionistId]);
   }
   await installMedication(db,org);
   const vendor=randomUUID(),item=randomUUID(),sku='FIXTURE-MED-OWNER-REVIEW';

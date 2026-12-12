@@ -3,7 +3,7 @@ import {isDisposableWorkforceRosterPostgres} from '../db/local-postgres-fixture.
 import {createPostgresTransactionRunner} from './postgres-transaction-runner.mjs';
 import {BusinessError} from './business-api.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
-const roles=['manager','clinician','ma'],fields=['staff_id','request_id','expected_role','expected_active','expected_revision','to_role','to_active','review_note','reviewed'];
+const roles=['manager','clinician','ma','receptionist'],fields=['staff_id','request_id','expected_role','expected_active','expected_revision','to_role','to_active','review_note','reviewed'];
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const denied=()=>fail('FORBIDDEN','Verified current authorized workforce role required');
 const messages={VALIDATION:'Explicit reviewed workforce transition required',CONFLICT:'Roster evidence changed or request already used',NOT_FOUND:'Workforce record unavailable',FORBIDDEN:'Verified current owner required',OPEN_CLOCK:'Resolve the open clock session before offboarding',SHIFT_HOLD:'Resolve current or future planned shifts before offboarding',LEAVE_HOLD:'Resolve current or future pending leave before offboarding',SCHEDULE_HOLD:'Resolve current or future assigned appointments before changing provider access'};

@@ -59,7 +59,7 @@ export function workforceCalendarGrantPlan({roleName,organizationId,allowSynthet
  END IF;
  SELECT m.role,(m.active AND i.active) AS active INTO target FROM public.oa_team_members m JOIN oa_private.workforce_identities i ON i.id=m.user_id
  WHERE m.organization_id=clinic AND m.user_id=p_staff FOR SHARE OF m,i;
- IF NOT FOUND OR target.role NOT IN ('manager','clinician','ma') THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
+ IF NOT FOUND OR target.role NOT IN ('manager','clinician','ma','receptionist') THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
  IF p_action<>'cancel' AND NOT target.active THEN RETURN jsonb_build_object('error','CONFLICT'); END IF;
  SELECT * INTO prior FROM oa_private.workforce_current_shifts s WHERE s.organization_id=clinic AND s.shift_id=p_shift;
  IF p_action='create' THEN

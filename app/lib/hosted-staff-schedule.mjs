@@ -21,10 +21,10 @@ export function createHostedStaffSchedule({db,organizationId:org,policy,now=()=>
  const {services,resources}=createHostedSchedulePolicy(policy),tx=createPostgresTransactionRunner({pool:db.pool});
  const serviceFor=code=>services.find(s=>s.code===code);
  const callbackVisit=code=>services.find(s=>s.callback_codes.includes(code))?.code??null;
- function staff(actor){if(actor?.active!==true||actor.mfaVerified!==true||actor.organization_id!==org||!uuid.test(actor.user_id??'')||!['owner','manager'].includes(actor.role))fail('FORBIDDEN','Verified manager required');return actor.user_id;}
+ function staff(actor){if(actor?.active!==true||actor.mfaVerified!==true||actor.organization_id!==org||!uuid.test(actor.user_id??'')||!['owner','manager','receptionist'].includes(actor.role))fail('FORBIDDEN','Verified scheduling staff required');return actor.user_id;}
  async function lockSchedule(q,actor){
   await q('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))',['oa-hosted-schedule:'+org]);
-  if(!(await q("SELECT user_id FROM oa_private.callback_staff_directory WHERE organization_id=$1 AND user_id=$2 AND role IN ('owner','manager')",[org,staff(actor)])).rows.length)fail('FORBIDDEN','Staff access changed');
+  if(!(await q("SELECT user_id FROM oa_private.callback_staff_directory WHERE organization_id=$1 AND user_id=$2 AND role IN ('owner','manager','receptionist')",[org,staff(actor)])).rows.length)fail('FORBIDDEN','Staff access changed');
  }
  async function inactiveProviders(q){
   const active=(await q("SELECT user_id FROM oa_private.callback_staff_directory WHERE organization_id=$1 AND role IN ('owner','clinician')",[org])).rows.map(r=>r.user_id);

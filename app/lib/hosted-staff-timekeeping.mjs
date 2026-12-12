@@ -7,7 +7,7 @@ import {validateStaffClock,standardClockActions,previewStandardWeek,weightedHour
 import {requestClockCorrection,reviewClockCorrection,applyClockCorrection,applyMissingBreak,replaceClockTimestamp,removeRecordedBreak} from './staff-clock-corrections.mjs';
 import {addPayRate,correctPayRate} from './staff-pay-rates.mjs';
 import {businessLocalTime,parseBusinessLocalTime} from './business-local-time.mjs';
-const roles=['manager','clinician','ma'];
+const roles=['manager','clinician','ma','receptionist'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const clean=x=>typeof x==='string'&&x.trim().length>0&&x.length<=240;

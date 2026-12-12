@@ -17,14 +17,14 @@ export function createServiceRequestWorkflow({db,organizationId:org,mode,now=()=
  const tables=mappings[mode],local=mode==='disposable';
  const base=actor=>actor?.active===true&&actor.organization_id===org&&uuid.test(actor.user_id??'');
  function member(actor){if(!base(actor)||actor.role!=='member'||(local?actor.localMember!==true:actor.hostedMember!==true))fail('FORBIDDEN','Registered member required');return actor.user_id;}
- function staff(actor){if(!base(actor)||actor.mfaVerified!==true||!['owner','manager'].includes(actor.role))fail('FORBIDDEN','Verified manager required');return actor.user_id;}
+ function staff(actor){if(!base(actor)||actor.mfaVerified!==true||!(local?['owner','manager']:['owner','manager','receptionist']).includes(actor.role))fail('FORBIDDEN','Verified callback staff required');return actor.user_id;}
  async function lockMember(q,id){
   if(local)return !!(await q('SELECT id FROM oa_private.fixture_member_accounts WHERE id=$1 FOR UPDATE',[id])).rows[0];
   await q('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))',['oa-member-callback:'+org+':'+id]);
   return !!(await q('SELECT member_id FROM oa_private.callback_member_directory WHERE organization_id=$1 AND member_id=$2 AND active AND status=\'active\'',[org,id])).rows[0];
  }
  async function recheckStaff(q,id){
-  if(!local&&!(await q("SELECT user_id FROM oa_private.callback_staff_directory WHERE organization_id=$1 AND user_id=$2 AND role IN ('owner','manager')",[org,id])).rows[0])fail('FORBIDDEN','Staff access changed');
+  if(!local&&!(await q("SELECT user_id FROM oa_private.callback_staff_directory WHERE organization_id=$1 AND user_id=$2 AND role IN ('owner','manager','receptionist')",[org,id])).rows[0])fail('FORBIDDEN','Staff access changed');
  }
  const tx=createPostgresTransactionRunner({pool:db.pool});
  const stamp=()=>new Date(now()).toISOString(),guestAttempts=[];

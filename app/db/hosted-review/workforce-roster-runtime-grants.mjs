@@ -32,8 +32,8 @@ export function workforceRosterGrantPlan({roleName,organizationId,allowSynthetic
  DECLARE clinic constant uuid:=${org}; target record; prior record; ver integer; clock_events jsonb; body jsonb; output jsonb;
  BEGIN
  IF current_database()<>'${database}' THEN RAISE EXCEPTION 'Disposable workforce roster required'; END IF;
- IF p_actor IS NULL OR p_staff IS NULL OR p_request IS NULL OR p_expected_role IS NULL OR p_expected_role NOT IN ('manager','clinician','ma')
- OR p_to_role IS NULL OR p_to_role NOT IN ('manager','clinician','ma') OR p_expected_active IS DISTINCT FROM true OR p_to_active IS NULL
+ IF p_actor IS NULL OR p_staff IS NULL OR p_request IS NULL OR p_expected_role IS NULL OR p_expected_role NOT IN ('manager','clinician','ma','receptionist')
+ OR p_to_role IS NULL OR p_to_role NOT IN ('manager','clinician','ma','receptionist') OR p_expected_active IS DISTINCT FROM true OR p_to_active IS NULL
  OR p_expected_revision IS NULL OR p_expected_revision<0 OR p_expected_revision>=2147483647
  OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 240 OR length(p_note)>240 OR p_note ~ '[[:cntrl:]]'
  OR p_at IS NULL OR NOT isfinite(p_at) OR (p_to_active AND p_expected_role=p_to_role) OR (NOT p_to_active AND p_expected_role<>p_to_role)

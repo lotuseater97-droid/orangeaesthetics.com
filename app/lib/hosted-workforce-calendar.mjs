@@ -7,7 +7,7 @@ import {availabilityConflicts} from './staff-availability.mjs';
 import {leaveConflicts,calendarAbsences} from './staff-leave.mjs';
 import {weeklySchedule,monthlySchedule,moveCalendarDate} from './staff-calendar.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
-const administrative=['owner','manager'],roles=[...administrative,'clinician','ma'];
+const administrative=['owner','manager'],roles=[...administrative,'clinician','ma','receptionist'];
 const fields=['staff_id','shift_id','request_id','expected_revision','action','local_start','local_end','review_note','reviewed'];
 const fail=(code,message)=>{throw new BusinessError(code,message);};
 const denied=()=>fail('FORBIDDEN','Current verified workforce access required');
