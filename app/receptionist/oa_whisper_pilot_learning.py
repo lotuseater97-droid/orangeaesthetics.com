@@ -117,9 +117,27 @@ def schedule(rows):
     if len(flat)!=len(rows) or set(flat)!=set(range(len(rows))) or len(result)<=MID:raise ValueError("Incomplete deterministic epoch schedule")
     return result
 
+def verified_profile(a,d,path):
+    import os
+    from oa_whisper_pilot_profile import KEYS,exact_match
+    q=read(path)
+    expected=[r["features"][a.mode] for r in d["selected"]]
+    env=q.get("environment")
+    if (q.get("schema")!="oa-whisper-pilot-profile-v1" or q.get("mode")!=a.mode or
+        q.get("controlDataSha256")!=CONTROL_DATA or q.get("controlComparisonSha256")!=CONTROL_COMPARISON or
+        q.get("trainingProbeRows")!=12 or q.get("heldProbeRows")!=0 or q.get("canExecute") is not False or
+        q.get("expectedHashes")!=expected or not exact_match(expected,q.get("matchedHashes") or []) or
+        not isinstance(env,dict) or set(env)!=set(KEYS) or
+        any(os.environ.get(k,"")!=v for k,v in env.items())):
+        raise ValueError("Missing or changed exact train-only frontend profile")
+    return q
+
 def prepare(a):
     m,cfg,train=immutable(a);d,*_=control(a)
+    if a.profile is None:raise ValueError("Explicit exact frontend profile required")
+    verified_profile(a,d,a.profile)
     a.store.mkdir(parents=True,exist_ok=False);a.out.mkdir(parents=True,exist_ok=False)
+    (a.out/"frontend-profile.json").write_bytes(a.profile.read_bytes())
     controls={(r["lang"],r["id"]):r for r in d["selected"]};seen=set();new=[None]*len(train)
     def consume(i,r,pcm,rate,t):
         f=features(pcm,rate,a.mode);y=ids(t)
@@ -127,7 +145,8 @@ def prepare(a):
         f=f.numpy().astype("<f4");h=sha_bytes(f.tobytes());key=(r["lang"],r["id"])
         if key in controls:
             c=controls[key]
-            if c["pcmSha256"]!=r["pcmSha256"] or c["textSha256"]!=r["textSha256"] or c["originalRate"]!=rate or c["features"][a.mode]!=h:raise ValueError("Runner differs from exact successful train-only frontend controls")
+            if c["pcmSha256"]!=r["pcmSha256"] or c["textSha256"]!=r["textSha256"] or c["originalRate"]!=rate:raise ValueError("Changed original control identity")
+            if c["features"][a.mode]!=h:raise ValueError("Exact feature profile failed on "+r["lang"]+":"+r["id"]+" expected="+c["features"][a.mode]+" observed="+h)
             seen.add(key)
         name=f"{i:05d}.npy";p=a.store/name;np.save(p,f,allow_pickle=False)
         new[i]={**r,"originalFeatureSha256":r["featureSha256"],"newFeatureSha256":h,"featureFileSha256":digest(p),"originalRate":rate,"frames":len(f),"target":y,"featureFile":name}
@@ -136,13 +155,16 @@ def prepare(a):
     for l in LANGS:
         if not math.isclose(math.fsum(r["seconds"] for r in new if r["lang"]==l)/3600,TRAIN_HOURS[l],rel_tol=1e-10):raise ValueError("Changed original training duration")
     order=schedule(new)
-    index={"schema":"oa-whisper-pilot-store-v1","mode":a.mode,"sampleRate":16000,"melBands":80,"pilotSha256":PILOT_CORPUS,"sourceSha256":PILOT_SOURCE,"controlDataSha256":CONTROL_DATA,"controlComparisonSha256":CONTROL_COMPARISON,"controlRowsVerified":12,"heldAudioDecoded":False,"testReserved":True,"canExecute":False,"rows":new,"schedule":order,"scheduleSha256":canonical_hash(order)}
+    index={"schema":"oa-whisper-pilot-store-v1","mode":a.mode,"sampleRate":16000,"melBands":80,"pilotSha256":PILOT_CORPUS,"sourceSha256":PILOT_SOURCE,"controlDataSha256":CONTROL_DATA,"controlComparisonSha256":CONTROL_COMPARISON,"controlRowsVerified":12,"frontendProfileSha256":digest(a.out/"frontend-profile.json"),"heldAudioDecoded":False,"testReserved":True,"canExecute":False,"rows":new,"schedule":order,"scheduleSha256":canonical_hash(order)}
     write(a.out/"train-index.json",index)
     write(a.out/"prepared.json",{"mode":a.mode,"rows":len(new),"stepsInEpoch":len(order),"trainIndexSha256":digest(a.out/"train-index.json"),"scheduleSha256":index["scheduleSha256"],"canExecute":False,"heldAudioDecoded":False})
     print("OA_WHISPER_PILOT_PREPARED "+json.dumps(read(a.out/"prepared.json")),flush=True)
 
 def store(a):
     m,cfg,original=immutable(a);q=read(a.out/"train-index.json");p=read(a.out/"prepared.json")
+    d,*_=control(a);profile=a.out/"frontend-profile.json"
+    if digest(profile)!=q.get("frontendProfileSha256"):raise ValueError("Changed stored frontend profile")
+    verified_profile(a,d,profile)
     if digest(a.out/"train-index.json")!=p["trainIndexSha256"] or q["mode"]!=a.mode or q["pilotSha256"]!=PILOT_CORPUS or q["sourceSha256"]!=PILOT_SOURCE or q["controlDataSha256"]!=CONTROL_DATA or q["controlRowsVerified"]!=12 or q["heldAudioDecoded"] is not False or q["canExecute"] is not False or q["testReserved"] is not True or len(q["rows"])!=len(original):raise ValueError("Changed train-only store")
     rows=q["rows"]
     for i,(r,o) in enumerate(zip(rows,original)):
@@ -270,7 +292,7 @@ def evaluation(a):
 def main():
     p=argparse.ArgumentParser();p.add_argument("--public-human-asr-only",action="store_true",required=True);p.add_argument("--mode",choices=MODES,required=True);p.add_argument("--phase",choices=("prepare","first","finish","evaluate"),required=True)
     for k in ("pilot","sources","control","cache","store","out"):p.add_argument("--"+k,type=Path,required=True)
-    for k in ("challenge_en","challenge_es"):p.add_argument("--"+k,type=Path)
+    for k in ("challenge_en","challenge_es","profile"):p.add_argument("--"+k,type=Path)
     a=p.parse_args();torch.set_num_threads(3);torch.set_num_interop_threads(1);torch.use_deterministic_algorithms(True)
     if a.phase=="prepare":prepare(a)
     elif a.phase=="first":train(a,False)

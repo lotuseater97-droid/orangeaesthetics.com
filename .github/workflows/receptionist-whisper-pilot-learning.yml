@@ -48,8 +48,17 @@ jobs:
           run-id: 48948125204
           github-token: ${{ github.token }}
           path: /tmp/oa-frontend-control
+      - name: Select exact original twelve-row train-only numerical profile
+        run: python app/receptionist/oa_whisper_pilot_profile.py --public-human-asr-only --mode ${{ matrix.mode }} --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --control /tmp/oa-frontend-control --cache /tmp/oa-pilot-cache --out /tmp/oa-whisper-profile.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-whisper-pilot-${{ matrix.mode }}-profile
+          path: /tmp/oa-whisper-profile.json
+          retention-days: 14
+          if-no-files-found: warn
       - name: Reconstruct only exact accepted pilot train originals and seal versioned feature store
-        run: python app/receptionist/oa_whisper_pilot_learning.py --public-human-asr-only --mode ${{ matrix.mode }} --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --control /tmp/oa-frontend-control --cache /tmp/oa-pilot-cache --store /tmp/oa-whisper-pilot-store --out /tmp/oa-whisper-pilot --phase prepare
+        run: python app/receptionist/oa_whisper_pilot_learning.py --public-human-asr-only --mode ${{ matrix.mode }} --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --control /tmp/oa-frontend-control --cache /tmp/oa-pilot-cache --store /tmp/oa-whisper-pilot-store --out /tmp/oa-whisper-pilot --phase prepare --profile /tmp/oa-whisper-profile.json
       - name: Resume successful control optimizer for first 256 full-pilot updates
         run: python app/receptionist/oa_whisper_pilot_learning.py --public-human-asr-only --mode ${{ matrix.mode }} --pilot /tmp/oa-human-pilot --sources app/receptionist/oa-human-sources.json --control /tmp/oa-frontend-control --cache /tmp/oa-pilot-cache --store /tmp/oa-whisper-pilot-store --out /tmp/oa-whisper-pilot --phase first
       - uses: actions/upload-artifact@v4

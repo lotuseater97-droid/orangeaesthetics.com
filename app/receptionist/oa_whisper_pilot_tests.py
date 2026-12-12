@@ -24,6 +24,14 @@ class Tests(unittest.TestCase):
             validate_control_metadata({**c,"heldTraining":True},d)
         with self.assertRaises(ValueError):
             validate_control_metadata(c,{**d,"heldTraining":True})
+    def test_profile_matches_all_twelve_hashes(self):
+        from oa_whisper_pilot_profile import exact_match
+        expected=[str(i) for i in range(12)]
+        self.assertTrue(exact_match(expected,expected.copy()))
+        self.assertFalse(exact_match(expected,expected[:-1]))
+        self.assertFalse(exact_match(expected,expected[:-1]+["different"]))
+        self.assertFalse(exact_match(expected,expected[::-1]))
+        self.assertFalse(exact_match([],[]))
     def test_exact_schedule(self):
         rows=[{"seconds":1.+i%18} for i in range(2500)]
         a=schedule(rows);b=schedule(rows);self.assertEqual(a,b)
