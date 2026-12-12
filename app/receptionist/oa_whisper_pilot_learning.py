@@ -49,11 +49,29 @@ def immutable(a):
     if Counter(r["lang"] for r in train)!=TRAIN_ROWS or len({(r["lang"],r["id"]) for r in m["records"]})!=len(m["records"]) or len({r["pcmSha256"] for r in m["records"]})!=len(m["records"]) or any((r["lang"],r["speaker"]) in held for r in train):raise ValueError("Changed original training pool")
     return m,cfg,train
 
+def validate_control_metadata(c,d):
+    # The immutable comparison summarizes models; the separately pinned data
+    # manifest carries the actual training split and provenance declarations.
+    if (c.get("dataManifestSha256")!=CONTROL_DATA or
+        c.get("diagnosticOnly") is not True or c.get("canExecute") is not False or
+        c.get("promotionAllowed") is not False or
+        d.get("schema")!="oa-whisper-inspired-logmel-control-v1" or
+        d.get("diagnosticOnly") is not True or d.get("canExecute") is not False or
+        d.get("heldTraining") is not False or d.get("heldAudioDecoded") is not False or
+        d.get("testReserved") is not True or d.get("noExternalPretrainedModel") is not True or
+        d.get("pilotCorpusSha256")!=PILOT_CORPUS or d.get("sourceSha256")!=PILOT_SOURCE or
+        d.get("sampleRate")!=16000 or d.get("melBands")!=80):
+        raise ValueError("Control split, provenance or promotion gate not established")
+    # A contradictory optional report flag is also inadmissible.
+    if "heldTraining" in c and c["heldTraining"] is not False:
+        raise ValueError("Comparison contradicts train-only manifest")
+
 def control(a):
     if digest(a.control/"comparison.json")!=CONTROL_COMPARISON or digest(a.control/"data-manifest.json")!=CONTROL_DATA:raise ValueError("Changed completed learning control")
     c=read(a.control/"comparison.json");d=read(a.control/"data-manifest.json")
     match=[m for m in c["models"] if m["mode"]==a.mode]
-    if len(match)!=1 or c["dataManifestSha256"]!=CONTROL_DATA or c["promotionAllowed"] is not False or c["heldTraining"] is not False or match[0]["controlGate"] is not True or match[0]["steps"]!=512 or match[0]["rows"]!=12 or len(d["selected"])!=12:raise ValueError("Control gate not established")
+    validate_control_metadata(c,d)
+    if len(match)!=1 or match[0]["controlGate"] is not True or match[0]["steps"]!=512 or match[0]["rows"]!=12 or len(d["selected"])!=12:raise ValueError("Control gate not established")
     pin,weight=CONTROL[a.mode];m=match[0];path=a.control/(a.mode+"-final.pt")
     if m["checkpointSha256"]!=pin or m["weightsSha256"]!=weight or digest(path)!=pin:raise ValueError("Changed exact successful parent")
     return d,path,pin,weight

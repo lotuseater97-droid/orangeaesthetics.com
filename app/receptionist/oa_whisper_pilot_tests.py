@@ -1,7 +1,29 @@
 import unittest
 import torch
-from oa_whisper_pilot_learning import schedule,tensor_hash,pad
+from oa_whisper_pilot_learning import schedule,tensor_hash,pad,validate_control_metadata,CONTROL_DATA,PILOT_CORPUS,PILOT_SOURCE
 class Tests(unittest.TestCase):
+    def test_control_provenance_schema(self):
+        # Reproduce the actual producer shape: heldTraining is in d, not c.
+        c={"dataManifestSha256":CONTROL_DATA,"diagnosticOnly":True,
+           "canExecute":False,"promotionAllowed":False}
+        d={"schema":"oa-whisper-inspired-logmel-control-v1","diagnosticOnly":True,
+           "canExecute":False,"heldTraining":False,"heldAudioDecoded":False,
+           "testReserved":True,"noExternalPretrainedModel":True,
+           "pilotCorpusSha256":PILOT_CORPUS,"sourceSha256":PILOT_SOURCE,
+           "sampleRate":16000,"melBands":80}
+        validate_control_metadata(c,d)
+        for key in d:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                validate_control_metadata(c,{k:v for k,v in d.items() if k!=key})
+            with self.subTest(altered=key), self.assertRaises(ValueError):
+                validate_control_metadata(c,{**d,key:None})
+        for key in c:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                validate_control_metadata({k:v for k,v in c.items() if k!=key},d)
+        with self.assertRaises(ValueError):
+            validate_control_metadata({**c,"heldTraining":True},d)
+        with self.assertRaises(ValueError):
+            validate_control_metadata(c,{**d,"heldTraining":True})
     def test_exact_schedule(self):
         rows=[{"seconds":1.+i%18} for i in range(2500)]
         a=schedule(rows);b=schedule(rows);self.assertEqual(a,b)
