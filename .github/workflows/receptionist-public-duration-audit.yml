@@ -1,0 +1,35 @@
+name: Receptionist immutable receipt duration audit
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_public_duration_audit.py'
+      - '.github/workflows/receptionist-public-duration-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  metadata-audit:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-eighth-language-receipt-en
+          run-id: 48936615321
+          github-token: ${{ github.token }}
+          path: /tmp/oa-receipts
+      - name: Verify exact accepted receipt ledger and seal duration-matched train-only plan
+        run: python app/receptionist/oa_public_duration_audit.py --receipts /tmp/oa-receipts --out /tmp/oa-duration-audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-public-duration-audit
+          path: /tmp/oa-duration-audit/
+          retention-days: 14
+          if-no-files-found: error
