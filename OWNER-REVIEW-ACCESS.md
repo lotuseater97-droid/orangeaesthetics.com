@@ -2,7 +2,7 @@
 
 **Development is paused at verified feature checkpoint 262178a3b94683f382ce3763adc9f74548499e4b.** This separate access branch does not change the production website or production database. No public preview URL is active. Review records must be entirely fictional.
 
-## Local review on Windows (expanded role and scheduling acceptance requires exact CI)
+## Local review on Windows (expanded local acceptance verified)
 
 Prerequisites: Node.js 22+, Git access to this repository, running Docker Desktop, PowerShell, and Chrome or Edge. Download/clone **build/owner-review-access-20261211** separately from your existing working copy. From the new repository root run:
 
@@ -35,3 +35,7 @@ From the shared sign-in page, a new fictional patient may choose a unique demo-p
 ## Owner-only fictional staff invitation candidate
 
 Sign in as owner and open **Staff invitations** from the owner portal. Select an allowed role and a unique staff-demo-prefixed username. Copy the generated one-time code privately to the intended fictional employee; it expires after ten minutes and is not emailed, logged or stored in a URL. The owner can revoke a pending invitation. The employee uses **Activate a staff invitation** on the shared entrance, enters the assigned username and code, and chooses a temporary password. The invitation fixes the role; no public staff role selection or owner invitation is supported. Activation creates only the canonical fictional workforce identity, team membership and time profile, then requires ordinary sign-in. Invitation history is limited to the disposable runtime; codes and records do not survive teardown. Existing roster offboarding remains authoritative. The owner-only invitation and activation baseline passed exact launcher/foundation/static CI at 32ca9741a1570cb792102aa8f3c33003bc990994, including clinician and receptionist activation. The expanded candidate adds positive manager/MA activation and actual receptionist appointment booking/rescheduling/cancellation proof with owner-reviewed provider coverage; exact CI is required for these additions. This is not a real IdP or MFA implementation. No real identities or hosted changes.
+
+## Verified expanded local acceptance and hosted staging preparation
+
+Checkpoint 7c9a9b1f943318940e5d4d69da97e66ae15722e2 passed launcher 48948011789 and static 48948011779 (870 tests, zero failures, one intentional application skip). All four assignable invitation roles and receptionist covered booking/reschedule/cancellation are verified. No actual hosted or Windows manual proof. See [HOSTED-PORTAL-STAGING.md](HOSTED-PORTAL-STAGING.md) for the credential-free preflight profile, existing OIDC/session boundary, required reviewed hosted grants/migrations and isolation, backup/restore and approval checklist. The preflight cannot authorize deployment. The local review launcher remains loopback-only and must not be deployed.

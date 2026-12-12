@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "environment": "private-synthetic-staging",
+  "deploymentEnabled": false,
+  "origin": null,
+  "publicOrigin": "https://orangeaesthetics.com",
+  "reservedProductionOrigin": "https://portal.orangeaesthetics.com",
+  "hosting": {
+    "provider": null,
+    "projectRef": null,
+    "serviceRef": null
+  },
+  "identity": {
+    "issuer": null,
+    "jwksUrl": null,
+    "workforceAudience": null,
+    "memberAudience": null,
+    "clientId": null,
+    "clientSecretEnv": "OA_STAGING_OIDC_CLIENT_SECRET",
+    "staffMfaRequired": true,
+    "memberSessionRequired": true,
+    "pkce": "S256"
+  },
+  "database": {
+    "projectRef": null,
+    "branchRef": null,
+    "name": null,
+    "tlsVerificationRequired": true,
+    "roles": {
+      "callback": {
+        "role": "oa_staging_callback",
+        "secretEnv": "OA_STAGING_CALLBACK_DATABASE_URL"
+      },
+      "checkin": {
+        "role": "oa_staging_checkin",
+        "secretEnv": "OA_STAGING_CHECKIN_DATABASE_URL"
+      },
+      "history": {
+        "role": "oa_staging_history",
+        "secretEnv": "OA_STAGING_HISTORY_DATABASE_URL"
+      },
+      "retail": {
+        "role": "oa_staging_retail",
+        "secretEnv": "OA_STAGING_RETAIL_DATABASE_URL"
+      },
+      "time": {
+        "role": "oa_staging_time",
+        "secretEnv": "OA_STAGING_TIME_DATABASE_URL"
+      },
+      "business": {
+        "role": "oa_staging_business",
+        "secretEnv": "OA_STAGING_BUSINESS_DATABASE_URL"
+      },
+      "businessWrite": {
+        "role": "oa_staging_business_write",
+        "secretEnv": "OA_STAGING_BUSINESS_WRITE_DATABASE_URL"
+      },
+      "ivReview": {
+        "role": "oa_staging_iv_review",
+        "secretEnv": "OA_STAGING_IV_REVIEW_DATABASE_URL"
+      },
+      "roster": {
+        "role": "oa_staging_roster",
+        "secretEnv": "OA_STAGING_ROSTER_DATABASE_URL"
+      },
+      "calendar": {
+        "role": "oa_staging_calendar",
+        "secretEnv": "OA_STAGING_CALENDAR_DATABASE_URL"
+      },
+      "medication": {
+        "role": "oa_staging_medication",
+        "secretEnv": "OA_STAGING_MEDICATION_DATABASE_URL"
+      },
+      "sessions": {
+        "role": "oa_staging_sessions",
+        "secretEnv": "OA_STAGING_SESSIONS_DATABASE_URL"
+      },
+      "identityProvisioning": {
+        "role": "oa_staging_identity_provisioning",
+        "secretEnv": "OA_STAGING_IDENTITY_PROVISIONING_DATABASE_URL"
+      },
+      "backup": {
+        "role": "oa_staging_backup",
+        "secretEnv": "OA_STAGING_BACKUP_DATABASE_URL"
+      }
+    }
+  },
+  "sessions": {
+    "cookieName": "__Host-oa-staging",
+    "secure": true,
+    "httpOnly": true,
+    "sameSite": "Strict",
+    "idleMinutes": 30,
+    "absoluteHours": 8,
+    "serverSide": true,
+    "authoritativeRevocation": true
+  },
+  "backups": {
+    "encrypted": true,
+    "dailyIntervalHours": 24,
+    "independentCopyIntervalDays": 7,
+    "restoreDrillIntervalDays": 90,
+    "separateCredentials": true,
+    "pitrRequested": true
+  },
+  "effects": {
+    "realPatientData": false,
+    "livePayments": false,
+    "notifications": false,
+    "payrollDisbursement": false,
+    "clinicalActivation": false,
+    "creditRedemption": false,
+    "publicRegistration": false,
+    "syntheticLogin": false
+  },
+  "gates": [
+    "OA-J01",
+    "OA-J02",
+    "OA-J03",
+    "OA-J04",
+    "OA-J05",
+    "OA-J06",
+    "HOSTED_MIGRATION",
+    "HOSTED_GRANTS",
+    "OIDC_SESSION_ADAPTER",
+    "INDEPENDENT_SECURITY_REVIEW",
+    "RESTORE_PROOF"
+  ]
+}
