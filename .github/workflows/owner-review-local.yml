@@ -1,0 +1,45 @@
+name: Private owner review launcher
+on:
+  push:
+    branches: [build/owner-review-access-20261211]
+    paths:
+      - 'app/server/owner-review-local.mjs'
+      - 'scripts/check-owner-review-browser.mjs'
+      - 'scripts/start-owner-review.ps1'
+      - '.github/workflows/owner-review-local.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  owner-review:
+    if: github.ref == 'refs/heads/build/owner-review-access-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: oa_fixture_admin
+          POSTGRES_PASSWORD: oa_fixture_ci_only_not_a_secret
+          POSTGRES_DB: oa_fixture_control
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U oa_fixture_admin -d oa_fixture_control"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing locked dependencies
+        run: |
+          npm ci --prefix app --ignore-scripts --no-audit --no-fund
+          node app/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Verify launcher syntax and actual private HTTPS portal
+        run: |
+          node --check app/server/owner-review-local.mjs
+          node --check scripts/check-owner-review-browser.mjs
+          node scripts/check-owner-review-browser.mjs
