@@ -1,0 +1,44 @@
+name: Receptionist verified compact Windows package from retained exact exports
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_verified_compact_pack*.py'
+      - 'app/receptionist/oa_compact_offline_launcher.py'
+      - '.github/workflows/receptionist-verified-compact-package.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-verified-compact-package
+  cancel-in-progress: false
+jobs:
+  windows-package:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.9'
+      - name: Test strict exclusion of research payloads
+        run: python app/receptionist/oa_verified_compact_pack_tests.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-compact-selected-inference-models
+          run-id: 49059925484
+          github-token: ${{ github.token }}
+          path: oa-runtime-models
+      - name: Build and measure actual isolated Windows package and verify extracted ZIP
+        run: python app/receptionist/oa_verified_compact_pack.py --models oa-runtime-models --out oa-compact-windows --report oa-compact-runtime-report.json --zip oa-compact-windows-diagnostic.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-verified-compact-windows-diagnostic
+          path: |
+            oa-compact-windows-diagnostic.zip
+            oa-compact-runtime-report.json
+          retention-days: 14
+          if-no-files-found: warn
