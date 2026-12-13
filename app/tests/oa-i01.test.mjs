@@ -32,7 +32,7 @@ test('OA-I01 prepares two fixed CSV files and verifies actual byte checksums',()
  assert.equal(verifyExportManifest(a.manifest,a.files),true);
  assert.match(paymentsCsv(a),/amount_cents,method,status,deposited_at\r\n/);
  assert.match(paymentsCsv(a),/"2900","cash","succeeded","2026-11-10T12:00:00.000Z"/);
- assert.match(expenseCsv(a),/,"","1200","2026-11-10","approved"/);
+ assert.match(expenseCsv(a),/,,"1200","2026-11-10","approved"/);
 });
 test('OA-I01 omits source identities and retains pseudonymous links only within one package',()=>{
  const args=input({payments:[payment(),payment({id:id(6)})]});
@@ -79,8 +79,8 @@ test('OA-I01 validates UTC dates and half-open selection periods',()=>{
 });
 test('OA-I01 retains allowed nullable fields and zero expenses without fabricated values',()=>{
  const a=prepareSyntheticFinanceArchive(input({payments:[payment({deposited_at:null,status:'pending'})],expenses:[expense({vendor_id:null,amount_cents:0,status:'draft'})]}));
- assert.match(paymentsCsv(a),/"pending",""\r\n$/);
- assert.match(expenseCsv(a),/,"","","0","2026-11-10","draft"\r\n$/);
+ assert.match(paymentsCsv(a),/"pending",\r\n$/);
+ assert.match(expenseCsv(a),/,,,"0","2026-11-10","draft"\r\n$/);
  assert.equal(verifyExportManifest(a.manifest,a.files),true);
 });
 test('OA-I01 rejects malformed collections, accessors and non-data records',()=>{
