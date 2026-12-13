@@ -1,0 +1,180 @@
+name: Receptionist licensed short Spanish Sharvard intake and source-disjoint reserved cohort
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_sharvard_intake.py'
+      - '.github/workflows/receptionist-sharvard-intake.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-sharvard-intake
+  cancel-in-progress: false
+jobs:
+  training-intake:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned source processing dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-es-complement-receipt
+          run-id: 48946110272
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-en_v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-es_v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-en
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-en_v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-es
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-es_v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-challenge_en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-challenge_es
+      - name: Verify publisher checksums and acquire only full short train talker originals
+        run: python app/receptionist/oa_sharvard_intake.py --public-human-asr-only --receipt /tmp/oa-sharvard-receipt --prior /tmp/oa-sharvard-prior --guided /tmp/oa-sharvard-guided --en_v4 /tmp/oa-sharvard-en_v4 --es_v4 /tmp/oa-sharvard-es_v4 --en_v5 /tmp/oa-sharvard-en_v5 --es_v5 /tmp/oa-sharvard-es_v5 --challenge_en /tmp/oa-sharvard-challenge_en --challenge_es /tmp/oa-sharvard-challenge_es --phase train --out /tmp/oa-sharvard-train
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-sharvard-short-spanish-train-only
+          path: /tmp/oa-sharvard-train/
+          retention-days: 14
+          compression-level: 1
+          if-no-files-found: warn
+  held-intake:
+    needs: training-intake
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned source processing dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-es-complement-receipt
+          run-id: 48946110272
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-receipt
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-prior
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-margin-diversity-training
+          run-id: 48686155204
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-guided
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-en
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-en_v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v4-expand-es
+          run-id: 48743650366
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-es_v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-en
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-en_v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v5-expand-es
+          run-id: 48748604393
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-es_v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-challenge_en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-sharvard-challenge_es
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sharvard-short-spanish-train-only
+          path: /tmp/oa-sharvard-training-receipt
+      - name: Reserve different documented speaker and disjoint complete sentences
+        run: python app/receptionist/oa_sharvard_intake.py --public-human-asr-only --receipt /tmp/oa-sharvard-receipt --prior /tmp/oa-sharvard-prior --guided /tmp/oa-sharvard-guided --en_v4 /tmp/oa-sharvard-en_v4 --es_v4 /tmp/oa-sharvard-es_v4 --en_v5 /tmp/oa-sharvard-en_v5 --es_v5 /tmp/oa-sharvard-es_v5 --challenge_en /tmp/oa-sharvard-challenge_en --challenge_es /tmp/oa-sharvard-challenge_es --phase held --train_receipt /tmp/oa-sharvard-training-receipt --out /tmp/oa-sharvard-held
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-sharvard-short-spanish-evaluation-only
+          path: /tmp/oa-sharvard-held/
+          retention-days: 14
+          compression-level: 1
