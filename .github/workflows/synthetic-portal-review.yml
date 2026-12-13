@@ -77,5 +77,5 @@ jobs:
         with:
           name: synthetic-portal-review
           path: ${{ runner.temp }}/oa-portal-review/
-          retention-days: 7
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 7 || 3 }}
           if-no-files-found: warn
