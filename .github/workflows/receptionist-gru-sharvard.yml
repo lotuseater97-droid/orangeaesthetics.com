@@ -1,0 +1,111 @@
+name: Receptionist fixed-capacity GRU short Spanish continuation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_gru_sharvard_continue.py'
+      - '.github/workflows/receptionist-gru-sharvard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-gru-sharvard
+  cancel-in-progress: false
+jobs:
+  learning:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-gru-word-boundary-training
+          run-id: 49084324180
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-sharvard-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sharvard-short-spanish-train-only
+          run-id: 49084499855
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-sharvard-spanish
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-direct-es-sealed-training-features
+          run-id: 49042576281
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-sharvard-replay
+      - name: Validate and train exact retained optimizer through midpoint
+        run: |
+          python -m py_compile app/receptionist/oa_gru_sharvard_continue.py
+          python app/receptionist/oa_gru_sharvard_continue.py --public-human-asr-only --phase first --parent /tmp/oa-gru-sharvard-parent --spanish /tmp/oa-gru-sharvard-spanish --replay /tmp/oa-gru-sharvard-replay --out /tmp/oa-gru-sharvard-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-gru-sharvard-midpoint
+          path: /tmp/oa-gru-sharvard-out/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Restore exact optimizer and finish all 506 new originals
+        run: python app/receptionist/oa_gru_sharvard_continue.py --public-human-asr-only --phase finish --parent /tmp/oa-gru-sharvard-parent --spanish /tmp/oa-gru-sharvard-spanish --replay /tmp/oa-gru-sharvard-replay --out /tmp/oa-gru-sharvard-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-gru-sharvard-trained
+          path: |
+            /tmp/oa-gru-sharvard-out/final.pt
+            /tmp/oa-gru-sharvard-out/final.json
+            /tmp/oa-gru-sharvard-out/schedule.json
+          retention-days: 14
+          if-no-files-found: error
+  reserved-evaluation:
+    needs: learning
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-gru-word-boundary-training
+          run-id: 49084324180
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-sharvard-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-gru-sharvard-trained
+          path: /tmp/oa-gru-sharvard-candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sharvard-short-spanish-evaluation-only
+          run-id: 49084499855
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-sharvard-held
+      - name: Compare frozen parent and trained candidate on independent reserved speaker
+        run: python app/receptionist/oa_gru_sharvard_continue.py --public-human-asr-only --phase evaluate --parent /tmp/oa-gru-sharvard-parent --candidate /tmp/oa-gru-sharvard-candidate --reserved /tmp/oa-gru-sharvard-held --out /tmp/oa-gru-sharvard-eval
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-gru-sharvard-reserved-evaluation
+          path: /tmp/oa-gru-sharvard-eval/
+          retention-days: 14
+          if-no-files-found: error
