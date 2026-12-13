@@ -1,0 +1,55 @@
+name: Receptionist compact connected Windows synthetic diagnostic
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_compact_connected*'
+      - '.github/workflows/receptionist-compact-connected.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostic:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.9'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - run: python -m pip install psutil==6.1.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-compact-windows-diagnostic
+          run-id: 49069074902
+          github-token: ${{ github.token }}
+          path: oa-package
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-phrase-frontend
+          run-id: 48516324582
+          github-token: ${{ github.token }}
+          path: oa-frontend
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: oa-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: oa-es
+      - run: python app/receptionist/oa_compact_connected_pack.py --package oa-package --frontend oa-frontend --en oa-en --es oa-es --out oa-result
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-compact-connected-report
+          path: oa-result/connected.json
+          retention-days: 14
