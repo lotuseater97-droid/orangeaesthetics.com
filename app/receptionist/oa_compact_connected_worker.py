@@ -49,6 +49,9 @@ class Worker:
         pcm8,_=audioop.ratecv(pcm,2,1,RATE,8000,None)
         return {"pcm":base64.b64encode(pcm8).decode(),"rate":8000,"bytes":len(pcm8),"rms":float(np.sqrt(np.mean(wave*wave))),"ms":(time.perf_counter()-t)*1000}
 def main():
+    # Node writes UTF-8 over pipes, regardless of the Windows ANSI code page.
+    sys.stdin.reconfigure(encoding="utf-8",errors="strict")
+    sys.stdout.reconfigure(encoding="utf-8",errors="strict")
     p=argparse.ArgumentParser();p.add_argument("--synthetic-only",action="store_true",required=True);p.add_argument("--models",type=Path,required=True);p.add_argument("--frontend",type=Path,required=True);a=p.parse_args()
     w=Worker(a.models,a.frontend)
     print(json.dumps({"synthetic":True,"ready":True,"canExecute":False,"trainingDependencies":forbidden()}),flush=True)
