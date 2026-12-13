@@ -39,28 +39,75 @@ function open(envelope,key,source,target,expectedDigest){
  }catch{throw Error('Invalid fixture backup');}
  finally{first?.fill(0);last?.fill(0);if(!accepted)bytes?.fill(0);}
 }
-// pg_dump/pg_restore from a newer major can emit settings unknown to PG16.
-// Prefer the versioned installation; accept PATH only when BOTH tools prove
-// the same server major. No SQL filtering, ignored errors or fallback restore.
-function nativeClient(tool){
- if(!['pg_dump','pg_restore'].includes(tool))throw Error('Invalid native backup tool');
- const versioned='/usr/lib/postgresql/16/bin/'+tool;
- const executable=existsSync(versioned)?versioned:tool;
- const probe=spawnSync(executable,['--version'],{encoding:'utf8',timeout:5000,maxBuffer:4096,env:{PATH:process.env.PATH,LANG:'C'}});
- const version=typeof probe.stdout==='string'?probe.stdout.trim():'';
- if(probe.error||probe.status!==0||!new RegExp('^'+tool+' \\(PostgreSQL\\) 16(?:\\.|\\s|$)').test(version))throw Error('PostgreSQL 16 '+tool+' required for disposable native recovery');
- return executable;
+// Native PostgreSQL tools must match the disposable server. On GitHub's
+// hosted Linux runner use ONLY the existing postgres:16 service container;
+// never launch a new container, install tools or use a different DB service.
+const docker='/usr/bin/docker',socket='--host=unix:///var/run/docker.sock';
+function boundedText(executable,args,env){
+ const result=spawnSync(executable,args,{encoding:'utf8',timeout:10000,maxBuffer:65536,env});
+ if(result.error||result.status!==0||typeof result.stdout!=='string')throw Error('Disposable native client identity probe failed');
+ return result.stdout.trim();
 }
-function native(tool,database,config,input,restoreOwner){
+function nativeEnvironment(config){
+ return {PATH:process.env.PATH,LANG:'C',PGPASSWORD:config.password,PGSSLMODE:'disable',PGCONNECT_TIMEOUT:'5',PGPASSFILE:'/dev/null',PGSERVICEFILE:'/dev/null'};
+}
+function flags(database,port){
+ return ['--no-password','--host=127.0.0.1','--port='+port,'--username=oa_fixture_admin','--dbname='+database];
+}
+function matchingClient(tool,invoke,env){
+ const {executable,args}=invoke(tool,['--version']);
+ const version=boundedText(executable,args,env);
+ if(!new RegExp('^'+tool+' \\(PostgreSQL\\) 16(?:\\.|\\s|$)').test(version))throw Error('PostgreSQL 16 '+tool+' required for disposable native recovery');
+}
+async function nativeRunner(config,control){
+ const env=nativeEnvironment(config);
+ let port=55432,invoke;
+ if(process.env.GITHUB_ACTIONS==='true'){
+  if(process.env.RUNNER_OS!=='Linux'||!existsSync(docker))throw Error('Expected isolated Linux PostgreSQL CI service');
+  const local={PATH:process.env.PATH,LANG:'C'};
+  const ids=boundedText(docker,[socket,'ps','--no-trunc','--filter','ancestor=postgres:16','--format','{{.ID}}'],local).split('\n').filter(Boolean);
+  if(ids.length===0||ids.length>16||ids.some(id=>!/^[a-f0-9]{64}$/.test(id)))throw Error('Invalid disposable PostgreSQL service inventory');
+  const matches=[];
+  for(const id of ids){
+   const inspected=boundedText(docker,[socket,'inspect','--format','{{.Config.Image}}|{{.State.Running}}|{{json .NetworkSettings.Ports}}',id],local).split('|');
+   if(inspected.length!==3)throw Error('Invalid disposable PostgreSQL service identity');
+   const ports=JSON.parse(inspected[2]);
+   if(inspected[0]==='postgres:16'&&inspected[1]==='true'&&Array.isArray(ports?.['5432/tcp'])&&ports['5432/tcp'].some(p=>p.HostPort==='55432'))matches.push(id);
+  }
+  if(matches.length!==1)throw Error('Exactly one disposable PostgreSQL 16 service required');
+  const service=matches[0];port=5432;
+  invoke=(tool,args)=>{
+   if(!['psql','pg_dump','pg_restore'].includes(tool))throw Error('Invalid disposable native command');
+   return {executable:docker,args:[socket,'exec','--interactive','--env','PGPASSWORD','--env','PGSSLMODE=disable','--env','PGCONNECT_TIMEOUT=5','--env','PGPASSFILE=/dev/null','--env','PGSERVICEFILE=/dev/null','--env','LANG=C',service,tool,...args]};
+  };
+  // Prove that the selected container and the already authenticated host
+  // control connection are the SAME cluster, not merely similar services.
+  const identitySql="SELECT system_identifier::text || ':' || current_database() || ':' || current_user || ':' || current_setting('server_version_num') FROM pg_control_system()";
+  const expected=(await control.query(identitySql.replace(' FROM pg_control_system()', ' AS identity FROM pg_control_system()'))).rows[0].identity;
+  const command=invoke('psql',[...flags('oa_fixture_control',port),'--no-psqlrc','--tuples-only','--no-align','--set=ON_ERROR_STOP=1','--command='+identitySql]);
+  const observed=boundedText(command.executable,command.args,env);
+  if(typeof expected!=='string'||!expected.match(/^\d+:oa_fixture_control:oa_fixture_admin:16\d{4}$/)||observed!==expected)throw Error('Disposable PostgreSQL cluster identity mismatch');
+ }else{
+  invoke=(tool,args)=>{
+   if(!['pg_dump','pg_restore'].includes(tool))throw Error('Invalid native backup tool');
+   const versioned='/usr/lib/postgresql/16/bin/'+tool;
+   return {executable:existsSync(versioned)?versioned:tool,args};
+  };
+ }
+ matchingClient('pg_dump',invoke,env);matchingClient('pg_restore',invoke,env);
+ return Object.freeze({port,invoke,env});
+}
+function native(tool,database,config,runner,input,restoreOwner){
  identifier(database,dbPattern);
- if(!['pg_dump','pg_restore'].includes(tool)||config.host!=='127.0.0.1'||config.port!==55432||config.user!=='oa_fixture_admin')throw Error('Invalid disposable native command');
- const flags=['--no-password','--host=127.0.0.1','--port=55432','--username=oa_fixture_admin','--dbname='+database];
+ if(!['pg_dump','pg_restore'].includes(tool)||config.host!=='127.0.0.1'||config.port!==55432||config.user!=='oa_fixture_admin'||![5432,55432].includes(runner.port))throw Error('Invalid disposable native command');
+ const base=flags(database,runner.port);
  if(tool==='pg_restore')identifier(restoreOwner,ownerPattern);
- const args=tool==='pg_dump'?[...flags,'--format=custom']:[...flags,'--single-transaction','--exit-on-error','--role='+restoreOwner];
+ const args=tool==='pg_dump'?[...base,'--format=custom']:[...base,'--single-transaction','--exit-on-error','--role='+restoreOwner];
  if(tool==='pg_restore'&&!archiveShape(input)||tool==='pg_dump'&&input!==undefined)throw Error('Invalid native backup input');
- const result=spawnSync(nativeClient(tool),args,{input,encoding:null,timeout:60000,maxBuffer:maxBytes,windowsHide:true,env:{PATH:process.env.PATH,LANG:'C',PGPASSWORD:config.password,PGSSLMODE:'disable',PGCONNECT_TIMEOUT:'5',PGPASSFILE:'/dev/null',PGSERVICEFILE:'/dev/null'}});
+ const command=runner.invoke(tool,args);
+ const result=spawnSync(command.executable,command.args,{input,encoding:null,timeout:60000,maxBuffer:maxBytes,windowsHide:true,env:runner.env});
  // Never expose dump bytes, tool stderr, environment or connection details in logs.
- if(result.error||result.status!==0){result.stdout?.fill(0);result.stderr?.fill(0);throw Error(tool+' failed in disposable recovery exercise (check native client availability/version)');}
+ if(result.error||result.status!==0){result.stdout?.fill(0);result.stderr?.fill(0);throw Error(tool+' failed in disposable recovery exercise');}
  result.stderr?.fill(0);
  if(tool==='pg_dump'){if(!archiveShape(result.stdout)){result.stdout?.fill(0);throw Error('Invalid native dump');}return result.stdout;}
  result.stdout?.fill(0);
@@ -114,7 +161,6 @@ test('OA-I02 native encrypted disposable PostgreSQL recovery preserves historica
   assert.equal(owner.db,source.database);identifier(owner.owner,ownerPattern);
   const serverVersion=(await source.query("SELECT current_setting('server_version_num') AS version")).rows[0].version;
   assert.equal(Math.floor(Number(serverVersion)/10000),16,'Disposable PostgreSQL server major must match native clients');
-  nativeClient('pg_dump');nativeClient('pg_restore');
   await seed(source.query);
   for(const sql of hostedBusinessReadGrantPlan({roleName:source.businessRole,organizationId:id.org}))await source.query(sql);
   const sourceBusiness=work=>work((sql,values=[])=>source.businessPool.query(sql,values));
@@ -124,6 +170,7 @@ test('OA-I02 native encrypted disposable PostgreSQL recovery preserves historica
   control=new Pool({...config,max:1});
   const proof=(await control.query('SELECT current_database() AS db,current_user AS usr,session_user AS session,rolsuper FROM pg_roles WHERE rolname=current_user')).rows[0];
   assert.deepEqual(proof,{db:'oa_fixture_control',usr:'oa_fixture_admin',session:'oa_fixture_admin',rolsuper:true});
+  const runner=await nativeRunner(config,control);
   targetName='oa_fixture_db_'+randomBytes(12).toString('hex');assert.notEqual(targetName,source.database);
   const quotedTarget=identifier(targetName,dbPattern);
   await control.query('CREATE DATABASE '+quotedTarget+' OWNER '+identifier(owner.owner,ownerPattern)+' TEMPLATE template0');created=true;
@@ -137,9 +184,9 @@ test('OA-I02 native encrypted disposable PostgreSQL recovery preserves historica
   async function restore(candidate,bytes,secret,hash){
    if(candidate!==target||!created||restored||targetName===source.database)throw Error('Unapproved fixture restore target');
    await empty();const clear=open(bytes,secret,source.database,targetName,hash);
-   try{native('pg_restore',targetName,config,clear,owner.owner);restored=true;}finally{clear.fill(0);}
+   try{native('pg_restore',targetName,config,runner,clear,owner.owner);restored=true;}finally{clear.fill(0);}
   }
-  await empty();dump=native('pg_dump',source.database,config);expectedDigest=digest(dump);key=randomBytes(32);
+  await empty();dump=native('pg_dump',source.database,config,runner);expectedDigest=digest(dump);key=randomBytes(32);
   encrypted=seal(dump,key,source.database,targetName);dump.fill(0);dump=undefined;
   await assert.rejects(()=>restore(source,encrypted,key,expectedDigest),/Unapproved fixture restore target/);
   await assert.rejects(()=>restore({database:targetName},encrypted,key,expectedDigest),/Unapproved fixture restore target/);
