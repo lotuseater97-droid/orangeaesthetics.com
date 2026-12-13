@@ -25,7 +25,7 @@ jobs:
       - run: python -m pip install psutil==6.1.1
       - uses: actions/download-artifact@v4
         with:
-          name: oa-compact-windows-diagnostic
+          name: oa-verified-compact-windows-diagnostic
           run-id: 49069074902
           github-token: ${{ github.token }}
           path: oa-package
