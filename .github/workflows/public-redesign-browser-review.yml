@@ -22,8 +22,16 @@ jobs:
       - name: Check actual candidate page layouts and selected asset
         run: |
           OA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/oa-browser/node_modules/playwright/index.mjs" OA_BROWSER_OUTPUT="$RUNNER_TEMP/oa-browser-review" OA_OFFLINE_OUTPUT="$RUNNER_TEMP/oa-offline-review" node scripts/check-public-redesign-browser.mjs
+      - name: Save automated browser results
+        if: ${{ success() && !(github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-redesign-browser-results
+          path: ${{ runner.temp }}/oa-browser-review/browser-results.json
+          if-no-files-found: error
+          retention-days: 3
       - name: Save responsive review screenshots and evidence
-        if: always()
+        if: ${{ failure() || (success() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/'))) }}
         uses: actions/upload-artifact@v4
         with:
           name: public-redesign-browser-review
@@ -32,7 +40,7 @@ jobs:
           retention-days: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')) && 7 || 3 }}
 
       - name: Save verified offline website review package
-        if: success()
+        if: ${{ success() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')) }}
         uses: actions/upload-artifact@v4
         with:
           name: public-redesign-offline-review
