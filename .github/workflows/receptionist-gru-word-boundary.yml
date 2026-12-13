@@ -1,0 +1,198 @@
+name: Receptionist compact GRU exact acoustic beam and matched word-boundary learning
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_gru_word_boundary.py'
+      - '.github/workflows/receptionist-gru-word-boundary.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-gru-word-boundary
+  cancel-in-progress: false
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-acoustic-first-conv_gru
+          run-id: 48947349231
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-eighth-learning
+          run-id: 48946326591
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-legacy
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-legacy-feature-diagnosis
+          run-id: 49042576281
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-diagnosis
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-en
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-challenge-en
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-question-v3-challenge-es
+          run-id: 48739225709
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-challenge-es
+      - name: Match predeclared train-only numerical controls and seal retained evaluation features
+        run: python app/receptionist/oa_gru_word_boundary.py --public-human-asr-only --parent /tmp/oa-gru-word-parent --phase capture --legacy /tmp/oa-gru-word-legacy --diagnosis /tmp/oa-gru-word-diagnosis --pilot /tmp/oa-gru-word-pilot --sources app/receptionist/oa-human-sources.json --cache /tmp/oa-gru-word-cache --challenge_en /tmp/oa-gru-word-challenge-en --challenge_es /tmp/oa-gru-word-challenge-es --out /tmp/oa-gru-word-held
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-gru-legacy-held-evaluation-only
+          path: /tmp/oa-gru-word-held/
+          retention-days: 14
+          compression-level: 1
+          if-no-files-found: error
+  frozen-parent:
+    needs: capture
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-acoustic-first-conv_gru
+          run-id: 48947349231
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-gru-legacy-held-evaluation-only
+          path: /tmp/oa-gru-word-held
+      - name: Compare unchanged GRU greedy and acoustic prefix decoding
+        run: python app/receptionist/oa_gru_word_boundary.py --public-human-asr-only --parent /tmp/oa-gru-word-parent --phase evaluate --kind parent --archive /tmp/oa-gru-word-held --out /tmp/oa-gru-word-eval
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-gru-prefix-frozen-parent
+          path: /tmp/oa-gru-word-eval/
+          retention-days: 14
+  learning:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-acoustic-first-conv_gru
+          run-id: 48947349231
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-parent
+      - name: Test differentiable CTC word-boundary count and padding mask
+        run: python app/receptionist/oa_gru_word_boundary.py --public-human-asr-only --phase test
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-direct-es-sealed-training-features
+          run-id: 49042576281
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-train
+      - name: Continue identical GRU optimizers on matched shorter bilingual original pairs
+        run: python app/receptionist/oa_gru_word_boundary.py --public-human-asr-only --parent /tmp/oa-gru-word-parent --phase first --archive /tmp/oa-gru-word-train --out /tmp/oa-gru-word-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-gru-word-boundary-midpoints
+          path: /tmp/oa-gru-word-out/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Verify exact interrupted next update and complete both fixed-size arms
+        run: python app/receptionist/oa_gru_word_boundary.py --public-human-asr-only --parent /tmp/oa-gru-word-parent --phase finish --archive /tmp/oa-gru-word-train --out /tmp/oa-gru-word-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-gru-word-boundary-training
+          path: /tmp/oa-gru-word-out/
+          retention-days: 14
+  frozen-arms:
+    needs: [capture,learning]
+    if: github.ref == 'refs/heads/feature/receptionist'
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [control,boundary]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-acoustic-first-conv_gru
+          run-id: 48947349231
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru-word-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-gru-legacy-held-evaluation-only
+          path: /tmp/oa-gru-word-held
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-gru-word-boundary-training
+          path: /tmp/oa-gru-word-candidate
+      - name: Compare exact held predictions of fixed-capacity learned arm
+        run: python app/receptionist/oa_gru_word_boundary.py --public-human-asr-only --parent /tmp/oa-gru-word-parent --phase evaluate --kind ${{ matrix.kind }} --archive /tmp/oa-gru-word-held --candidates /tmp/oa-gru-word-candidate --out /tmp/oa-gru-word-eval
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-gru-word-boundary-frozen-${{ matrix.kind }}
+          path: /tmp/oa-gru-word-eval/
+          retention-days: 14
