@@ -1,0 +1,172 @@
+name: Receptionist smarter not bigger matched CTC learning and joint evaluation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_compact_ctc_ablation.py'
+      - '.github/workflows/receptionist-compact-learning.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-compact-learning
+  cancel-in-progress: false
+jobs:
+  learning:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-exact-training-features
+          run-id: 49036553071
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-features
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-human-pilot-ctc-training
+          run-id: 48952973694
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-candidate
+      - name: Verify deterministic bounded masking without changing targets or dimensions
+        run: python app/receptionist/oa_compact_ctc_ablation.py --public-human-asr-only --phase test
+      - name: Train matched 128-update control and masked arms at identical capacity
+        run: python app/receptionist/oa_compact_ctc_ablation.py --public-human-asr-only --pilot /tmp/oa-compact-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-compact-parent --archive /tmp/oa-compact-features --candidate /tmp/oa-compact-candidate --out /tmp/oa-compact-out --phase first
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-compact-ctc-midpoints
+          path: /tmp/oa-compact-out/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Verify exact interruption recovery and finish both arms
+        run: python app/receptionist/oa_compact_ctc_ablation.py --public-human-asr-only --pilot /tmp/oa-compact-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-compact-parent --archive /tmp/oa-compact-features --candidate /tmp/oa-compact-candidate --out /tmp/oa-compact-out --phase finish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-compact-ctc-ablation-training
+          path: /tmp/oa-compact-out/
+          retention-days: 14
+  frozen-ablation:
+    needs: learning
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-exact-held-features-evaluation-only
+          run-id: 49036553071
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-features
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-frozen-evaluation
+          run-id: 48952412102
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-compact-ctc-ablation-training
+          path: /tmp/oa-compact-candidate
+      - name: Compare both frozen arms on exact same 690 presentations
+        run: python app/receptionist/oa_compact_ctc_ablation.py --public-human-asr-only --pilot /tmp/oa-compact-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-compact-parent --archive /tmp/oa-compact-features --candidate /tmp/oa-compact-candidate --out /tmp/oa-compact-out --baseline /tmp/oa-compact-baseline --phase evaluate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-compact-ctc-ablation-evaluation
+          path: /tmp/oa-compact-out/
+          retention-days: 14
+  frozen-joint:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-exact-held-features-evaluation-only
+          run-id: 49036553071
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-features
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-frozen-evaluation
+          run-id: 48952412102
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sealed-own-joint-training
+          run-id: 49042325574
+          github-token: ${{ github.token }}
+          path: /tmp/oa-compact-candidate
+      - name: Score completed 1.99M joint model on exact isolated held cohort
+        run: python app/receptionist/oa_sealed_own_pilot.py --public-human-asr-only --pilot /tmp/oa-compact-pilot --sources app/receptionist/oa-human-sources.json --parent /tmp/oa-compact-parent --archive /tmp/oa-compact-features --candidate /tmp/oa-compact-candidate --out /tmp/oa-compact-out --kind joint --phase evaluate --baseline /tmp/oa-compact-baseline --checkpoint-sha 7ca827fa9aa36afc38fca7b82a01ca08d17df219c918685dcc806e72d8f5cf41
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-compact-joint-frozen
+          path: /tmp/oa-compact-out/
+          retention-days: 14
