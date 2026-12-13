@@ -1,0 +1,124 @@
+name: Receptionist compact train-only language model and frozen acoustic prefix decoding
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_compact_prefix_decode.py'
+      - '.github/workflows/receptionist-compact-prefix-decode.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-compact-prefix-decode
+  cancel-in-progress: false
+jobs:
+  fit:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-human-pilot-ctc-training
+          run-id: 48952973694
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-candidate
+      - name: Verify repeated-character CTC path and interpolated probability tests
+        run: python app/receptionist/oa_compact_prefix_decode.py --public-human-asr-only --phase test
+      - name: Learn compact language statistics exclusively from all 6152 original train transcripts
+        run: python app/receptionist/oa_compact_prefix_decode.py --public-human-asr-only --parent /tmp/oa-prefix-parent --pilot /tmp/oa-prefix-pilot --sources app/receptionist/oa-human-sources.json --candidate /tmp/oa-prefix-candidate --phase fit --out /tmp/oa-prefix-language
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-compact-prefix-train-only-language
+          path: /tmp/oa-prefix-language/
+          retention-days: 14
+  frozen:
+    needs: fit
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'pyarrow==19.0.1' 'soundfile==0.13.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-control
+          run-id: 48948652838
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-human-asr-pilot
+          run-id: 48766573690
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-human-pilot-ctc-training
+          run-id: 48952973694
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-compact-prefix-train-only-language
+          path: /tmp/oa-prefix-language
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-exact-held-features-evaluation-only
+          run-id: 49036553071
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-held
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-own-sequence-frozen-evaluation
+          run-id: 48952412102
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-sealed-own-ctc-evaluation
+          run-id: 49042325574
+          github-token: ${{ github.token }}
+          path: /tmp/oa-prefix-ctc-evaluation
+      - name: Independently compare greedy, acoustic beam and guarded learned-language decoding
+        run: python app/receptionist/oa_compact_prefix_decode.py --public-human-asr-only --parent /tmp/oa-prefix-parent --pilot /tmp/oa-prefix-pilot --sources app/receptionist/oa-human-sources.json --candidate /tmp/oa-prefix-candidate --phase evaluate --archive /tmp/oa-prefix-held --baseline /tmp/oa-prefix-baseline --ctc-evaluation /tmp/oa-prefix-ctc-evaluation --language /tmp/oa-prefix-language --out /tmp/oa-prefix-eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oa-compact-prefix-frozen-evaluation
+          path: /tmp/oa-prefix-eval/
+          retention-days: 14
+          if-no-files-found: warn
