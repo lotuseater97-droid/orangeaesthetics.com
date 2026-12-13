@@ -33,8 +33,11 @@ function query(op,payload){
 const now=Date.UTC(2026,11,10),store=new DemoStore(":memory:",demoCatalog(now));
 const inputs={};
 for(const [lang,path] of [["en",en],["es",es]]){
- const plan=JSON.parse(readFileSync(join(path,"plan.json"),"utf8")),result=JSON.parse(readFileSync(join(path,"results.json"),"utf8"));
- if(plan.length!==33||result.failures)throw Error("Changed synthetic fixture");
+ const p=readFileSync(join(path,"plan.json")),z=readFileSync(join(path,"results.json"));
+ const expected={en:["d039572d7a4ad08841807f386d076b9ed4b2bf152c5032770e91bd79aa5773c1","c51f0acd3378816008fed75c1b95d27e1656110557b377ecdfcafef9b11ee0ed"],es:["6fbce25089c60eabae96f65a8e36ae38d3b5d69a4685637a091c125ab42ceeb5","1c735f4be718ac5b9e125c36e4e9f9ae4bf83e3e4c1e24f1611f96acc9077c05"]}[lang];
+ if(hash(p)!==expected[0]||hash(z)!==expected[1])throw Error("Changed exact synthetic fixture manifest");
+ const plan=JSON.parse(p),result=JSON.parse(z);
+ if(plan.length!==33||!Array.isArray(result.failures)||result.failures.length!==0||result.rows.length!==264)throw Error("Changed synthetic fixture");
  const pcm=readFileSync(join(path,"0-clean.pcm")),proof=result.rows.find(r=>r.text===plan[0].text&&r.condition==="clean"&&r.model==="current"&&r.decoder==="AR");
  if(!proof||hash(pcm)!==proof.pcmSha256||pcm.length>128000||pcm.length%2)throw Error("Changed synthetic fixture PCM");
  inputs[lang]={pcm:pcm.toString("base64"),sha256:hash(pcm),text:plan[0].text};
