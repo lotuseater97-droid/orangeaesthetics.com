@@ -2,7 +2,13 @@ name: Synthetic portal browser review
 on:
   push:
     branches: [build/credential-free-backend-20261208]
+    paths-ignore:
+      - '*.md'
+      - 'app/governance/**/*.md'
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 permissions:
   contents: read
 jobs:
