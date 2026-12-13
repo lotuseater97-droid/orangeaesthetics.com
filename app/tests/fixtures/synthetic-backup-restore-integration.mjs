@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import {createCipheriv,createDecipheriv,createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Pool} from 'pg';
@@ -38,6 +39,18 @@ function open(envelope,key,source,target,expectedDigest){
  }catch{throw Error('Invalid fixture backup');}
  finally{first?.fill(0);last?.fill(0);if(!accepted)bytes?.fill(0);}
 }
+// pg_dump/pg_restore from a newer major can emit settings unknown to PG16.
+// Prefer the versioned installation; accept PATH only when BOTH tools prove
+// the same server major. No SQL filtering, ignored errors or fallback restore.
+function nativeClient(tool){
+ if(!['pg_dump','pg_restore'].includes(tool))throw Error('Invalid native backup tool');
+ const versioned='/usr/lib/postgresql/16/bin/'+tool;
+ const executable=existsSync(versioned)?versioned:tool;
+ const probe=spawnSync(executable,['--version'],{encoding:'utf8',timeout:5000,maxBuffer:4096,env:{PATH:process.env.PATH,LANG:'C'}});
+ const version=typeof probe.stdout==='string'?probe.stdout.trim():'';
+ if(probe.error||probe.status!==0||!new RegExp('^'+tool+' \\(PostgreSQL\\) 16(?:\\.|\\s|$)').test(version))throw Error('PostgreSQL 16 '+tool+' required for disposable native recovery');
+ return executable;
+}
 function native(tool,database,config,input,restoreOwner){
  identifier(database,dbPattern);
  if(!['pg_dump','pg_restore'].includes(tool)||config.host!=='127.0.0.1'||config.port!==55432||config.user!=='oa_fixture_admin')throw Error('Invalid disposable native command');
@@ -45,7 +58,7 @@ function native(tool,database,config,input,restoreOwner){
  if(tool==='pg_restore')identifier(restoreOwner,ownerPattern);
  const args=tool==='pg_dump'?[...flags,'--format=custom']:[...flags,'--single-transaction','--exit-on-error','--role='+restoreOwner];
  if(tool==='pg_restore'&&!archiveShape(input)||tool==='pg_dump'&&input!==undefined)throw Error('Invalid native backup input');
- const result=spawnSync(tool,args,{input,encoding:null,timeout:60000,maxBuffer:maxBytes,windowsHide:true,env:{PATH:process.env.PATH,LANG:'C',PGPASSWORD:config.password,PGSSLMODE:'disable',PGCONNECT_TIMEOUT:'5',PGPASSFILE:'/dev/null',PGSERVICEFILE:'/dev/null'}});
+ const result=spawnSync(nativeClient(tool),args,{input,encoding:null,timeout:60000,maxBuffer:maxBytes,windowsHide:true,env:{PATH:process.env.PATH,LANG:'C',PGPASSWORD:config.password,PGSSLMODE:'disable',PGCONNECT_TIMEOUT:'5',PGPASSFILE:'/dev/null',PGSERVICEFILE:'/dev/null'}});
  // Never expose dump bytes, tool stderr, environment or connection details in logs.
  if(result.error||result.status!==0){result.stdout?.fill(0);result.stderr?.fill(0);throw Error(tool+' failed in disposable recovery exercise (check native client availability/version)');}
  result.stderr?.fill(0);
@@ -99,6 +112,9 @@ test('OA-I02 native encrypted disposable PostgreSQL recovery preserves historica
   identifier(source.database,dbPattern);identifier(source.businessRole,businessPattern);
   const owner=(await source.query('SELECT current_database() AS db,current_user AS owner')).rows[0];
   assert.equal(owner.db,source.database);identifier(owner.owner,ownerPattern);
+  const serverVersion=(await source.query("SELECT current_setting('server_version_num') AS version")).rows[0].version;
+  assert.equal(Math.floor(Number(serverVersion)/10000),16,'Disposable PostgreSQL server major must match native clients');
+  nativeClient('pg_dump');nativeClient('pg_restore');
   await seed(source.query);
   for(const sql of hostedBusinessReadGrantPlan({roleName:source.businessRole,organizationId:id.org}))await source.query(sql);
   const sourceBusiness=work=>work((sql,values=[])=>source.businessPool.query(sql,values));
