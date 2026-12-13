@@ -1,0 +1,66 @@
+name: Receptionist frozen 6033-step direct acoustic evaluation
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_direct6033_frozen.py'
+      - '.github/workflows/receptionist-direct6033-frozen.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  frozen:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==2.2.6 torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install scipy==1.15.3 pyarrow==19.0.1 soundfile==0.13.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-listener-training
+          run-id: 48743385671
+          github-token: ${{ github.token }}
+          path: /tmp/oa-base
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-public-eighth-learning
+          run-id: 48946326591
+          github-token: ${{ github.token }}
+          path: /tmp/oa-direct-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-legacy-direct-es-learning
+          run-id: 49042576281
+          github-token: ${{ github.token }}
+          path: /tmp/oa-candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-acoustic-first-conv_gru
+          run-id: 48947349231
+          github-token: ${{ github.token }}
+          path: /tmp/oa-gru
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-gru-legacy-held-evaluation-only
+          run-id: 49084324180
+          github-token: ${{ github.token }}
+          path: /tmp/oa-held
+      - name: Score frozen direct model without held learning
+        run: |
+          set -euo pipefail
+          candidate=$(find /tmp/oa-candidate -name final.pt -type f)
+          test -n "$candidate"
+          parent=$(find /tmp/oa-direct-parent -name subwords.json -type f)
+          base=$(find /tmp/oa-base -name manifest.json -type f | head -n 1)
+          python app/receptionist/oa_direct6033_frozen.py --public-human-asr-only --prior "$(dirname "$base")" --parent "$(dirname "$parent")" --candidate "$(dirname "$candidate")" --gru /tmp/oa-gru --archive /tmp/oa-held --out /tmp/oa-eval
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-direct6033-frozen
+          path: /tmp/oa-eval
+          retention-days: 14
