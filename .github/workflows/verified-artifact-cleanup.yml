@@ -1,0 +1,189 @@
+name: Verified Actions artifact cleanup
+on:
+  push:
+    branches:
+      - maintenance/actions-artifact-cleanup-20261213
+    paths:
+      - .github/workflows/verified-artifact-cleanup.yml
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify and remove only allowlisted artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import sys
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          repository = "lotuseater97-droid/orangeaesthetics.com"
+          source_branch = "build/credential-free-backend-20261208"
+          if os.environ["GITHUB_REPOSITORY"] != repository or os.environ["GITHUB_REF"] != "refs/heads/maintenance/actions-artifact-cleanup-20261213":
+              sys.exit("Unexpected repository or maintenance branch")
+
+          targets = [
+              [16379420370,"public-redesign-browser-review",32574343,"sha256:83545c638b93fce220fa3490911f18f030f0dcddfd0d7755625bdace7049de63",48497605444,"c756ed3afaf271eac94112fed01ff8301448ed20"],
+              [16379275691,"synthetic-portal-review",19233169,"sha256:de66262935c70b5edc3ff5e2eb007fa49cab94d35a86b33e75d3b01439906c73",48497605198,"c756ed3afaf271eac94112fed01ff8301448ed20"],
+              [16378940729,"public-redesign-offline-review",1300531,"sha256:1fadb9854474c89541a0d89e59cf809c1bd33d743ac80efbff21c2f5c70225b2",48497605444,"c756ed3afaf271eac94112fed01ff8301448ed20"],
+              [16265465169,"public-redesign-browser-review",32574343,"sha256:e6aed050e3d87335b049f56969207e7e2a658234129158866c0ce9760e79d7c5",48264414696,"bbe6a66fc5fb9a227a391db8b3f29e857b8a7108"],
+              [16265126853,"synthetic-portal-review",10881140,"sha256:f1eb5b831d8c074632557ab16c587f58bee92805c6d6242eed4347dd192cedce",48264414635,"bbe6a66fc5fb9a227a391db8b3f29e857b8a7108"],
+              [16264668132,"public-redesign-offline-review",1300531,"sha256:c51639eae3d3b753b810edd4d8d229813de445dc57ea957efb8c5ebb3673dc8d",48264414696,"bbe6a66fc5fb9a227a391db8b3f29e857b8a7108"],
+              [16263808157,"public-redesign-browser-review",32574343,"sha256:c7c6d9cf0c9177b0ff6c99ff462f240842e207b7e02e68f4f0f1b4c6d2bf1f20",48263127003,"9dca18dc32cae1dd8b0363886f655b7ce8505251"],
+              [16263579042,"public-redesign-offline-review",1300531,"sha256:5ad27831718e54a4eb2e904148716433039cd656b4600f28635cad21b8e488b6",48263127003,"9dca18dc32cae1dd8b0363886f655b7ce8505251"],
+              [16261060518,"public-redesign-offline-review",1300532,"sha256:c15b9529e549705bd65c85a1bf2c92ba4d8487a99cb174b08df6af55614eab3c",48254633773,"375842e8f6962ccaa76901fd2875157fe706da71"],
+              [16260910685,"synthetic-portal-review",8805768,"sha256:0398ca179ebd13c269366fe3b7dbc98a955b5c04f91375d937f21991a54af7b2",48254633699,"375842e8f6962ccaa76901fd2875157fe706da71"],
+              [16260541381,"public-redesign-browser-review",32574343,"sha256:50afd09c0abd3974f7de074859c9c0374d87d4c7c971795603c20696b63c005f",48254633773,"375842e8f6962ccaa76901fd2875157fe706da71"],
+              [16260451725,"public-redesign-offline-review",1300532,"sha256:c506bcaa7694a254b87ee657ff095a7b1cb5724ed108e71f39e61169167622f4",48254110752,"9a351df199e20e450dba063bdcd1c03d5db19854"],
+              [16260406900,"public-redesign-browser-review",32574343,"sha256:aafaf5550cf2be90690812ee3a510ed5f596f37924088b23d633f4474315ec3d",48254110752,"9a351df199e20e450dba063bdcd1c03d5db19854"],
+              [16260231239,"public-redesign-offline-review",1300531,"sha256:a1b4c4747d30cf2b3e70c3d2cbea5dcc6618bc79cca614bd7b0d95ec46a2f948",48253933915,"62082baf6163e27982e4ac8ec8d0a0f5fd54c8f8"],
+              [16260190949,"public-redesign-offline-review",1300532,"sha256:478fed1c7dd0a6d3408bdb2df887db9a7178a0f7b61e898e4bd262dce9f159a5",48253561135,"23acae9d03c314f659b091fc0a4789bec87642e9"],
+              [16259987047,"public-redesign-browser-review",32574343,"sha256:ee260ac8a1b99269bc66684ae19eca2eec567b5566743d87663cc13f53673f93",48253933915,"62082baf6163e27982e4ac8ec8d0a0f5fd54c8f8"],
+              [16259936985,"public-redesign-browser-review",32574343,"sha256:b00bce9c3349bed1e888378628d6f9cdb3dc2eef89f9c53c19728a0dbdb2a6f4",48253866214,"a0aede49996794781c77894b3639fcd027726984"],
+              [16259263009,"public-redesign-offline-review",1300534,"sha256:37f0d558a82d9c8294c619d04d250b8da131d6eb6efe48758a8d852e1d403ab8",48253866214,"a0aede49996794781c77894b3639fcd027726984"],
+              [16258983051,"public-redesign-browser-review",32574343,"sha256:198eb69c203248050463fcd0e256bafbc1374578b7a7d74fdaeb6aba0b20489c",48253561135,"23acae9d03c314f659b091fc0a4789bec87642e9"],
+              [16254715632,"public-redesign-offline-review",1300530,"sha256:c7a750eba8e878083b60476ac7ae5b0a2776b08122e76055e3c2008f28989c3e",48241115051,"6a2d9e81bcbec41df607db60c9d33b4efb41b301"],
+              [16254562771,"synthetic-portal-review",7755165,"sha256:5582d648ea8d0c7cd9d52fb21f0ad200466af1af48b4aa06ef4384e8d127502d",48240892003,"b0af058c29dd4830883715884a2f95f93e2c128f"],
+              [16253873890,"public-redesign-offline-review",1300533,"sha256:18b17a7824bf9e28697da8ca98b66e34a44909bdb4f7c8614c632978338cbae0",48240891986,"b0af058c29dd4830883715884a2f95f93e2c128f"],
+              [16253793939,"public-redesign-browser-review",32574343,"sha256:df2b14567108a5ce6e79ef171814a3b58c1f530f06c2e95d0f40b570ad2fb81d",48240891986,"b0af058c29dd4830883715884a2f95f93e2c128f"],
+              [16253409064,"public-redesign-browser-review",32574343,"sha256:786fdab06b95ea33032f61f2f2ee642ae55cddb8d2a7c7663d2a6e904697cda6",48241115051,"6a2d9e81bcbec41df607db60c9d33b4efb41b301"],
+              [16247999854,"public-redesign-browser-review",32574343,"sha256:5b11aa35e82086e8f85791fbd1e7cfcbc6c263103fec712c15f0ac0a3d40c0e0",48227335067,"766e4be5e2dcc6d8b8a8bff891cbe7f90d326de6"],
+              [16247798046,"synthetic-portal-review",6844173,"sha256:f845ea2dd04e3205c51c5ab2dde0b76ad3a37967f937c5cc82d5fd96e7af412b",48226123707,"b15a6f61c5395c4970c82d061da5b1d29b3cdc18"],
+              [16247484264,"public-redesign-offline-review",1300531,"sha256:11a1eb01c50170eb6b2419f29bf02ce7c2fcce8210f02296df524d2c6cf6a97d",48227335067,"766e4be5e2dcc6d8b8a8bff891cbe7f90d326de6"],
+              [16247188095,"synthetic-portal-review",6831515,"sha256:f68acaa20ec9a487b91c3d1118c41d68a12539ca58390e97bf52a65c62225ee2",48225990729,"960c1eab181253a587ce2b6f584234877f026c9e"],
+              [16246978918,"public-redesign-browser-review",32574343,"sha256:2359b9bb517d64811eda3dc8e5b4426e01029310791de150bdd5ef4f3fc45318",48226123690,"b15a6f61c5395c4970c82d061da5b1d29b3cdc18"],
+              [16246703497,"public-redesign-offline-review",1300532,"sha256:a01dfe211d72859349ba9eef69da6587effd4f862e7379e331610681f265602a",48225441928,"17780ddfa98ebbbb86eaa3b75fb402297f48184b"],
+              [16246459331,"public-redesign-offline-review",1300534,"sha256:a0fca9da187f7f365b5f9b41b38ad179e74b3312fe8b0be6b1edf4887d504509",48226123690,"b15a6f61c5395c4970c82d061da5b1d29b3cdc18"],
+              [16246363922,"public-redesign-browser-review",32574343,"sha256:8a119ce471a0642536652080460e845b3ce434270222949d47762227eba5dc87",48225441928,"17780ddfa98ebbbb86eaa3b75fb402297f48184b"],
+              [16246254621,"public-redesign-offline-review",1300532,"sha256:ba3b6bc0d4f197f22e8ba3e7ee011a7827f58034a9f9f290544a03e840ee3206",48225990660,"960c1eab181253a587ce2b6f584234877f026c9e"],
+              [16246129730,"public-redesign-browser-review",32574343,"sha256:3892b02d232adf839aa0e7fc493b89fb18ab613e9cbad470c97b6d0f7e5d65fc",48225990660,"960c1eab181253a587ce2b6f584234877f026c9e"],
+              [16242112814,"public-redesign-offline-review",1300534,"sha256:a8eeb41014fd92302affc5964fab7570d086d0a8be7959bf7de7d2ee83d55be5",48212756731,"123a1ff05028090138419836d487b375c0b6db11"],
+              [16241616595,"synthetic-portal-review",6139214,"sha256:63fbc82c84006634623a4ba4f88bc5556fa77581718510b78ad7a35ef9fb03d5",48212471868,"ad21fd9a886a278fb5068dcce67657c94f81a10c"],
+              [16241501635,"public-redesign-offline-review",1300532,"sha256:d72f5dde5f3b312dea24d5c2d03d8b1072f42319557765f0a4057f13315ca5a2",48212471881,"ad21fd9a886a278fb5068dcce67657c94f81a10c"],
+              [16241357317,"public-redesign-browser-review",32574343,"sha256:e3c7c22bd038f5511acad074a5abb656ff92ed7ded8e3bf7b3f787aee25afb11",48212756731,"123a1ff05028090138419836d487b375c0b6db11"],
+              [16241262436,"synthetic-portal-review",6133473,"sha256:abb114863cd22238ed4fd338c1924e0aa1e3f02a02bf1a6d86cab589688ff1dd",48212756744,"123a1ff05028090138419836d487b375c0b6db11"],
+              [16241127111,"public-redesign-browser-review",32574343,"sha256:7342b5afbf0c10087cb540dc92d876f4c26ec8efb7a97c6121671edcd3734cb4",48212471881,"ad21fd9a886a278fb5068dcce67657c94f81a10c"],
+              [16240374046,"public-redesign-offline-review",1300531,"sha256:deb671a468196df285242d077a18ceb3308529296de26f76db104ab452392b68",48213198037,"c0b2bde420e7bc795e1e37ee9028f2519f66bf8b"],
+              [16240084294,"public-redesign-browser-review",32574343,"sha256:439aa05eb0998f7805cac2a1e8e3a66632a62d04ee66861ebbd6e837d7005935",48213198037,"c0b2bde420e7bc795e1e37ee9028f2519f66bf8b"],
+              [16240059271,"public-redesign-offline-review",1300531,"sha256:8f6504fed63bdb34ebe9a4aba10c01be1fffd8105e83fca1a3b610133b76918a",48213141728,"511da13de78050e0894facc6077221d67dfd9aac"],
+              [16240039305,"public-redesign-browser-review",32574343,"sha256:4491259176d4b68f07c71cc2e672f21436045d2370be4efdf3e2af343f9008d9",48213141728,"511da13de78050e0894facc6077221d67dfd9aac"],
+              [16232126259,"synthetic-portal-review",6128583,"sha256:34d37c464e9d82e29bfde5dd61287d7b7c5648264b4f0cfc3bbed52069a24914",48189373782,"cb4076d931b25c88aaca7f5893f8bdfb895665d4"],
+              [16232126160,"synthetic-portal-review",6120981,"sha256:38716466b5e63052dffc0e4038a4b4c98e02723fa8aa0aea792098195d6efeb4",48189457092,"0ca307d70cf2452a5d358140242240925b1fc1a2"],
+              [16231261710,"synthetic-portal-review",6119934,"sha256:6175b766171560f3dfe900ef804e28428265189bd5a1cd58f36ab94d522c2a71",48189597937,"95464b27f3e705f640814fcfb550a9e446f15343"],
+              [16231251997,"public-redesign-browser-review",32574343,"sha256:264aeede28c28175c631c7d6308960b52302d0b909f50ce11c01a7d38c271253",48189597961,"95464b27f3e705f640814fcfb550a9e446f15343"],
+              [16231181832,"public-redesign-offline-review",1300531,"sha256:461ddc36adeb796ff82aa87a9a5f8651e4b733484edc6b55c590a823f87788b9",48189398940,"54ad9c3fc00b6ae3d21226941fb2d9da42359c8c"],
+              [16231177049,"public-redesign-offline-review",1300535,"sha256:edfad1633594b2942734e906042e4799ddf37c0bd170e48f3939869bd3c7bdbc",48189597961,"95464b27f3e705f640814fcfb550a9e446f15343"],
+              [16231173472,"public-redesign-browser-review",32574343,"sha256:78548e681e1be745e139b083bd545142db3dc14ded9dce0c791abe0ecef4c31a",48189398940,"54ad9c3fc00b6ae3d21226941fb2d9da42359c8c"],
+              [16231141909,"public-redesign-offline-review",1300533,"sha256:4a790e6ff6592bd3381572788079e5aa01dae8e40646411cd6c80cbca30046e9",48189457128,"0ca307d70cf2452a5d358140242240925b1fc1a2"],
+              [16231101877,"public-redesign-browser-review",32574343,"sha256:ff31cc07cd95240cbb96f6778647715aad84d1c826f1c1fabe27ff31c011c3be",48189457128,"0ca307d70cf2452a5d358140242240925b1fc1a2"],
+              [16230971640,"synthetic-portal-review",6125632,"sha256:44b4f657f46fc1316baeeea8b1bc3c24be51228e33fe7e39ee04373323e86fdf",48188998853,"f8330fed573de4a0fe61de9fb8b5159c016659f0"],
+              [16230927141,"synthetic-portal-review",6126793,"sha256:76fbd388a2c6d450b5d783edf9b5c2bca7817b8eeddfc962f286e54c15000ca2",48189398907,"54ad9c3fc00b6ae3d21226941fb2d9da42359c8c"],
+              [16230911016,"public-redesign-offline-review",1300533,"sha256:6f2ec5d1237e5f7a77695d12dd0a1b94ef7a7567038fc1a826817d81c750f1d4",48188609563,"9db94492d2ddd7d6f9aff9783a84b2e83505d508"],
+              [16230911008,"public-redesign-browser-review",32574343,"sha256:bfe00ee6240d5bfbf79f477e2d21335a6dba23fbc54cdcd2b592bec35d7b0f78",48188609563,"9db94492d2ddd7d6f9aff9783a84b2e83505d508"],
+              [16230601776,"public-redesign-offline-review",1300532,"sha256:62425ac4b29d7de1d2d8fb5ec6df51fdedae44ab8a9e453622b83559f47b4a3d",48188998632,"f8330fed573de4a0fe61de9fb8b5159c016659f0"],
+              [16230557140,"synthetic-portal-review",6131671,"sha256:97acaf6dc1aac8627bbf3a9a16208d33d0fb99c3b91596b65b08accbd0cedb8f",48189085264,"5bf84e48b68bacd32ba5e13d188913da3afd7611"],
+              [16230520231,"public-redesign-offline-review",1300531,"sha256:6acaf70f35ad5473c207b2891169736d7149812cdf9badfea49fdbc6998ce36f",48186914584,"4534ccb67e63f85c025a6702b3dafec23e346e56"],
+              [16230347582,"public-redesign-browser-review",32574343,"sha256:2873b335b06595be1208c982063c71d6e6e08e9edc8c3d9b7e6dda2451617a19",48189373298,"cb4076d931b25c88aaca7f5893f8bdfb895665d4"],
+              [16230330458,"synthetic-portal-review",5208118,"sha256:7fe474688fdab37683d8915e1311e07ac83cce2ec164c771c133e415a10ed800",48186914674,"4534ccb67e63f85c025a6702b3dafec23e346e56"],
+              [16230326796,"synthetic-portal-review",5194692,"sha256:3c950cc1a9fb94a3508a5160ffc74c007f3e72f813accdaae63cbda3ed64cece",48188609500,"9db94492d2ddd7d6f9aff9783a84b2e83505d508"],
+              [16230112642,"public-redesign-browser-review",32574343,"sha256:27828076b04fd6c27a67b856da6a785a36b1000cacd56aee0daf8e97bd94f4b4",48188998632,"f8330fed573de4a0fe61de9fb8b5159c016659f0"],
+              [16229986474,"synthetic-portal-review",5205038,"sha256:e0b99f73f4058f1ff79ce5fbe6f4861fb3322690e39c9da233b592fec12c8bf2",48187499823,"5327ed5de1fcd22a483552825beab427a89df13c"],
+              [16229863346,"public-redesign-offline-review",1300533,"sha256:ed13cd79223111fc9dc4ecc2d20480cb1ebeaffd146e9a4f71027ae76b647d75",48189373298,"cb4076d931b25c88aaca7f5893f8bdfb895665d4"],
+              [16229751269,"public-redesign-browser-review",32574343,"sha256:77efa4e9a1451277a80cb3776b61fef7321dcfa471b2429c7ab6f81f538641c1",48186914584,"4534ccb67e63f85c025a6702b3dafec23e346e56"],
+              [16229676707,"synthetic-portal-review",5196354,"sha256:da993a3783f9215794456ac9d6b279cfee46d392351e59e4450c377ee72f135c",48187186223,"4b0ad09252ebabb7fba7f371ef36d95f36e75f4b"],
+              [16229423804,"public-redesign-browser-review",32574343,"sha256:35549267931d551b0a44c79ed45039a00a33529e0da23b5e4e6bc10f5aef64ee",48187186249,"4b0ad09252ebabb7fba7f371ef36d95f36e75f4b"],
+              [16229394646,"public-redesign-browser-review",32574343,"sha256:df47fea90b5518d61828c3c1c114f298a2911b6e7bd0226f1aa97118123667d7",48187499779,"5327ed5de1fcd22a483552825beab427a89df13c"],
+              [16229349028,"public-redesign-offline-review",1300531,"sha256:4cd6c1ca515936152fc0a7704aee6f883fa2d482e32e65aa6238fa99602b74db",48187186249,"4b0ad09252ebabb7fba7f371ef36d95f36e75f4b"],
+              [16228909677,"public-redesign-offline-review",1300530,"sha256:4e6ccc9fac1d56cf438a4ed82b5534c6a86631cf142f7657f54288e3338f00fc",48187499779,"5327ed5de1fcd22a483552825beab427a89df13c"],
+              [16162552263,"public-redesign-browser-review",32574343,"sha256:daa0c101739bd71130bd73b16ed2856383d022534d0cad357983209be8848342",48048105296,"b2b460546fc08aeadfbf7985fc71ee0c3dc1c124"],
+              [16161293393,"public-redesign-offline-review",1300529,"sha256:9cd701bdf8976489771da45ef492b88ed92e83094a5695c9add2a1df781b85e3",48048105296,"b2b460546fc08aeadfbf7985fc71ee0c3dc1c124"],
+              [16161272648,"synthetic-portal-review",5198288,"sha256:001cfcab64a28d9d57ccee961644d0f12d56486769b4476be7537dffc3abe90b",48048105288,"b2b460546fc08aeadfbf7985fc71ee0c3dc1c124"],
+              [16156324487,"synthetic-portal-review",2717414,"sha256:81eb105137c356eed2972eb48cbfa6141abd7ce9c540e979bf07f074def0d46b",48039214226,"b7e0dc078b211112496f0159c4b376c7d7274bf1"],
+              [16156199616,"public-redesign-browser-review",32609106,"sha256:4cac322d523a746b5a5dce5f5330dbe7dab184d2bece965cbdc1795fa02f689d",48039214231,"b7e0dc078b211112496f0159c4b376c7d7274bf1"],
+              [16156194712,"public-redesign-offline-review",1300416,"sha256:e523897a4549a1223d11d695348cebdf38abb5598e1a20cf0087be2af86218a2",48039214231,"b7e0dc078b211112496f0159c4b376c7d7274bf1"],
+          ]
+          protected = [
+              [16600921842,"synthetic-portal-review",26887593,"sha256:a3db319badd32ec69c47f089702ac3ca0d1c0f0a82cb03cd519f1f9eb36b206d",48936327378,"262178a3b94683f382ce3763adc9f74548499e4b"],
+              [16600661023,"public-redesign-browser-review",32574343,"sha256:bbdeb5bd6d5f40926eed6a9d7af0fc5177b8789c3e92809d1856c4d3b6d71deb",48936327321,"262178a3b94683f382ce3763adc9f74548499e4b"],
+              [16600371202,"public-redesign-offline-review",1300534,"sha256:cad782313f62f5eddd0a951fcc3597ff1c7a953055fc5373f8423983743d8b51",48936327321,"262178a3b94683f382ce3763adc9f74548499e4b"],
+          ]
+          assert len(protected) == 3
+          assert len(targets) == 78
+          assert len({row[0] for row in targets}) == len(targets)
+          assert {row[0] for row in targets}.isdisjoint(row[0] for row in protected)
+
+          def artifact_request(artifact_id, method="GET"):
+              url = f"https://api.github.com/repos/{repository}/actions/artifacts/{artifact_id}"
+              headers = {
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              }
+              request = Request(url, headers=headers, method=method)
+              try:
+                  with urlopen(request, timeout=15) as response:
+                      if method == "DELETE":
+                          if response.status != 204:
+                              raise RuntimeError(f"Unexpected delete status for artifact {artifact_id}")
+                          return True
+                      return json.load(response)
+              except HTTPError as error:
+                  if method == "GET" and error.code == 404:
+                      return None
+                  raise
+
+          def matches(artifact, record):
+              artifact_id, name, size, digest, run_id, head_sha = record
+              run = artifact.get("workflow_run") or {}
+              return (
+                  artifact["id"] == artifact_id
+                  and artifact["name"] == name
+                  and artifact["size_in_bytes"] == size
+                  and artifact.get("digest") == digest
+                  and artifact["expired"] is False
+                  and run.get("id") == run_id
+                  and run.get("head_sha") == head_sha
+                  and run.get("head_branch") == source_branch
+              )
+
+          for record in protected:
+              item = artifact_request(record[0])
+              if item is None or not matches(item, record):
+                  sys.exit(f"Retained validation artifact {record[0]} could not be verified")
+
+          verified = []
+          for record in targets:
+              item = artifact_request(record[0])
+              if item is None:
+                  print(f"ALREADY_ABSENT id={record[0]}", flush=True)
+                  continue
+              if not matches(item, record):
+                  sys.exit(f"Allowlisted metadata changed on {record[0]}; stopped before deletion")
+              verified.append(record)
+
+          deleted = 0
+          recovered_bytes = 0
+          errors = 0
+          for record in verified:
+              artifact_id, name, size, *_ = record
+              try:
+                  artifact_request(artifact_id, "DELETE")
+                  if artifact_request(artifact_id) is not None:
+                      raise RuntimeError("Artifact still listed")
+              except (HTTPError, OSError, RuntimeError) as error:
+                  print(f"FAILED id={artifact_id} type={type(error).__name__}", flush=True)
+                  errors += 1
+                  continue
+              print(f"DELETED id={artifact_id} bytes={size} name={name}", flush=True)
+              recovered_bytes += size
+              deleted += 1
+
+          print(f"VERIFIED_TOTAL deleted={deleted} recovered_bytes={recovered_bytes} failures={errors}")
+          sys.exit(bool(errors))
+          PYTHON
