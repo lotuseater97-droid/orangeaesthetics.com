@@ -1,0 +1,296 @@
+[
+  {
+    "lang": "en",
+    "prior": "I am checking what the charge would be for an assessment",
+    "current": "That is the matter I called about",
+    "label": "price",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I would like the office to set up an assessment",
+    "current": "That is the matter I called about",
+    "label": "service_request",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I saw the word assessment in an article",
+    "current": "That is the matter I called about",
+    "label": "unknown",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I am checking what the charge would be for an assessment",
+    "current": "Change of plan I would prefer to request a visit",
+    "label": "service_request",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I would like the office to set up an assessment",
+    "current": "I am not looking for a visit now just the amount",
+    "label": "price",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I am checking what the charge would be for an assessment",
+    "current": "Leave it there I have resolved the matter",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I would like the office to set up an assessment",
+    "current": "Leave it there I have resolved the matter",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I am comparing the rate for a review",
+    "current": "Please address the issue I just raised",
+    "label": "price",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to ask for a consultation for a review",
+    "current": "Please address the issue I just raised",
+    "label": "service_request",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I heard a review mentioned yesterday",
+    "current": "Please address the issue I just raised",
+    "label": "unknown",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I am comparing the rate for a review",
+    "current": "Change of plan I would prefer to request a visit",
+    "label": "service_request",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to ask for a consultation for a review",
+    "current": "I am not looking for a visit now just the amount",
+    "label": "price",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I am comparing the rate for a review",
+    "current": "Leave it there I have resolved the matter",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to ask for a consultation for a review",
+    "current": "Leave it there I have resolved the matter",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I need the amount I would be charged for a followup",
+    "current": "Go ahead with my earlier inquiry",
+    "label": "price",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "Please help me schedule a followup",
+    "current": "Go ahead with my earlier inquiry",
+    "label": "service_request",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "A followup was mentioned in a story",
+    "current": "Go ahead with my earlier inquiry",
+    "label": "unknown",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I need the amount I would be charged for a followup",
+    "current": "Change of plan I would prefer to request a visit",
+    "label": "service_request",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "en",
+    "prior": "Please help me schedule a followup",
+    "current": "I am not looking for a visit now just the amount",
+    "label": "price",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I need the amount I would be charged for a followup",
+    "current": "Leave it there I have resolved the matter",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "Please help me schedule a followup",
+    "current": "Leave it there I have resolved the matter",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Estoy averiguando cuál sería el importe de una evaluación",
+    "current": "Ese es el asunto por el que llamé",
+    "label": "price",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Desearía que la oficina concertara una evaluación",
+    "current": "Ese es el asunto por el que llamé",
+    "label": "service_request",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Vi la palabra evaluación en un artículo",
+    "current": "Ese es el asunto por el que llamé",
+    "label": "unknown",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Estoy averiguando cuál sería el importe de una evaluación",
+    "current": "Cambio de plan prefiero solicitar una visita",
+    "label": "service_request",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Desearía que la oficina concertara una evaluación",
+    "current": "No busco una cita ahora solo el importe",
+    "label": "price",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Estoy averiguando cuál sería el importe de una evaluación",
+    "current": "Déjelo así ya resolví el asunto",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Desearía que la oficina concertara una evaluación",
+    "current": "Déjelo así ya resolví el asunto",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Estoy comparando la tarifa de una revisión",
+    "current": "Por favor atienda el asunto que acabo de plantear",
+    "label": "price",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Me gustaría solicitar una consulta para una revisión",
+    "current": "Por favor atienda el asunto que acabo de plantear",
+    "label": "service_request",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Oí hablar de una revisión ayer",
+    "current": "Por favor atienda el asunto que acabo de plantear",
+    "label": "unknown",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Estoy comparando la tarifa de una revisión",
+    "current": "Cambio de plan prefiero solicitar una visita",
+    "label": "service_request",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Me gustaría solicitar una consulta para una revisión",
+    "current": "No busco una cita ahora solo el importe",
+    "label": "price",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Estoy comparando la tarifa de una revisión",
+    "current": "Déjelo así ya resolví el asunto",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Me gustaría solicitar una consulta para una revisión",
+    "current": "Déjelo así ya resolví el asunto",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Necesito el importe que me cobrarían por un control",
+    "current": "Prosiga con mi pregunta anterior",
+    "label": "price",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Ayúdeme a programar un control",
+    "current": "Prosiga con mi pregunta anterior",
+    "label": "service_request",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "En un relato mencionaron un control",
+    "current": "Prosiga con mi pregunta anterior",
+    "label": "unknown",
+    "family": "reserved-carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Necesito el importe que me cobrarían por un control",
+    "current": "Cambio de plan prefiero solicitar una visita",
+    "label": "service_request",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Ayúdeme a programar un control",
+    "current": "No busco una cita ahora solo el importe",
+    "label": "price",
+    "family": "reserved-switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Necesito el importe que me cobrarían por un control",
+    "current": "Déjelo así ya resolví el asunto",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Ayúdeme a programar un control",
+    "current": "Déjelo así ya resolví el asunto",
+    "label": "unknown",
+    "family": "reserved-withdraw"
+  }
+]

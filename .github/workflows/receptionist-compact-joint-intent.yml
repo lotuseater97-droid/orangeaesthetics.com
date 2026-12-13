@@ -1,0 +1,79 @@
+name: Receptionist compact two-turn contextual learning
+on:
+  push:
+    branches: ['feature/receptionist']
+    paths:
+      - 'app/receptionist/oa_compact_joint_intent.py'
+      - 'app/receptionist/oa-compact-joint-intent-*.json'
+      - '.github/workflows/receptionist-compact-joint-intent.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: receptionist-compact-joint-intent
+  cancel-in-progress: false
+jobs:
+  train:
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-independent2-model
+          run-id: 48947658517
+          github-token: ${{ github.token }}
+          path: /tmp/oa-joint-intent-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-independent2-data
+          run-id: 48947658517
+          github-token: ${{ github.token }}
+          path: /tmp/oa-joint-intent-replay
+      - name: Continue exact compact independent2 optimizer with train-only two-turn contrasts
+        run: python app/receptionist/oa_compact_joint_intent.py --synthetic --phase first --parent /tmp/oa-joint-intent-parent --replay /tmp/oa-joint-intent-replay --train app/receptionist/oa-compact-joint-intent-train.json --out /tmp/oa-joint-intent-out
+      - name: Restore exact next update and finish matched learning
+        run: python app/receptionist/oa_compact_joint_intent.py --synthetic --phase finish --parent /tmp/oa-joint-intent-parent --replay /tmp/oa-joint-intent-replay --train app/receptionist/oa-compact-joint-intent-train.json --out /tmp/oa-joint-intent-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-compact-joint-intent-training
+          path: /tmp/oa-joint-intent-out/
+          retention-days: 14
+  frozen:
+    needs: train
+    if: github.ref == 'refs/heads/feature/receptionist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install 'numpy==2.2.6' 'scipy==1.15.3'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-context-independent2-model
+          run-id: 48947658517
+          github-token: ${{ github.token }}
+          path: /tmp/oa-joint-intent-parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: oa-compact-joint-intent-training
+          path: /tmp/oa-joint-intent-candidate
+      - name: Compare exact prior-only and two-turn parents and learned candidate on reserved synthetic contrasts
+        run: python app/receptionist/oa_compact_joint_intent.py --synthetic --phase evaluate --parent /tmp/oa-joint-intent-parent --candidate /tmp/oa-joint-intent-candidate --held app/receptionist/oa-compact-joint-intent-held.json --out /tmp/oa-joint-intent-eval
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-compact-joint-intent-evaluation
+          path: /tmp/oa-joint-intent-eval/
+          retention-days: 14

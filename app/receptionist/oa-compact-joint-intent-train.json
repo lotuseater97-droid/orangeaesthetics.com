@@ -1,0 +1,1094 @@
+[
+  {
+    "lang": "en",
+    "prior": "I only need to know the fee for a skin consultation",
+    "current": "Yes please continue with that",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I want help arranging a visit about a skin consultation",
+    "current": "Yes please continue with that",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I was reading about a skin consultation",
+    "current": "Yes please continue with that",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I only need to know the fee for laser treatment",
+    "current": "Yes please continue with that",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I want help arranging a visit about laser treatment",
+    "current": "Yes please continue with that",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I was reading about laser treatment",
+    "current": "Yes please continue with that",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I only need to know the fee for a follow up visit",
+    "current": "Yes please continue with that",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I want help arranging a visit about a follow up visit",
+    "current": "Yes please continue with that",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I was reading about a follow up visit",
+    "current": "Yes please continue with that",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I only need to know the fee for a general consultation",
+    "current": "Yes please continue with that",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I want help arranging a visit about a general consultation",
+    "current": "Yes please continue with that",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I was reading about a general consultation",
+    "current": "Yes please continue with that",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I only need to know the fee for a treatment discussion",
+    "current": "Yes please continue with that",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I want help arranging a visit about a treatment discussion",
+    "current": "Yes please continue with that",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I was reading about a treatment discussion",
+    "current": "Yes please continue with that",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I only need to know the fee for a routine visit",
+    "current": "Yes please continue with that",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I want help arranging a visit about a routine visit",
+    "current": "Yes please continue with that",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "I was reading about a routine visit",
+    "current": "Yes please continue with that",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "en",
+    "prior": "Can you tell me the price of a skin consultation",
+    "current": "That is what I am asking about",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Could you arrange an appointment for a skin consultation",
+    "current": "That is what I am asking about",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "My neighbor mentioned a skin consultation",
+    "current": "That is what I am asking about",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Can you tell me the price of laser treatment",
+    "current": "That is what I am asking about",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Could you arrange an appointment for laser treatment",
+    "current": "That is what I am asking about",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "My neighbor mentioned laser treatment",
+    "current": "That is what I am asking about",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Can you tell me the price of a follow up visit",
+    "current": "That is what I am asking about",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Could you arrange an appointment for a follow up visit",
+    "current": "That is what I am asking about",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "My neighbor mentioned a follow up visit",
+    "current": "That is what I am asking about",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Can you tell me the price of a general consultation",
+    "current": "That is what I am asking about",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Could you arrange an appointment for a general consultation",
+    "current": "That is what I am asking about",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "My neighbor mentioned a general consultation",
+    "current": "That is what I am asking about",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Can you tell me the price of a treatment discussion",
+    "current": "That is what I am asking about",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Could you arrange an appointment for a treatment discussion",
+    "current": "That is what I am asking about",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "My neighbor mentioned a treatment discussion",
+    "current": "That is what I am asking about",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Can you tell me the price of a routine visit",
+    "current": "That is what I am asking about",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Could you arrange an appointment for a routine visit",
+    "current": "That is what I am asking about",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "My neighbor mentioned a routine visit",
+    "current": "That is what I am asking about",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "en",
+    "prior": "Before we discuss a skin consultation I need the cost",
+    "current": "Yes that is still my request",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I want a consultation about a skin consultation",
+    "current": "Yes that is still my request",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I was curious about the term a skin consultation",
+    "current": "Yes that is still my request",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "Before we discuss laser treatment I need the cost",
+    "current": "Yes that is still my request",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I want a consultation about laser treatment",
+    "current": "Yes that is still my request",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I was curious about the term laser treatment",
+    "current": "Yes that is still my request",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "Before we discuss a follow up visit I need the cost",
+    "current": "Yes that is still my request",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I want a consultation about a follow up visit",
+    "current": "Yes that is still my request",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I was curious about the term a follow up visit",
+    "current": "Yes that is still my request",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "Before we discuss a general consultation I need the cost",
+    "current": "Yes that is still my request",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I want a consultation about a general consultation",
+    "current": "Yes that is still my request",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I was curious about the term a general consultation",
+    "current": "Yes that is still my request",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "Before we discuss a treatment discussion I need the cost",
+    "current": "Yes that is still my request",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I want a consultation about a treatment discussion",
+    "current": "Yes that is still my request",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I was curious about the term a treatment discussion",
+    "current": "Yes that is still my request",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "Before we discuss a routine visit I need the cost",
+    "current": "Yes that is still my request",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I want a consultation about a routine visit",
+    "current": "Yes that is still my request",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I was curious about the term a routine visit",
+    "current": "Yes that is still my request",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a skin consultation",
+    "current": "Actually I need help requesting an appointment",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a skin consultation",
+    "current": "Instead only tell me what it costs",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a skin consultation",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a skin consultation",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of laser treatment",
+    "current": "Actually I need help requesting an appointment",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about laser treatment",
+    "current": "Instead only tell me what it costs",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of laser treatment",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about laser treatment",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a follow up visit",
+    "current": "Actually I need help requesting an appointment",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a follow up visit",
+    "current": "Instead only tell me what it costs",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a follow up visit",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a follow up visit",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a general consultation",
+    "current": "Actually I need help requesting an appointment",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a general consultation",
+    "current": "Instead only tell me what it costs",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a general consultation",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a general consultation",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a treatment discussion",
+    "current": "Actually I need help requesting an appointment",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a treatment discussion",
+    "current": "Instead only tell me what it costs",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a treatment discussion",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a treatment discussion",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a routine visit",
+    "current": "Actually I need help requesting an appointment",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a routine visit",
+    "current": "Instead only tell me what it costs",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "en",
+    "prior": "I am interested in the cost of a routine visit",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "en",
+    "prior": "I want to request a visit about a routine visit",
+    "current": "I withdraw my request I do not need help",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Solo quiero saber el costo de una consulta de piel",
+    "current": "Sí por favor siga con eso",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero ayuda para organizar una visita sobre una consulta de piel",
+    "current": "Sí por favor siga con eso",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Estaba leyendo sobre una consulta de piel",
+    "current": "Sí por favor siga con eso",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Solo quiero saber el costo de el tratamiento láser",
+    "current": "Sí por favor siga con eso",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero ayuda para organizar una visita sobre el tratamiento láser",
+    "current": "Sí por favor siga con eso",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Estaba leyendo sobre el tratamiento láser",
+    "current": "Sí por favor siga con eso",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Solo quiero saber el costo de una visita de seguimiento",
+    "current": "Sí por favor siga con eso",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero ayuda para organizar una visita sobre una visita de seguimiento",
+    "current": "Sí por favor siga con eso",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Estaba leyendo sobre una visita de seguimiento",
+    "current": "Sí por favor siga con eso",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Solo quiero saber el costo de una consulta general",
+    "current": "Sí por favor siga con eso",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero ayuda para organizar una visita sobre una consulta general",
+    "current": "Sí por favor siga con eso",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Estaba leyendo sobre una consulta general",
+    "current": "Sí por favor siga con eso",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Solo quiero saber el costo de una charla sobre tratamiento",
+    "current": "Sí por favor siga con eso",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero ayuda para organizar una visita sobre una charla sobre tratamiento",
+    "current": "Sí por favor siga con eso",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Estaba leyendo sobre una charla sobre tratamiento",
+    "current": "Sí por favor siga con eso",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Solo quiero saber el costo de una visita de rutina",
+    "current": "Sí por favor siga con eso",
+    "label": "price",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero ayuda para organizar una visita sobre una visita de rutina",
+    "current": "Sí por favor siga con eso",
+    "label": "service_request",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Estaba leyendo sobre una visita de rutina",
+    "current": "Sí por favor siga con eso",
+    "label": "unknown",
+    "family": "carry"
+  },
+  {
+    "lang": "es",
+    "prior": "Puede decirme el precio de una consulta de piel",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Podría organizar una cita sobre una consulta de piel",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Mi vecino mencionó una consulta de piel",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Puede decirme el precio de el tratamiento láser",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Podría organizar una cita sobre el tratamiento láser",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Mi vecino mencionó el tratamiento láser",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Puede decirme el precio de una visita de seguimiento",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Podría organizar una cita sobre una visita de seguimiento",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Mi vecino mencionó una visita de seguimiento",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Puede decirme el precio de una consulta general",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Podría organizar una cita sobre una consulta general",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Mi vecino mencionó una consulta general",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Puede decirme el precio de una charla sobre tratamiento",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Podría organizar una cita sobre una charla sobre tratamiento",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Mi vecino mencionó una charla sobre tratamiento",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Puede decirme el precio de una visita de rutina",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "price",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Podría organizar una cita sobre una visita de rutina",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "service_request",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Mi vecino mencionó una visita de rutina",
+    "current": "Eso es lo que estoy preguntando",
+    "label": "unknown",
+    "family": "carry2"
+  },
+  {
+    "lang": "es",
+    "prior": "Antes de hablar de una consulta de piel necesito conocer el costo",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero una consulta sobre una consulta de piel",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Me dio curiosidad la palabra una consulta de piel",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Antes de hablar de el tratamiento láser necesito conocer el costo",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero una consulta sobre el tratamiento láser",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Me dio curiosidad la palabra el tratamiento láser",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Antes de hablar de una visita de seguimiento necesito conocer el costo",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero una consulta sobre una visita de seguimiento",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Me dio curiosidad la palabra una visita de seguimiento",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Antes de hablar de una consulta general necesito conocer el costo",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero una consulta sobre una consulta general",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Me dio curiosidad la palabra una consulta general",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Antes de hablar de una charla sobre tratamiento necesito conocer el costo",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero una consulta sobre una charla sobre tratamiento",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Me dio curiosidad la palabra una charla sobre tratamiento",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Antes de hablar de una visita de rutina necesito conocer el costo",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "price",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero una consulta sobre una visita de rutina",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "service_request",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Me dio curiosidad la palabra una visita de rutina",
+    "current": "Sí esa sigue siendo mi petición",
+    "label": "unknown",
+    "family": "carry3"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una consulta de piel",
+    "current": "En realidad necesito ayuda para pedir una cita",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una consulta de piel",
+    "current": "Mejor solo dígame cuánto cuesta",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una consulta de piel",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una consulta de piel",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de el tratamiento láser",
+    "current": "En realidad necesito ayuda para pedir una cita",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre el tratamiento láser",
+    "current": "Mejor solo dígame cuánto cuesta",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de el tratamiento láser",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre el tratamiento láser",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una visita de seguimiento",
+    "current": "En realidad necesito ayuda para pedir una cita",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una visita de seguimiento",
+    "current": "Mejor solo dígame cuánto cuesta",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una visita de seguimiento",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una visita de seguimiento",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una consulta general",
+    "current": "En realidad necesito ayuda para pedir una cita",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una consulta general",
+    "current": "Mejor solo dígame cuánto cuesta",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una consulta general",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una consulta general",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una charla sobre tratamiento",
+    "current": "En realidad necesito ayuda para pedir una cita",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una charla sobre tratamiento",
+    "current": "Mejor solo dígame cuánto cuesta",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una charla sobre tratamiento",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una charla sobre tratamiento",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una visita de rutina",
+    "current": "En realidad necesito ayuda para pedir una cita",
+    "label": "service_request",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una visita de rutina",
+    "current": "Mejor solo dígame cuánto cuesta",
+    "label": "price",
+    "family": "switch"
+  },
+  {
+    "lang": "es",
+    "prior": "Me interesa el precio de una visita de rutina",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  },
+  {
+    "lang": "es",
+    "prior": "Quiero solicitar una visita sobre una visita de rutina",
+    "current": "Retiro mi petición no necesito ayuda",
+    "label": "unknown",
+    "family": "withdraw"
+  }
+]
